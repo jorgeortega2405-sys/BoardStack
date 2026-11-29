@@ -206,33 +206,12 @@ const settingsGeneralRateLimiter = createRateLimiter({
   windowSeconds: 60,
 });
 
-const contactRateLimiter = createRateLimiter({
-  keyPrefix: 'rl:contact:submit',
-  maxRequests: 5,
-  message: 'Too many contact messages submitted. Please wait 15 minutes before submitting again.',
-  windowSeconds: 900,
-});
-
-const salesLeadRateLimiter = createRateLimiter({
-  keyPrefix: 'rl:sales:contact',
-  maxRequests: 5,
-  message: 'Too many contact inquiries submitted. Please wait 15 minutes before submitting again.',
-  windowSeconds: 900,
-});
-
 const subscriptionRateLimiter = createRateLimiter({
   keyGenerator: getUserOrIpKey,
   keyPrefix: 'rl:sub:actions',
   maxRequests: 10,
   message: 'Too many subscription requests. Please wait a few minutes before trying again.',
   windowSeconds: 600,
-});
-
-const roomResolveRateLimiter = createRateLimiter({
-  keyPrefix: 'rl:room:resolve',
-  maxRequests: 40,
-  message: 'Too many room lookup requests. Please wait a moment before trying again.',
-  windowSeconds: 60,
 });
 
 export {
@@ -243,11 +222,8 @@ export {
   authRegisterVerifyRateLimiter,
   authResendCodeRateLimiter,
   authResetPasswordRateLimiter,
-  contactRateLimiter,
   createRateLimiter,
   generalAuthRateLimiter,
-  roomResolveRateLimiter,
-  salesLeadRateLimiter,
   settingsAvatarRateLimiter,
   settingsGeneralRateLimiter,
   settingsPasswordVerifyRateLimiter,

@@ -61,10 +61,14 @@ function setAuthState(user: UserPayload | null, accounts: SessionAccount[]): voi
   linkedAccounts = accounts;
   if (typeof window !== 'undefined') {
     if (user) {
+      document.documentElement.classList.add('has-user-session');
+      document.documentElement.classList.remove('no-user-session');
       try {
         localStorage.setItem('boardstack_cached_session', JSON.stringify({ accounts, user }));
       } catch {}
     } else {
+      document.documentElement.classList.remove('has-user-session');
+      document.documentElement.classList.add('no-user-session');
       try {
         localStorage.removeItem('boardstack_cached_session');
       } catch {}
@@ -109,38 +113,44 @@ async function parseApiResponse<T = any>(res: globalThis.Response): Promise<T> {
   } as T;
 }
 
-async function requestApi<T = any>(url: string, method: string, body?: any): Promise<T> {
-  const isJson = body !== undefined && !(body instanceof FormData);
+async function postApi<T = any>(url: string, body?: any): Promise<T> {
   const res = await fetch(url, {
-    body: isJson ? JSON.stringify(body) : body,
-    headers: isJson ? { 'Content-Type': 'application/json' } : undefined,
-    method,
+    body: body ? JSON.stringify(body) : undefined,
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    method: 'POST',
   });
   return parseApiResponse<T>(res);
 }
 
-async function postApi<T = any>(url: string, body?: any): Promise<T> {
-  return requestApi<T>(url, 'POST', body);
-}
-
 async function getApi<T = any>(url: string): Promise<T> {
-  return requestApi<T>(url, 'GET');
+  const res = await fetch(url, {
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    method: 'GET',
+  });
+  return parseApiResponse<T>(res);
 }
 
 async function postFormApi<T = any>(url: string, formData: FormData): Promise<T> {
-  return requestApi<T>(url, 'POST', formData);
-}
-
-async function putApi<T = any>(url: string, body?: any): Promise<T> {
-  return requestApi<T>(url, 'PUT', body);
-}
-
-async function patchApi<T = any>(url: string, body?: any): Promise<T> {
-  return requestApi<T>(url, 'PATCH', body);
+  const res = await fetch(url, {
+    body: formData,
+    method: 'POST',
+  });
+  return parseApiResponse<T>(res);
 }
 
 async function deleteApi<T = any>(url: string, body?: any): Promise<T> {
-  return requestApi<T>(url, 'DELETE', body);
+  const res = await fetch(url, {
+    body: body ? JSON.stringify(body) : undefined,
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    method: 'DELETE',
+  });
+  return parseApiResponse<T>(res);
 }
 
 async function fetchCurrentUser(): Promise<AuthStateResponse> {
@@ -197,15 +207,13 @@ async function logoutAllApi(): Promise<{ success: boolean }> {
 async function createSubscriptionIntentApi(
   billingType: 'one_time' | 'recurring',
   billingPeriod: '1_month' | '6_months' | '12_months' | 'monthly' | 'yearly',
-  planId: 'pro' | 'business' | 'enterprise' = 'pro',
-  seats?: number
+  planId: 'pro' = 'pro'
 ): Promise<{ amount?: number; clientSecret?: string; error?: string; ok?: boolean; paymentIntentId?: string; publishableKey?: string; success: boolean }> {
   try {
     const data = await postApi('/api/subscription/create-intent', {
       billingPeriod,
       billingType,
       planId,
-      seats,
     });
     return {
       ...data,
@@ -253,10 +261,8 @@ export {
   logoutAllApi,
   logoutApi,
   onAuthChange,
-  patchApi,
   postApi,
   postFormApi,
-  putApi,
   setAuthState,
   switchAccountApi
 };

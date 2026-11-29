@@ -1,7 +1,6 @@
 import { clearSessionCookie, getMultiAccountSession } from '../services/auth.service.js';
 import { findUserById } from '../services/user.service.js';
 import { getRedisClient } from '../config/redis.config.js';
-import { matchesRoleRequirement } from '../config/roles.config.js';
 import type { NextFunction, Request, Response } from 'express';
 import type { SessionAccount } from '../types/auth.types.js';
 
@@ -28,7 +27,7 @@ async function getValidatedCurrentUser(req: Request, res?: Response): Promise<Se
     return null;
   }
   const dbUser = await findUserById(user.id);
-  if (!dbUser || dbUser.status !== 'active') {
+  if (!dbUser) {
     if (res) {
       clearSessionCookie(res);
     }
@@ -85,7 +84,11 @@ function requireRole(roleName: string) {
       return;
     }
     const roles = Array.isArray(user.roles) ? user.roles : [];
-    const hasMatch = matchesRoleRequirement(roles, roleName);
+    const normalizedTarget = roleName.trim().toUpperCase();
+    const hasMatch = roles.some((r) => {
+      const norm = String(r).trim().toUpperCase();
+      return norm === normalizedTarget || (normalizedTarget === 'ADMIN' && (norm === 'SUPER_ADMIN' || norm === 'PLATFORM_ADMIN'));
+    });
     if (!hasMatch) {
       res.status(403).json({ error: 'Access denied: insufficient role privileges.', ok: false });
       return;

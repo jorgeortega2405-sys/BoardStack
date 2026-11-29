@@ -1,41 +1,29 @@
 ﻿import authRoutes from './routes/auth.routes.js';
-import { cleanupExpiredRoomsAndFiles } from './services/room.service.js';
 import compression from 'compression';
 import { config } from './config/env.config.js';
 import cookieParser from 'cookie-parser';
-import { corePool, pool, testDatabaseConnection } from './config/database.config.js';
-import contactRoutes from './routes/contact.routes.js';
 import { csrfProtectionMiddleware } from './middlewares/csrf.middleware.js';
 import { errorHandlerMiddleware, httpLoggerMiddleware } from './middlewares/logger.middleware.js';
 import { escapeHtml } from './utils/html.util.js';
 import express, { Request, Response } from 'express';
 import fs from 'fs';
 import { getLinkedAccounts, getValidatedCurrentUser } from './middlewares/auth.middleware.js';
-import { getRedisClient, testRedisConnection } from './config/redis.config.js';
 import http from 'http';
 import { initS3Bucket } from './services/s3.service.js';
 import { logger } from './utils/logger.js';
-import net from 'net';
-import organizationRoutes from './routes/organization.routes.js';
 import path from 'path';
-import roomRoutes from './routes/room.routes.js';
-import salesLeadRoutes from './routes/sales-lead.routes.js';
+import { pool, testDatabaseConnection } from './config/database.config.js';
 import settingsRoutes from './routes/settings.routes.js';
 import subscriptionRoutes from './routes/subscription.routes.js';
-import { syncRolesCatalog } from './services/role.service.js';
+import { testRedisConnection } from './config/redis.config.js';
 
 const app = express();
-app.set('trust proxy', 1);
 const PORT = config.port;
 const HOST = config.host;
 
 app.use(compression());
 app.use(cookieParser());
-app.use(express.json({
-  verify: (req: any, _res, buf) => {
-    req.rawBody = buf;
-  },
-}));
+app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 app.use((_req, res, next) => {
@@ -50,9 +38,8 @@ app.use(csrfProtectionMiddleware);
 
 async function runDatabaseHousekeeping(): Promise<void> {
   try {
-    await corePool.execute('DELETE FROM verification_codes WHERE expires_at < CURRENT_TIMESTAMP');
-    await corePool.execute('DELETE FROM password_resets WHERE expires_at < CURRENT_TIMESTAMP OR used = TRUE');
-    await cleanupExpiredRoomsAndFiles();
+    await pool.execute('DELETE FROM verification_codes WHERE expires_at < CURRENT_TIMESTAMP');
+    await pool.execute('DELETE FROM password_resets WHERE expires_at < CURRENT_TIMESTAMP OR used = TRUE');
   } catch (error) {
     logger.system.error('[Housekeeping] Error cleaning expired tokens:', error);
   }
@@ -63,35 +50,13 @@ setInterval(() => {
 }, 3600000);
 
 app.use('/api', authRoutes);
-app.use('/api', contactRoutes);
-app.use('/api', organizationRoutes);
-app.use('/api', roomRoutes);
-app.use('/api', salesLeadRoutes);
 app.use('/api', settingsRoutes);
 app.use('/api', subscriptionRoutes);
 
-app.get('/api/health', async (_req: Request, res: Response) => {
-  let dbOk = false;
-  let redisOk = false;
-  try {
-    await pool.query('SELECT 1');
-    dbOk = true;
-  } catch {}
-  try {
-    const redis = getRedisClient();
-    if (redis && (await redis.ping()) === 'PONG') {
-      redisOk = true;
-    }
-  } catch {}
-
-  const isHealthy = dbOk && redisOk;
-  res.status(isHealthy ? 200 : 503).json({
+app.get('/api/health', (_req: Request, res: Response) => {
+  res.json({
     app: 'BoardStack',
-    checks: {
-      database: dbOk ? 'ok' : 'unreachable',
-      redis: redisOk ? 'ok' : 'unreachable',
-    },
-    status: isHealthy ? 'ok' : 'degraded',
+    status: 'ok',
     timestamp: new Date().toISOString(),
     uptime: process.uptime(),
   });
@@ -125,33 +90,17 @@ const ROUTE_SEO: Record<string, RouteSeo> = {
     description: 'BoardStack ofrece una interfaz modular de alta precisión con arquitectura basada en componentes y diseño avanzado.',
     title: 'BoardStack - Plataforma Creativa Modular',
   },
-  '/about': {
-    description: 'Conoce la historia, misión y principios de BoardStack, la plataforma de transferencia y colaboración en tiempo real.',
-    title: 'Sobre nosotros - BoardStack',
-  },
   '/checkout': {
     description: 'Finaliza tu suscripción en BoardStack con procesamiento seguro.',
     title: 'Completar Suscripción - BoardStack',
-  },
-  '/contact': {
-    description: 'Ponte en contacto con el equipo de BoardStack para resolver dudas o solicitar asistencia técnica.',
-    title: 'Contacto - BoardStack',
-  },
-  '/contact-sales': {
-    description: 'Ponte en contacto con nuestro equipo de ventas para obtener el plan de suscripción Empresas a medida.',
-    title: 'Hablar con Ventas - BoardStack Negocios',
-  },
-  '/features': {
-    description: 'Conoce todas las características de BoardStack: transferencias P2P, salas persistentes, almacenamiento seguro y SSO corporativo.',
-    title: 'Características - BoardStack',
   },
   '/forgot-password': {
     description: 'Restablece el acceso a tu cuenta de BoardStack de forma rápida y segura.',
     title: 'Recuperar Contraseña - BoardStack',
   },
   '/help': {
-    description: 'Encuentra respuestas a las preguntas más habituales sobre las salas, transferencias y seguridad en BoardStack.',
-    title: 'Preguntas frecuentes - BoardStack',
+    description: 'Consulta los términos de servicio y políticas legales de BoardStack.',
+    title: 'Ayuda y Términos - BoardStack',
   },
   '/help/cookies': {
     description: 'Información sobre el uso de cookies y tecnologías similares en BoardStack.',
@@ -185,45 +134,9 @@ const ROUTE_SEO: Record<string, RouteSeo> = {
     description: 'Crea una nueva contraseña segura para tu cuenta en BoardStack.',
     title: 'Restablecer Contraseña - BoardStack',
   },
-  '/room': {
-    description: 'Sala de transferencia y colaboración en tiempo real.',
-    title: 'Sala de Transferencia - BoardStack',
-  },
   '/settings': {
     description: 'Administra tus preferencias de cuenta, tema visual, accesibilidad y seguridad.',
     title: 'Configuración - BoardStack',
-  },
-  '/organization': {
-    description: 'Administra tu organización, configuración de SAML 2.0 y gestión de asientos empresariales.',
-    title: 'Organización - BoardStack',
-  },
-  '/organization/details': {
-    description: 'Configura el nombre público, slug y dominio corporativo de tu organización.',
-    title: 'Detalles de la Organización - BoardStack',
-  },
-  '/organization/members': {
-    description: 'Administra los miembros de tu equipo y los asientos de tu suscripción empresarial.',
-    title: 'Gestionar Asientos y Equipo - BoardStack',
-  },
-  '/organization/saml': {
-    description: 'Configura la integración de Single Sign-On (SSO) con SAML 2.0 para tu empresa.',
-    title: 'Configuración SAML 2.0 y SSO - BoardStack',
-  },
-  '/settings/organization': {
-    description: 'Administra tu organización, configuración de SAML 2.0 y gestión de asientos empresariales.',
-    title: 'Organización - BoardStack',
-  },
-  '/settings/organization/details': {
-    description: 'Configura el nombre público, slug y dominio corporativo de tu organización.',
-    title: 'Detalles de la Organización - BoardStack',
-  },
-  '/settings/organization/members': {
-    description: 'Administra los miembros de tu equipo y los asientos de tu suscripción empresarial.',
-    title: 'Gestionar Asientos y Equipo - BoardStack',
-  },
-  '/settings/organization/saml': {
-    description: 'Configura la integración de Single Sign-On (SSO) con SAML 2.0 para tu empresa.',
-    title: 'Configuración SAML 2.0 y SSO - BoardStack',
   },
   '/settings/accessibility': {
     description: 'Personaliza el tema visual, modo alto contraste y movimiento reducido.',
@@ -292,16 +205,13 @@ function getIndexTemplate(): { content: string; path: string } | null {
     return null;
   }
 
-  if (process.env.NODE_ENV === 'production' && cachedIndexPath === resolvedPath && cachedIndexHtml !== null) {
+  if (cachedIndexPath === resolvedPath && cachedIndexHtml !== null) {
     return { content: cachedIndexHtml, path: resolvedPath };
   }
 
-  const content = fs.readFileSync(resolvedPath, 'utf-8');
-  if (process.env.NODE_ENV === 'production') {
-    cachedIndexHtml = content;
-    cachedIndexPath = resolvedPath;
-  }
-  return { content, path: resolvedPath };
+  cachedIndexHtml = fs.readFileSync(resolvedPath, 'utf-8');
+  cachedIndexPath = resolvedPath;
+  return { content: cachedIndexHtml, path: resolvedPath };
 }
 
 app.get('*', async (req: Request, res: Response) => {
@@ -347,6 +257,11 @@ app.get('*', async (req: Request, res: Response) => {
     if (isAuth) {
       htmlClasses.push('is-auth-view');
     }
+    if (user) {
+      htmlClasses.push('has-user-session');
+    } else {
+      htmlClasses.push('no-user-session');
+    }
 
     const classAttr = htmlClasses.length > 0 ? ` class="${htmlClasses.join(' ')}"` : '';
     html = html.replace(/<html[^>]*>/i, `<html lang="${lang}"${classAttr} data-theme="light">`);
@@ -385,7 +300,7 @@ app.get('*', async (req: Request, res: Response) => {
       html = html.replace(`data-ref="avatar-img" src="${placeholderDataUri}"`, `data-ref="avatar-img" src="${avatarSrc}"`);
       html = html.replace(`data-ref="active-account-avatar" src="${placeholderDataUri}"`, `data-ref="active-account-avatar" src="${avatarSrc}"`);
 
-      const tier = (user.subscription_tier === 'enterprise' || user.subscription_tier === 'business' || user.subscription_tier === 'pro') ? user.subscription_tier : 'free';
+      const tier = user.subscription_tier === 'pro' ? 'pro' : 'free';
       html = html.replace('data-ref="btn-avatar"', `data-ref="btn-avatar" data-tier="${tier}"`);
       html = html.replace('data-ref="active-account-avatar-box"', `data-ref="active-account-avatar-box" data-tier="${tier}"`);
 
@@ -408,93 +323,18 @@ app.use(errorHandlerMiddleware);
 
 const server = http.createServer(app);
 
-server.on('upgrade', (req, socket, head) => {
-  const url = new URL(req.url || '', `http://${req.headers.host || 'localhost'}`);
-  if (url.pathname.startsWith('/ws/room')) {
-    if (socket instanceof net.Socket) {
-      socket.setKeepAlive(true, 10000);
-    }
-    const proxySocket = net.connect(config.roomServer.port, config.roomServer.host, () => {
-      proxySocket.setKeepAlive(true, 10000);
-      let rawHeaders = '';
-      if (req.rawHeaders && req.rawHeaders.length > 0) {
-        for (let i = 0; i < req.rawHeaders.length; i += 2) {
-          rawHeaders += `${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}\r\n`;
-        }
-      } else {
-        rawHeaders = Object.entries(req.headers)
-          .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}\r\n`)
-          .join('');
-      }
-
-      proxySocket.write(`${req.method} ${req.url} HTTP/${req.httpVersion}\r\n${rawHeaders}\r\n`);
-      if (head && head.length > 0) {
-        proxySocket.write(head);
-      }
-      socket.pipe(proxySocket);
-      proxySocket.pipe(socket);
-    });
-
-    proxySocket.on('error', (err) => {
-      logger.system.error('[WebSocket Proxy] Error connecting to room-server:', err);
-      socket.destroy();
-    });
-
-    socket.on('error', () => {
-      if (!proxySocket.destroyed) {
-        proxySocket.destroy();
-      }
-    });
-
-    proxySocket.on('end', () => {
-      if (!socket.destroyed) {
-        socket.end();
-      }
-    });
-
-    socket.on('end', () => {
-      if (!proxySocket.destroyed) {
-        proxySocket.end();
-      }
-    });
-
-    proxySocket.on('close', () => {
-      if (!socket.destroyed) {
-        socket.destroy();
-      }
-    });
-
-    socket.on('close', () => {
-      if (!proxySocket.destroyed) {
-        proxySocket.destroy();
-      }
-    });
-  } else {
-    socket.destroy();
-  }
-});
-
 server.listen(PORT, HOST, async () => {
   logger.system.info(`[BoardStack] Server listening on http://${HOST}:${PORT}`);
   void testDatabaseConnection();
   void testRedisConnection();
   void initS3Bucket();
   void runDatabaseHousekeeping();
-  void syncRolesCatalog();
 });
 
 const gracefulShutdown = (signal: string) => {
   logger.system.info(`[BoardStack] Signal ${signal} received. Closing HTTP server...`);
-  server.close(async () => {
+  server.close(() => {
     logger.system.info('[BoardStack] HTTP server closed gracefully.');
-    try {
-      await pool.end();
-      await corePool.end();
-    } catch {}
-    try {
-      const redis = getRedisClient();
-      await redis?.quit();
-    } catch {}
     process.exit(0);
   });
 };

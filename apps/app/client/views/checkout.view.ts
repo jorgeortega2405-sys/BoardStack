@@ -1,5 +1,4 @@
 import { confirmSubscriptionPaymentApi, createSubscriptionIntentApi, currentUser, linkedAccounts, setAuthState } from '../services/api.service.js';
-import { createFooterComponent } from '../components/footer.component.js';
 import { getStripeAppearance, loadStripeSdk } from '../services/stripe.service.js';
 import { i18n } from '../i18n/i18n.service.js';
 import { renderIcons } from '../services/icon.service.js';
@@ -8,14 +7,8 @@ import { showToast } from '../services/toast.service.js';
 
 async function createCheckoutView(navigate: (path: string) => void): Promise<HTMLElement> {
   const container = document.createElement('div');
-  container.className = 'component-layout--full component-main--gap-24';
-  container.setAttribute('data-ref', 'checkout-layout');
-
-  const urlParams = new URLSearchParams(window.location.search);
-  if (urlParams.get('plan') === 'enterprise') {
-    navigate('/contact-sales');
-    return container;
-  }
+  container.className = 'component-wrapper component-wrapper--full';
+  container.setAttribute('data-ref', 'checkout-wrapper');
 
   if (!currentUser) {
     showToast(i18n.t('checkout.login_required'), 'info');
@@ -23,10 +16,9 @@ async function createCheckoutView(navigate: (path: string) => void): Promise<HTM
     return container;
   }
 
-  const planParam: 'pro' | 'business' = urlParams.get('plan') === 'business' ? 'business' : 'pro';
+  const urlParams = new URLSearchParams(window.location.search);
   const initialCycle = urlParams.get('cycle') === 'yearly' ? 'yearly' : 'monthly';
   const initialMode = urlParams.get('mode') === 'one_time' ? 'one_time' : 'recurring';
-  const currentSeats: number = 3;
 
   let currentStep: 1 | 2 = 1;
   let currentMode: 'one_time' | 'recurring' = initialMode;
@@ -40,40 +32,23 @@ async function createCheckoutView(navigate: (path: string) => void): Promise<HTM
   let isInitializing = false;
   let isSubmitting = false;
 
-  const TIER_RANK: Record<string, number> = {
-    business: 2,
-    enterprise: 3,
-    free: 0,
-    pro: 1,
-  };
-  const currentTier = currentUser.subscription_tier || 'free';
-  const isSubscriptionActive = currentUser.subscription_status === 'active';
-  const isAlreadyActive = isSubscriptionActive && (TIER_RANK[currentTier] || 0) >= TIER_RANK[planParam];
-  const activeStatusTitle = currentTier === 'enterprise'
-    ? i18n.t('checkout.already_active_enterprise_title')
-    : (planParam === 'business' || currentTier === 'business'
-      ? i18n.t('checkout.already_active_business_title')
-      : i18n.t('checkout.already_active_title'));
-  const activeStatusDesc = currentTier === 'enterprise'
-    ? i18n.t('checkout.already_active_enterprise_desc')
-    : (planParam === 'business' || currentTier === 'business'
-      ? i18n.t('checkout.already_active_business_desc')
-      : i18n.t('checkout.already_active_desc'));
+  const isAlreadyPro = currentUser.subscription_tier === 'pro';
 
   container.innerHTML = `
-    <div class="component-block" data-ref="checkout-block" style="width: 100%; max-width: 1180px; margin: 0 auto;">
-      <div class="component-container component-container--wide" data-ref="checkout-container" style="width: 100%; padding: 0 16px;">
+    <div class="component-backdrop component-backdrop--dots" data-ref="checkout-backdrop"></div>
+    <div class="component-body component-body--scrollable" data-ref="checkout-scrollable">
+      <div class="component-container component-container--wide" data-ref="checkout-container">
         <div class="component-grid component-grid--2-col" data-ref="checkout-grid">
           
           <div class="component-main" data-ref="checkout-main">
             
-            <div class="component-empty-state ${isAlreadyActive ? '' : 'is-hidden'}" data-ref="checkout-already-active">
+            <div class="component-empty-state ${isAlreadyPro ? '' : 'is-hidden'}" data-ref="checkout-already-active">
               <div class="component-card component-card--status" data-ref="checkout-active-card">
                 <div class="component-avatar component-avatar--status" data-ref="checkout-active-icon">
                   <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#check_circle"></use></svg>
                 </div>
-                <h2 class="component-title" data-ref="checkout-active-title">${activeStatusTitle}</h2>
-                <p class="component-subtitle" data-ref="checkout-active-desc">${activeStatusDesc}</p>
+                <h2 class="component-title" data-ref="checkout-active-title">${i18n.t('checkout.already_active_title')}</h2>
+                <p class="component-subtitle" data-ref="checkout-active-desc">${i18n.t('checkout.already_active_desc')}</p>
                 <div class="component-group component-group--actions" data-ref="checkout-active-actions">
                   <button type="button" class="component-button component-button--h55 component-button--black component-button--w-full" data-ref="btn-goto-pricing">
                     ${i18n.t('checkout.view_other_plans')}
@@ -85,9 +60,9 @@ async function createCheckoutView(navigate: (path: string) => void): Promise<HTM
               </div>
             </div>
 
-            <div class="component-step ${isAlreadyActive ? 'is-hidden' : ''}" data-ref="checkout-step-1">
+            <div class="component-step ${isAlreadyPro ? 'is-hidden' : ''}" data-ref="checkout-step-1">
               <h1 class="component-title component-title--lg" data-ref="checkout-step1-title">${i18n.t('checkout.step1_title')}</h1>
-
+              
               <div class="component-toggle-pill component-toggle-pill--slider" data-ref="checkout-mode-toggle" data-cycle="${currentMode}" data-tabs="2" data-active-index="${currentMode === 'one_time' ? '1' : '0'}" style="--slider-tab-count: 2; --slider-active-index: ${currentMode === 'one_time' ? '1' : '0'};">
                 <div class="component-toggle-indicator" data-ref="checkout-toggle-indicator"></div>
                 <button type="button" class="component-tab ${currentMode === 'recurring' ? 'is-active' : ''}" data-ref="btn-mode-recurring" data-cycle="recurring">
@@ -169,7 +144,7 @@ async function createCheckoutView(navigate: (path: string) => void): Promise<HTM
               <h3 class="component-card__title" data-ref="summary-info-title">${i18n.t('checkout.plan_info_title')}</h3>
               <div class="component-list component-list--summary" data-ref="summary-plan-details">
                 <div class="component-summary-row" data-ref="summary-row-plan">
-                  <span class="component-summary-row__title" data-ref="summary-plan-name">${planParam === 'business' ? `${i18n.t('checkout.plan_business')} (${i18n.t('checkout.seats_base_included')})` : i18n.t('checkout.plan_pro')}</span>
+                  <span class="component-summary-row__title" data-ref="summary-plan-name">${i18n.t('checkout.plan_pro')}</span>
                   <span class="component-summary-row__price" data-ref="summary-plan-price">USD $9.99</span>
                 </div>
                 <div class="component-summary-row__meta" data-ref="summary-plan-cycle">${i18n.t('pricing.billing_monthly')}</div>
@@ -177,7 +152,7 @@ async function createCheckoutView(navigate: (path: string) => void): Promise<HTM
               </div>
             </div>
 
-            <div class="component-card component-card--summary ${isAlreadyActive ? 'is-hidden' : ''}" data-ref="summary-price-card">
+            <div class="component-card component-card--summary ${isAlreadyPro ? 'is-hidden' : ''}" data-ref="summary-price-card">
               <div class="component-price-row" data-ref="summary-price-row">
                 <span class="component-price-row__label">${i18n.t('checkout.total_due')}</span>
                 <span class="component-price-row__val" data-ref="summary-price-val">USD $9.99</span>
@@ -229,29 +204,11 @@ async function createCheckoutView(navigate: (path: string) => void): Promise<HTM
   btnGotoPricing?.addEventListener('click', () => navigate('/pricing'));
   btnGotoHome?.addEventListener('click', () => navigate('/'));
 
-  if (isAlreadyActive) {
-    const footerBlock = createFooterComponent(navigate);
-    container.appendChild(footerBlock);
+  if (isAlreadyPro) {
     return container;
   }
 
   const getSelectedPrice = (): number => {
-    if (planParam === 'business') {
-      const extraSeats = Math.max(0, currentSeats - 3);
-      if (currentMode === 'recurring') {
-        if (recurringPeriod === 'yearly') {
-          return (24.00 * 12) + (extraSeats * 5.00 * 12);
-        }
-        return 29.00 + (extraSeats * 6.00);
-      }
-      if (oneTimePeriod === '6_months') {
-        return 149.00 + (extraSeats * 30.00);
-      }
-      if (oneTimePeriod === '12_months') {
-        return 288.00 + (extraSeats * 60.00);
-      }
-      return 29.00 + (extraSeats * 6.00);
-    }
     if (currentMode === 'recurring') {
       return recurringPeriod === 'yearly' ? 95.88 : 9.99;
     }
@@ -282,38 +239,6 @@ async function createCheckoutView(navigate: (path: string) => void): Promise<HTM
     if (!optionsContainer) return;
     optionsContainer.innerHTML = '';
 
-    const getPrices = () => {
-      if (planParam === 'business') {
-        const extraSeats = Math.max(0, currentSeats - 3);
-        const pMonthly = 29.00 + (extraSeats * 6.00);
-        const pYearly = (24.00 * 12) + (extraSeats * 5.00 * 12);
-        const p1M = 29.00 + (extraSeats * 6.00);
-        const p6M = 149.00 + (extraSeats * 30.00);
-        const p12M = 288.00 + (extraSeats * 60.00);
-        return {
-          m1: `USD $${p1M.toFixed(2)}`,
-          m6: `USD $${p6M.toFixed(2)}`,
-          m12: `USD $${p12M.toFixed(2)}`,
-          monthly: `USD $${pMonthly.toFixed(2)}`,
-          yearly: `USD $${pYearly.toFixed(2)}`,
-        };
-      }
-      return {
-        m1: 'USD $9.99',
-        m6: 'USD $49.99',
-        m12: 'USD $89.99',
-        monthly: 'USD $9.99',
-        yearly: 'USD $95.88',
-      };
-    };
-
-    const prices = getPrices();
-    const priceMonthlyText = prices.monthly;
-    const priceYearlyText = prices.yearly;
-    const price1MText = prices.m1;
-    const price6MText = prices.m6;
-    const price12MText = prices.m12;
-
     if (currentMode === 'recurring') {
       const cardMonthly = document.createElement('div');
       cardMonthly.className = `component-card component-card--selectable ${recurringPeriod === 'monthly' ? 'is-selected' : ''}`;
@@ -328,7 +253,7 @@ async function createCheckoutView(navigate: (path: string) => void): Promise<HTM
             <p class="component-card__desc">${i18n.t('pricing.billing_monthly')}</p>
           </div>
         </div>
-        <div class="component-card__price">${priceMonthlyText} ${i18n.t('pricing.price_month')}</div>
+        <div class="component-card__price">USD $9.99 ${i18n.t('pricing.price_month')}</div>
       `;
       cardMonthly.addEventListener('click', () => {
         if (recurringPeriod === 'monthly') return;
@@ -352,7 +277,7 @@ async function createCheckoutView(navigate: (path: string) => void): Promise<HTM
             <p class="component-card__desc">${i18n.t('pricing.billing_yearly')}</p>
           </div>
         </div>
-        <div class="component-card__price">${priceYearlyText}</div>
+        <div class="component-card__price">USD $95.88</div>
       `;
       cardYearly.addEventListener('click', () => {
         if (recurringPeriod === 'yearly') return;
@@ -378,7 +303,7 @@ async function createCheckoutView(navigate: (path: string) => void): Promise<HTM
             <p class="component-card__desc">${i18n.t('checkout.mode_one_time_benefit')}</p>
           </div>
         </div>
-        <div class="component-card__price">${price1MText}</div>
+        <div class="component-card__price">USD $9.99</div>
       `;
       card1M.addEventListener('click', () => {
         if (oneTimePeriod === '1_month') return;
@@ -401,7 +326,7 @@ async function createCheckoutView(navigate: (path: string) => void): Promise<HTM
             <p class="component-card__desc">${i18n.t('checkout.mode_one_time_benefit')}</p>
           </div>
         </div>
-        <div class="component-card__price">${price6MText}</div>
+        <div class="component-card__price">USD $49.99</div>
       `;
       card6M.addEventListener('click', () => {
         if (oneTimePeriod === '6_months') return;
@@ -424,7 +349,7 @@ async function createCheckoutView(navigate: (path: string) => void): Promise<HTM
             <p class="component-card__desc">${i18n.t('checkout.mode_one_time_benefit')}</p>
           </div>
         </div>
-        <div class="component-card__price">${price12MText}</div>
+        <div class="component-card__price">USD $89.99</div>
       `;
       card12M.addEventListener('click', () => {
         if (oneTimePeriod === '12_months') return;
@@ -474,14 +399,6 @@ async function createCheckoutView(navigate: (path: string) => void): Promise<HTM
     if (summaryPlanPrice) summaryPlanPrice.textContent = formatted;
     if (summaryPlanCycle) summaryPlanCycle.textContent = getCycleLabel();
     if (summaryPlanEndDate) summaryPlanEndDate.textContent = `${i18n.t('checkout.end_date_label')}: ${getFormattedEndDate()}`;
-    const planNameEl = container.querySelector<HTMLElement>('[data-ref="summary-plan-name"]');
-    if (planNameEl) {
-      if (planParam === 'business') {
-        planNameEl.textContent = `${i18n.t('checkout.plan_business')} (${i18n.t('checkout.seats_base_included')})`;
-      } else {
-        planNameEl.textContent = i18n.t('checkout.plan_pro');
-      }
-    }
     if (btnSubmitText && !isSubmitting) {
       btnSubmitText.textContent = `${i18n.t('checkout.pay_now')} (${formatted})`;
     }
@@ -537,7 +454,7 @@ async function createCheckoutView(navigate: (path: string) => void): Promise<HTM
 
     try {
       const period = getSelectedPeriod();
-      const res = await createSubscriptionIntentApi(currentMode, period, planParam, currentSeats);
+      const res = await createSubscriptionIntentApi(currentMode, period, 'pro');
 
       if (!res.success || !res.clientSecret || !res.publishableKey) {
         if (errorBanner) {
@@ -651,23 +568,19 @@ async function createCheckoutView(navigate: (path: string) => void): Promise<HTM
         }
 
         if (currentUser) {
-          currentUser.subscription_tier = planParam;
-          setAuthState({ ...currentUser, subscription_tier: planParam }, linkedAccounts);
+          currentUser.subscription_tier = 'pro';
+          setAuthState({ ...currentUser, subscription_tier: 'pro' }, linkedAccounts);
         }
 
-        const avatarBtn = document.querySelector<HTMLElement>('[data-ref="btn-avatar"]');
+        const avatarBtn = document.querySelector<HTMLElement>('[data-ref="btn-user-menu"]');
         if (avatarBtn) {
-          avatarBtn.setAttribute('data-tier', planParam);
+          avatarBtn.setAttribute('data-tier', 'pro');
         }
 
-        showToast(planParam === 'business' ? i18n.t('checkout.payment_success_business') : i18n.t('checkout.payment_success'), 'success');
+        showToast(i18n.t('checkout.payment_success'), 'success');
 
         setTimeout(() => {
-          if (planParam === 'business') {
-            navigate('/organization');
-          } else {
-            navigate('/');
-          }
+          navigate('/');
         }, 1200);
       } else {
         showToast(i18n.t('common.loading'), 'info');
@@ -690,9 +603,6 @@ async function createCheckoutView(navigate: (path: string) => void): Promise<HTM
 
   updateOptions();
   updateSummary();
-
-  const footerBlock = createFooterComponent(navigate);
-  container.appendChild(footerBlock);
 
   return container;
 }

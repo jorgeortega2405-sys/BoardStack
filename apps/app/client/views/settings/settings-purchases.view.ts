@@ -1,5 +1,4 @@
-import { copyToClipboard, escapeHtml, removeEmptyState, renderEmptyState } from '../../utils/dom.util.js';
-import { formatDate } from '../../utils/format.util.js';
+import { escapeHtml, removeEmptyState, renderEmptyState } from '../../utils/dom.util.js';
 import { getApi } from '../../services/api.service.js';
 import { i18n } from '../../i18n/i18n.service.js';
 import { renderIcons } from '../../services/icon.service.js';
@@ -36,7 +35,17 @@ interface PurchaseRecord {
 }
 
 function formatInvoiceDate(isoDate?: string): string {
-  return formatDate(isoDate) || '—';
+  if (!isoDate) return '—';
+  try {
+    const d = new Date(isoDate);
+    return d.toLocaleDateString(undefined, {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+  } catch {
+    return isoDate;
+  }
 }
 
 function getPeriodLabel(period?: string | null): string {
@@ -226,33 +235,41 @@ function openInvoicePrintWindow(invoice: InvoiceData): void {
 
 async function createSettingsPurchasesView(navigate: (path: string) => void): Promise<HTMLElement> {
   const container = document.createElement('div');
-  container.className = 'component-layout--split-full';
+  container.className = 'component-container component-container--full';
   container.setAttribute('data-ref', 'settings-purchases-layout');
+  container.style.height = '100%';
+  container.style.width = '100%';
+  container.style.padding = '0';
+  container.style.display = 'flex';
+  container.style.flexDirection = 'column';
 
   container.innerHTML = `
-    <div class="component-top" data-ref="purchases-top">
-      <div class="component-top__left" data-ref="purchases-top-left">
-        <div class="component-top__title-box" data-ref="purchases-title-heading">
-          <span class="component-top__title-text" data-ref="purchases-title">${i18n.t('settings.purchases.title')}</span>
-          <span class="component-badge component-badge--sm is-hidden" data-ref="purchases-selected-badge"></span>
+    <div class="component-block component-block--flush" data-ref="purchases-card">
+      <div class="component-block__header" data-ref="purchases-header">
+        <div class="component-title-badge" data-ref="purchases-title-badge">
+          <h1 class="component-title-badge__text" data-ref="purchases-title">${i18n.t('settings.purchases.title')}</h1>
+          <span class="component-badge component-badge--neutral component-badge--sm is-hidden" data-ref="purchases-selected-badge"></span>
+        </div>
+        <div class="component-block__actions" data-ref="purchases-header-actions">
+          <div class="component-group component-group--actions is-hidden" data-ref="purchases-selection-actions">
+            <button type="button" class="component-button component-button--h36 component-button--black" data-ref="btn-download-invoice">
+              <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#download"></use></svg>
+              <span>${i18n.t('settings.purchases.download_invoice')}</span>
+            </button>
+            <button type="button" class="component-button component-button--h36 component-button--secondary" data-ref="btn-copy-reference" data-tooltip="${i18n.t('settings.purchases.copy_reference')}">
+              <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#content_copy"></use></svg>
+              <span>${i18n.t('settings.purchases.copy_reference')}</span>
+            </button>
+            <button type="button" class="component-button component-button--h36 component-button--secondary component-button--icon-only" data-ref="btn-clear-selection" data-tooltip="${i18n.t('settings.purchases.deselect')}" aria-label="${i18n.t('settings.purchases.deselect')}">
+              <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#close"></use></svg>
+            </button>
+          </div>
+          <button type="button" class="component-button component-button--h40 component-button--icon-only" data-ref="btn-toggle-search" data-tooltip="${i18n.t('common.search')}" aria-label="${i18n.t('common.search')}">
+            <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#search"></use></svg>
+          </button>
         </div>
       </div>
-      <div class="component-top__right" data-ref="purchases-header-actions">
-        <div class="component-group component-group--actions is-hidden" data-ref="purchases-selection-actions">
-          <button type="button" class="component-button component-button--h40 component-button--black component-button--icon-only" data-ref="btn-download-invoice" data-tooltip="${i18n.t('settings.purchases.download_invoice')}" aria-label="${i18n.t('settings.purchases.download_invoice')}">
-            <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#download"></use></svg>
-          </button>
-          <button type="button" class="component-button component-button--h40 component-button--secondary component-button--icon-only" data-ref="btn-copy-reference" data-tooltip="${i18n.t('settings.purchases.copy_reference')}" aria-label="${i18n.t('settings.purchases.copy_reference')}">
-            <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#content_copy"></use></svg>
-          </button>
-        </div>
-        <button type="button" class="component-button component-button--h40 component-button--icon-only" data-ref="btn-toggle-search" data-tooltip="${i18n.t('common.search')}" aria-label="${i18n.t('common.search')}">
-          <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#search"></use></svg>
-        </button>
-      </div>
-    </div>
 
-    <div class="component-bottom component-bottom--full" data-ref="purchases-bottom">
       <div class="component-floating-search is-hidden" data-ref="purchases-search-toolbar">
         <div class="component-floating-search__inner" data-ref="purchases-search-inner">
           <div class="component-search component-search--floating" data-ref="search-box">
@@ -269,21 +286,23 @@ async function createSettingsPurchasesView(navigate: (path: string) => void): Pr
         </div>
       </div>
 
-      <div class="component-table-wrapper component-table-wrapper--flush" data-ref="purchases-table-wrapper">
-        <table class="component-table component-table--flush" data-ref="purchases-table">
-          <thead class="component-table__head" data-ref="purchases-thead">
-            <tr>
-              <th data-ref="th-plan">${i18n.t('settings.purchases.col_plan')}</th>
-              <th data-ref="th-period">${i18n.t('settings.purchases.col_period')}</th>
-              <th data-ref="th-amount">${i18n.t('settings.purchases.col_amount')}</th>
-              <th data-ref="th-status">${i18n.t('settings.purchases.col_status')}</th>
-              <th data-ref="th-date">${i18n.t('settings.purchases.col_date')}</th>
-              <th data-ref="th-reference">${i18n.t('settings.purchases.col_reference')}</th>
-            </tr>
-          </thead>
-          <tbody class="component-table__body" data-ref="purchases-tbody">
-          </tbody>
-        </table>
+      <div class="component-block__scrollable" data-ref="purchases-scrollable">
+        <div class="component-table-wrapper component-table-wrapper--flush" data-ref="purchases-table-wrapper">
+          <table class="component-table component-table--flush" data-ref="purchases-table">
+            <thead class="component-table__head" data-ref="purchases-thead">
+              <tr>
+                <th class="component-table__cell--pl20" data-ref="th-plan">${i18n.t('settings.purchases.col_plan')}</th>
+                <th data-ref="th-period">${i18n.t('settings.purchases.col_period')}</th>
+                <th data-ref="th-amount">${i18n.t('settings.purchases.col_amount')}</th>
+                <th data-ref="th-status">${i18n.t('settings.purchases.col_status')}</th>
+                <th data-ref="th-date">${i18n.t('settings.purchases.col_date')}</th>
+                <th class="component-table__cell--pr20" data-ref="th-reference">${i18n.t('settings.purchases.col_reference')}</th>
+              </tr>
+            </thead>
+            <tbody class="component-table__body" data-ref="purchases-tbody">
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   `;
@@ -295,11 +314,11 @@ async function createSettingsPurchasesView(navigate: (path: string) => void): Pr
   const btnClearSearch = container.querySelector<HTMLElement>('[data-ref="btn-clear-search"]');
   const btnToggleSearch = container.querySelector<HTMLButtonElement>('[data-ref="btn-toggle-search"]');
   const searchToolbar = container.querySelector<HTMLElement>('[data-ref="purchases-search-toolbar"]');
-  const searchInner = container.querySelector<HTMLElement>('[data-ref="purchases-search-inner"]');
   const selectedBadge = container.querySelector<HTMLElement>('[data-ref="purchases-selected-badge"]');
   const selectionActions = container.querySelector<HTMLElement>('[data-ref="purchases-selection-actions"]');
   const btnDownloadInvoice = container.querySelector<HTMLButtonElement>('[data-ref="btn-download-invoice"]');
   const btnCopyReference = container.querySelector<HTMLButtonElement>('[data-ref="btn-copy-reference"]');
+  const btnClearSelection = container.querySelector<HTMLButtonElement>('[data-ref="btn-clear-selection"]');
 
   let allPurchases: PurchaseRecord[] = [];
   let currentlyDisplayedPurchases: PurchaseRecord[] = [];
@@ -321,10 +340,19 @@ async function createSettingsPurchasesView(navigate: (path: string) => void): Pr
     renderIcons(container);
   };
 
+  btnToggleSearch?.addEventListener('click', (e) => {
+    e.preventDefault();
+    if (!searchToolbar) return;
+    const isClosed = searchToolbar.classList.contains('is-hidden');
+    searchToolbar.classList.toggle('is-hidden', !isClosed);
+    if (isClosed && searchInput) {
+      setTimeout(() => searchInput.focus(), 50);
+    }
+  });
+
   const hideSearchToolbar = () => {
     if (!searchToolbar) return;
     searchToolbar.classList.add('is-hidden');
-    searchInput?.blur();
     if (searchInput && searchInput.value) {
       searchInput.value = '';
       btnClearSearch?.classList.add('is-hidden');
@@ -332,47 +360,17 @@ async function createSettingsPurchasesView(navigate: (path: string) => void): Pr
     }
   };
 
-  btnToggleSearch?.addEventListener('click', (e) => {
-    e.preventDefault();
-    if (!searchToolbar) return;
-    const isClosed = searchToolbar.classList.contains('is-hidden');
-    if (isClosed) {
-      searchToolbar.classList.remove('is-hidden');
-      if (searchInput) {
-        setTimeout(() => searchInput.focus(), 50);
-      }
-    } else {
-      hideSearchToolbar();
-    }
-  });
-
-  const handleKeyDown = (e: KeyboardEvent) => {
+  container.addEventListener('keydown', (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
-      if (document.querySelector('.modal-backdrop.is-visible')) {
-        return;
-      }
-      if (searchToolbar && !searchToolbar.classList.contains('is-hidden')) {
-        e.preventDefault();
-        hideSearchToolbar();
-      } else if (selectedPurchaseId !== null) {
+      if (selectedPurchaseId !== null) {
         selectedPurchaseId = null;
         updateSelectionUI();
-        renderRows(currentlyDisplayedPurchases, Boolean(searchInput?.value.trim()));
+        renderRows(currentlyDisplayedPurchases);
+      } else if (searchToolbar && !searchToolbar.classList.contains('is-hidden')) {
+        hideSearchToolbar();
       }
     }
-  };
-  document.addEventListener('keydown', handleKeyDown);
-
-  const handleDocumentClick = (e: MouseEvent) => {
-    if (!searchToolbar || searchToolbar.classList.contains('is-hidden')) return;
-    const target = e.target as Node | null;
-    if (!target) return;
-    if (searchInner?.contains(target) || btnToggleSearch?.contains(target)) {
-      return;
-    }
-    hideSearchToolbar();
-  };
-  document.addEventListener('click', handleDocumentClick);
+  });
 
   btnClearSearch?.addEventListener('click', (e) => {
     e.preventDefault();
@@ -382,6 +380,13 @@ async function createSettingsPurchasesView(navigate: (path: string) => void): Pr
       renderRows(allPurchases);
       searchInput.focus();
     }
+  });
+
+  btnClearSelection?.addEventListener('click', (e) => {
+    e.preventDefault();
+    selectedPurchaseId = null;
+    updateSelectionUI();
+    renderRows(currentlyDisplayedPurchases);
   });
 
   btnCopyReference?.addEventListener('click', async (e) => {
@@ -399,7 +404,12 @@ async function createSettingsPurchasesView(navigate: (path: string) => void): Pr
     );
 
     if (refId) {
-      void copyToClipboard(refId);
+      try {
+        await navigator.clipboard.writeText(refId);
+        toast.success(i18n.t('common.copied'));
+      } catch {
+        toast.error(i18n.t('common.error'));
+      }
     }
   });
 
@@ -536,7 +546,7 @@ async function createSettingsPurchasesView(navigate: (path: string) => void): Pr
       const shortRef = refId.length > 20 ? `${refId.slice(0, 10)}...${refId.slice(-6)}` : refId;
 
       row.innerHTML = `
-        <td class="component-table__cell" data-ref="cell-plan-${p.id}">
+        <td class="component-table__cell component-table__cell--pl20" data-ref="cell-plan-${p.id}">
           <span class="component-badge component-badge--sm" data-ref="text-plan-${p.id}">${escapeHtml(planName)}</span>
         </td>
         <td class="component-table__cell" data-ref="cell-period-${p.id}">
@@ -551,7 +561,7 @@ async function createSettingsPurchasesView(navigate: (path: string) => void): Pr
         <td class="component-table__cell" data-ref="cell-date-${p.id}">
           <span class="component-badge component-badge--sm" data-ref="text-date-${p.id}">${escapeHtml(dateFormatted)}</span>
         </td>
-        <td class="component-table__cell" data-ref="cell-ref-${p.id}">
+        <td class="component-table__cell component-table__cell--pr20" data-ref="cell-ref-${p.id}">
           <span class="component-badge component-badge--sm" data-ref="text-ref-${p.id}" data-tooltip="${escapeHtml(refId)}">${escapeHtml(shortRef)}</span>
         </td>
       `;
@@ -581,11 +591,6 @@ async function createSettingsPurchasesView(navigate: (path: string) => void): Pr
       allPurchases = [];
       renderRows([]);
     }
-  };
-
-  (container as HTMLElement & { cleanup?: () => void }).cleanup = () => {
-    document.removeEventListener('keydown', handleKeyDown);
-    document.removeEventListener('click', handleDocumentClick);
   };
 
   renderIcons(container);

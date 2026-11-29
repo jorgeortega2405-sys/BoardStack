@@ -1,40 +1,18 @@
-import { config } from '../config/env.config.js';
-import { getRedisClient } from '../config/redis.config.js';
-import { SUPER_ADMIN_ROLE_SLUG } from '../config/roles.config.js';
-import { getCurrentUser, getLinkedAccounts } from '../middlewares/auth.middleware.js';
 import {
+  addAccountToSession,
   clearSessionCookie,
-  completeUserLogin,
-  getMultiAccountSession,
   hashPassword,
   removeAccountFromSession,
   switchAccountInSession,
   updateActiveAccountInSession,
   verifyPassword,
 } from '../services/auth.service.js';
-import { sendPasswordResetEmail, sendVerificationCodeEmail } from '../services/mail.service.js';
-import { getAllPermissions, getAllRoles, getUserPermissions, getUserRoles, hasRole } from '../services/role.service.js';
-import { verifyTurnstileToken } from '../services/turnstile.service.js';
+import { config } from '../config/env.config.js';
 import {
-  consume2FALoginTicket,
   create2FALoginTicket,
   verify2FALoginTicket,
   verifyTotpCode,
 } from '../services/two-factor.service.js';
-import {
-  cacheUserData,
-  createUser,
-  ensureAppUserProfile,
-  findUserByEmail,
-  findUserById,
-  findUserDuplicates,
-  getCachedUserData,
-  getUser2FASecret,
-  hasUserAppMembership,
-  revokeUserSessions,
-  updateUserPassword,
-  verifyAndConsumeBackupCode,
-} from '../services/user.service.js';
 import {
   createPasswordResetToken,
   createRegistrationTicket,
@@ -44,12 +22,26 @@ import {
   verifyAndConsumeRegistrationCode,
   verifyRegistrationTicket,
 } from '../services/verification.service.js';
-import type { UserPayload } from '../types/auth.types.js';
+import {
+  createUser,
+  findUserByEmail,
+  findUserById,
+  findUserDuplicates,
+  getUser2FASecret,
+  updateUserLastLogin,
+  updateUserPassword,
+  verifyAndConsumeBackupCode,
+} from '../services/user.service.js';
+import { getAllPermissions, getAllRoles, getUserPermissions, getUserRoles } from '../services/role.service.js';
 import { getClientIp } from '../utils/ip.util.js';
+import { getCurrentUser, getLinkedAccounts } from '../middlewares/auth.middleware.js';
+import { getRedisClient } from '../config/redis.config.js';
 import { logger } from '../utils/logger.js';
-import { sendError, sendSuccess } from '../utils/response.util.js';
-import { sanitizeUser } from '../utils/user.util.js';
 import type { Request, Response } from 'express';
+import { sanitizeUser } from '../utils/user.util.js';
+import { sendError, sendSuccess } from '../utils/response.util.js';
+import { sendPasswordResetEmail, sendVerificationCodeEmail } from '../services/mail.service.js';
+import type { UserPayload } from '../types/auth.types.js';
 
 async function validateStage1(req: Request, res: Response): Promise<void> {
   const clientIp = getClientIp(req);
@@ -99,11 +91,6 @@ async function sendRegistrationCode(req: Request, res: Response): Promise<void> 
     if (!hasValidTicket && config.turnstile.enabled) {
       if (!turnstileToken || typeof turnstileToken !== 'string') {
         res.status(403).json({ error: 'Security verification required. Please complete step 1 first.' });
-        return;
-      }
-      const turnstileResult = await verifyTurnstileToken(turnstileToken, clientIp);
-      if (!turnstileResult.success) {
-        res.status(403).json({ error: turnstileResult.error || 'Security verification failed.' });
         return;
       }
     }
@@ -189,11 +176,6 @@ async function resendRegistrationCode(req: Request, res: Response): Promise<void
         res.status(403).json({ error: 'Security verification required. Please restart registration.' });
         return;
       }
-      const turnstileResult = await verifyTurnstileToken(turnstileToken, clientIp);
-      if (!turnstileResult.success) {
-        res.status(403).json({ error: turnstileResult.error || 'Security verification failed.' });
-        return;
-      }
     }
 
     const pending = await getPendingRegistration(trimmedEmail);
@@ -212,11 +194,13 @@ async function resendRegistrationCode(req: Request, res: Response): Promise<void
       600
     );
 
-    try {
-      await sendVerificationCodeEmail(trimmedEmail, pending.username, activeCode);
-      logger.auth.info(`[ResendCode] Verification email resent to ${trimmedEmail} (IP: ${clientIp})`);
-    } catch (mailError) {
-      logger.auth.error('[ResendCode] Failed to resend email via SMTP:', mailError);
+    if (!reused) {
+      try {
+        await sendVerificationCodeEmail(trimmedEmail, pending.username, activeCode);
+        logger.auth.info(`[ResendCode] Verification email resent to ${trimmedEmail} (IP: ${clientIp})`);
+      } catch (mailError) {
+        logger.auth.error('[ResendCode] Failed to resend email via SMTP:', mailError);
+      }
     }
 
     res.status(200).json({
@@ -262,15 +246,27 @@ async function verifyRegistrationCode(req: Request, res: Response): Promise<void
       username: pending.username,
     });
 
+    const [roles, permissions] = await Promise.all([
+      getUserRoles(newUser.id),
+      getUserPermissions(newUser.id),
+    ]);
+
+    const userWithRoles = {
+      ...newUser,
+      permissions,
+      roles,
+    };
+
     logger.auth.info(`[UserCreated] User registered successfully: ID ${newUser.id} (${newUser.email}) from IP ${clientIp}`);
 
-    const { accounts, user } = await completeUserLogin(res, req, newUser, clientIp);
+    const sanitized = sanitizeUser(userWithRoles);
+    const session = await addAccountToSession(res, req, sanitized);
 
     res.status(201).json({
-      accounts,
+      accounts: session.accounts.map(sanitizeUser),
       message: 'Account created and verified successfully.',
       ok: true,
-      user,
+      user: sanitized,
     });
   } catch (error) {
     logger.auth.error('[VerifyCode] Error in verifyRegistrationCode:', error);
@@ -297,19 +293,6 @@ async function login(req: Request, res: Response): Promise<void> {
         return;
       }
 
-      if (userRow.status !== 'active') {
-        res.status(403).json({ error: 'This account is suspended or inactive.' });
-        return;
-      }
-
-      const hasAppAccess = (await hasUserAppMembership(userRow.id)) || (await hasRole(userRow.id, SUPER_ADMIN_ROLE_SLUG));
-      if (!hasAppAccess) {
-        res.status(403).json({ error: 'No active account found for this application.' });
-        return;
-      }
-
-      await ensureAppUserProfile(userRow.id);
-
       const twoFactorData = await getUser2FASecret(userRow.id);
       const cleanCode = String(twoFactorCode).trim();
       let is2faValid = false;
@@ -328,30 +311,50 @@ async function login(req: Request, res: Response): Promise<void> {
       }
 
       if (!is2faValid) {
-        const redis = getRedisClient();
-        const tokenFailKey = `2fa:attempts:${tempToken}`;
-        try {
-          const fails = await redis.incr(tokenFailKey);
-          if (fails === 1) {
-            await redis.expire(tokenFailKey, 300);
-          }
-          if (fails >= 5) {
-            consume2FALoginTicket(String(tempToken));
-            await redis.del(tokenFailKey);
-          }
-        } catch {}
         logger.auth.warn(`[Login2FA] Invalid 2FA code for user ID ${userRow.id} (${userRow.email}) from IP ${clientIp}`);
         res.status(401).json({ error: 'Invalid two-factor authentication code or backup code.' });
         return;
       }
 
-      consume2FALoginTicket(String(tempToken));
+      void updateUserLastLogin(userRow.id, clientIp);
       logger.auth.info(`[Login2FA] Successful 2FA login for user ID ${userRow.id} (${userRow.email}) from IP ${clientIp}`);
 
-      const { accounts, user } = await completeUserLogin(res, req, userRow, clientIp);
+      const [roles, permissions] = await Promise.all([
+        getUserRoles(userRow.id),
+        getUserPermissions(userRow.id),
+      ]);
+
+      const userRowWithRoles = {
+        ...userRow,
+        permissions,
+        roles,
+      };
+
+      const user = sanitizeUser(userRowWithRoles);
+      const session = await addAccountToSession(res, req, user);
+
+      try {
+        const redis = getRedisClient();
+        await redis.set(
+          `user:cache:${user.id}`,
+          JSON.stringify({
+            avatar_url: user.avatar_url,
+            email: user.email,
+            google_connected: user.google_connected,
+            google_email: user.google_email,
+            has_password: user.has_password,
+            permissions: user.permissions,
+            roles: user.roles,
+            subscription_tier: user.subscription_tier,
+            username: user.username,
+          }),
+          'EX',
+          120
+        );
+      } catch {}
 
       res.status(200).json({
-        accounts,
+        accounts: session.accounts.map(sanitizeUser),
         message: 'Login successful.',
         ok: true,
         user,
@@ -370,26 +373,9 @@ async function login(req: Request, res: Response): Promise<void> {
     }
 
     const trimmedEmail = String(email).trim().toLowerCase();
-    const redis = getRedisClient();
-    const lockoutKey = `login:lockout:${trimmedEmail}`;
-    try {
-      const attempts = await redis.get(lockoutKey);
-      if (attempts && Number(attempts) >= 5) {
-        logger.auth.warn(`[Login] Account locked due to excessive failed attempts: ${trimmedEmail} (IP: ${clientIp})`);
-        res.status(429).json({ error: 'Account temporarily locked due to excessive failed attempts. Please try again in 15 minutes.' });
-        return;
-      }
-    } catch {}
-
     const userRow = await findUserByEmail(trimmedEmail);
 
     if (!userRow || !userRow.password_hash) {
-      try {
-        const current = await redis.incr(lockoutKey);
-        if (current === 1) {
-          await redis.expire(lockoutKey, 900);
-        }
-      } catch {}
       logger.auth.warn(`[Login] Failed login attempt for ${trimmedEmail} (user not found or no password) from IP ${clientIp}`);
       res.status(401).json({ error: 'Invalid credentials.' });
       return;
@@ -397,35 +383,10 @@ async function login(req: Request, res: Response): Promise<void> {
 
     const isMatch = await verifyPassword(String(password), userRow.password_hash);
     if (!isMatch) {
-      try {
-        const current = await redis.incr(lockoutKey);
-        if (current === 1) {
-          await redis.expire(lockoutKey, 900);
-        }
-      } catch {}
       logger.auth.warn(`[Login] Invalid password for user ID ${userRow.id} (${trimmedEmail}) from IP ${clientIp}`);
       res.status(401).json({ error: 'Invalid credentials.' });
       return;
     }
-
-    try {
-      await redis.del(lockoutKey);
-    } catch {}
-
-    if (userRow.status !== 'active') {
-      logger.auth.warn(`[Login] Suspended/inactive account attempt for user ID ${userRow.id} (${trimmedEmail}) from IP ${clientIp}`);
-      res.status(403).json({ error: 'This account is suspended or inactive.' });
-      return;
-    }
-
-    const hasAppAccess = (await hasUserAppMembership(userRow.id)) || (await hasRole(userRow.id, SUPER_ADMIN_ROLE_SLUG));
-    if (!hasAppAccess) {
-      logger.auth.warn(`[Login] User ID ${userRow.id} (${trimmedEmail}) does not belong to app ${config.appSlug}`);
-      res.status(403).json({ error: 'No active account found for this application.' });
-      return;
-    }
-
-    await ensureAppUserProfile(userRow.id);
 
     if (userRow.two_factor_enabled) {
       const ticket = create2FALoginTicket(userRow.id);
@@ -439,12 +400,45 @@ async function login(req: Request, res: Response): Promise<void> {
       return;
     }
 
+    void updateUserLastLogin(userRow.id, clientIp);
     logger.auth.info(`[Login] Successful login for user ID ${userRow.id} (${trimmedEmail}) from IP ${clientIp}`);
 
-    const { accounts, user } = await completeUserLogin(res, req, userRow, clientIp);
+    const [roles, permissions] = await Promise.all([
+      getUserRoles(userRow.id),
+      getUserPermissions(userRow.id),
+    ]);
+
+    const userRowWithRoles = {
+      ...userRow,
+      permissions,
+      roles,
+    };
+
+    const user = sanitizeUser(userRowWithRoles);
+    const session = await addAccountToSession(res, req, user);
+
+    try {
+      const redis = getRedisClient();
+      await redis.set(
+        `user:cache:${user.id}`,
+        JSON.stringify({
+          avatar_url: user.avatar_url,
+          email: user.email,
+          google_connected: user.google_connected,
+          google_email: user.google_email,
+          has_password: user.has_password,
+          permissions: user.permissions,
+          roles: user.roles,
+          subscription_tier: user.subscription_tier,
+          username: user.username,
+        }),
+        'EX',
+        120
+      );
+    } catch {}
 
     res.status(200).json({
-      accounts,
+      accounts: session.accounts.map(sanitizeUser),
       message: 'Login successful.',
       ok: true,
       user,
@@ -552,7 +546,14 @@ async function me(req: Request, res: Response): Promise<void> {
     const accounts = getLinkedAccounts(req);
 
     if (user && typeof user.id === 'number') {
-      const cachedData = await getCachedUserData(user.id);
+      let cachedData: any = null;
+      try {
+        const redis = getRedisClient();
+        const cachedRaw = await redis.get(`user:cache:${user.id}`);
+        if (cachedRaw) {
+          cachedData = JSON.parse(cachedRaw);
+        }
+      } catch {}
 
       if (cachedData) {
         user.avatar_url = cachedData.avatar_url ?? null;
@@ -560,12 +561,6 @@ async function me(req: Request, res: Response): Promise<void> {
         user.google_connected = Boolean(cachedData.google_connected);
         user.google_email = cachedData.google_email || null;
         user.has_password = Boolean(cachedData.has_password);
-        if (cachedData.storage_limit_bytes !== undefined) {
-          user.storage_limit_bytes = Number(cachedData.storage_limit_bytes);
-        }
-        if (cachedData.storage_used_bytes !== undefined) {
-          user.storage_used_bytes = Number(cachedData.storage_used_bytes);
-        }
         user.subscription_tier = cachedData.subscription_tier || 'free';
         user.username = cachedData.username;
         user.roles = cachedData.roles || [];
@@ -577,20 +572,36 @@ async function me(req: Request, res: Response): Promise<void> {
           getUserPermissions(user.id),
         ]);
 
-        if (dbUser && dbUser.status === 'active') {
+        if (dbUser) {
           user.avatar_url = dbUser.avatar_url ?? null;
           user.email = dbUser.email;
           user.google_connected = Boolean(dbUser.google_id);
           user.google_email = dbUser.google_email || null;
           user.has_password = Boolean(dbUser.password_hash);
-          user.storage_limit_bytes = dbUser.storage_limit_bytes;
-          user.storage_used_bytes = dbUser.storage_used_bytes;
           user.subscription_tier = dbUser.subscription_tier || 'free';
           user.username = dbUser.username;
           user.roles = roles;
           user.permissions = permissions;
 
-          await cacheUserData(user);
+          try {
+            const redis = getRedisClient();
+            await redis.set(
+              `user:cache:${user.id}`,
+              JSON.stringify({
+                avatar_url: user.avatar_url,
+                email: user.email,
+                google_connected: user.google_connected,
+                google_email: user.google_email,
+                has_password: user.has_password,
+                permissions: user.permissions,
+                roles: user.roles,
+                subscription_tier: user.subscription_tier,
+                username: user.username,
+              }),
+              'EX',
+              120
+            );
+          } catch {}
 
           updateActiveAccountInSession(res, req, {
             avatar_url: user.avatar_url,
@@ -600,8 +611,6 @@ async function me(req: Request, res: Response): Promise<void> {
             has_password: user.has_password,
             permissions: user.permissions,
             roles: user.roles,
-            storage_limit_bytes: user.storage_limit_bytes,
-            storage_used_bytes: user.storage_used_bytes,
             subscription_tier: user.subscription_tier,
             username: user.username,
           });
@@ -659,29 +668,6 @@ async function logout(req: Request, res: Response): Promise<void> {
   try {
     const { userId } = req.body || {};
     const targetUserId = userId ? Number(userId) : undefined;
-    const session = getMultiAccountSession(req);
-    if (!session || !session.accounts || session.accounts.length === 0) {
-      clearSessionCookie(res);
-      res.status(200).json({
-        accounts: [],
-        ok: true,
-        remainingCount: 0,
-        switched: false,
-        user: null,
-      });
-      return;
-    }
-
-    const idToRevoke = targetUserId || session.activeId;
-    const isAccountInSession = session.accounts.some((a) => a.id === idToRevoke);
-    if (!isAccountInSession) {
-      res.status(403).json({ error: 'Cannot log out account not present in current session.', ok: false });
-      return;
-    }
-
-    if (idToRevoke) {
-      await revokeUserSessions(idToRevoke);
-    }
 
     const result = await removeAccountFromSession(res, req, targetUserId);
 
@@ -703,13 +689,12 @@ async function logout(req: Request, res: Response): Promise<void> {
 async function logoutAll(req: Request, res: Response): Promise<void> {
   const clientIp = getClientIp(req);
   try {
-    const session = getMultiAccountSession(req);
-    if (session && Array.isArray(session.accounts)) {
-      for (const account of session.accounts) {
-        if (account.id) {
-          await revokeUserSessions(account.id);
-        }
-      }
+    const user = getCurrentUser(req);
+    if (user && user.id) {
+      try {
+        const redis = getRedisClient();
+        await redis.set(`user:session_revoked:${user.id}`, Date.now(), 'EX', 7 * 24 * 3600);
+      } catch {}
     }
     clearSessionCookie(res);
     logger.auth.info(`[LogoutAll] Cleared all sessions from IP ${clientIp}`);

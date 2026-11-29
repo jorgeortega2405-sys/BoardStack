@@ -1,5 +1,4 @@
 interface AppConfig {
-  appSlug: string;
   appUrl: string;
   awsS3: {
     accessKeyId: string;
@@ -11,7 +10,6 @@ interface AppConfig {
     secretAccessKey: string;
   };
   db: {
-    coreName: string;
     host: string;
     name: string;
     password?: string;
@@ -29,10 +27,6 @@ interface AppConfig {
   redis: {
     host: string;
     password?: string;
-    port: number;
-  };
-  roomServer: {
-    host: string;
     port: number;
   };
   sessionSecret: string;
@@ -56,7 +50,6 @@ interface AppConfig {
 }
 
 const config: AppConfig = {
-  appSlug: process.env.APP_SLUG || 'app',
   appUrl: process.env.APP_URL || '',
   awsS3: {
     accessKeyId: process.env.AWS_S3_ACCESS_KEY_ID || '',
@@ -68,9 +61,8 @@ const config: AppConfig = {
     secretAccessKey: process.env.AWS_S3_SECRET_ACCESS_KEY || '',
   },
   db: {
-    coreName: process.env.CORE_DB_NAME || '',
     host: process.env.DB_HOST || '',
-    name: process.env.APP_DB_NAME || process.env.DB_NAME || '',
+    name: process.env.DB_NAME || '',
     password: process.env.DB_PASSWORD || undefined,
     port: Number(process.env.DB_PORT) || 3306,
     user: process.env.DB_USER || '',
@@ -87,10 +79,6 @@ const config: AppConfig = {
     host: process.env.REDIS_HOST || '',
     password: process.env.REDIS_PASSWORD || undefined,
     port: Number(process.env.REDIS_PORT) || 6379,
-  },
-  roomServer: {
-    host: process.env.ROOM_SERVER_HOST || (process.env.DB_HOST === 'mysql' ? 'room-server' : '127.0.0.1'),
-    port: Number(process.env.ROOM_SERVER_PORT) || 3001,
   },
   sessionSecret: process.env.SESSION_SECRET || '',
   smtp: {

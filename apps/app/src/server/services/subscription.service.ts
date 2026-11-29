@@ -1,15 +1,8 @@
-import {
-  calculatePeriodEnd,
-  ENTERPRISE_PLAN,
-  getPriceAmount,
-  getStorageTierLimitBytes,
-  PRO_PLAN,
-} from '../config/subscription-plans.config.js';
+import { calculatePeriodEnd, getPriceAmount, PRO_PLAN } from '../config/subscription-plans.config.js';
 import { config } from '../config/env.config.js';
-import { corePool, pool } from '../config/database.config.js';
-import crypto from 'crypto';
-import { ensureAppUserProfile, invalidateUserCache } from './user.service.js';
+import { invalidateUserCache } from './user.service.js';
 import { logger } from '../utils/logger.js';
+import { pool } from '../config/database.config.js';
 import { RowDataPacket } from 'mysql2';
 import Stripe from 'stripe';
 
@@ -29,8 +22,7 @@ interface SubscriptionInfo {
 interface CreatePaymentIntentParams {
   billingPeriod: '1_month' | '6_months' | '12_months' | 'monthly' | 'yearly';
   billingType: 'one_time' | 'recurring';
-  planId: 'pro' | 'business' | 'enterprise';
-  seats?: number;
+  planId: 'pro';
 }
 
 interface InvoiceData {
@@ -62,7 +54,7 @@ interface PaymentIntentResult {
 
 async function getUserSubscriptionInfo(userId: number): Promise<SubscriptionInfo> {
   const [rows] = await pool.query<RowDataPacket[]>(
-    'SELECT subscription_tier, subscription_status, subscription_period_end FROM app_user_profiles WHERE user_id = ?',
+    'SELECT subscription_tier, subscription_status, subscription_period_end FROM users WHERE id = ?',
     [userId]
   );
 
@@ -75,20 +67,19 @@ async function getUserSubscriptionInfo(userId: number): Promise<SubscriptionInfo
   const status = user.subscription_status || 'inactive';
   const periodEnd = user.subscription_period_end || null;
 
-  const isActive = (tier === 'pro' || tier === 'business' || tier === 'enterprise') && status === 'active' && (!periodEnd || new Date(periodEnd).getTime() > Date.now());
+  const isActive = tier === 'pro' && status === 'active' && (!periodEnd || new Date(periodEnd).getTime() > Date.now());
 
   return {
     is_active: isActive,
     period_end: periodEnd,
     status: isActive ? 'active' : 'inactive',
-    tier: isActive ? tier : 'free',
+    tier: isActive ? 'pro' : 'free',
   };
 }
 
 async function getOrCreateStripeCustomer(userId: number, email: string): Promise<string> {
-  await ensureAppUserProfile(userId);
   const [rows] = await pool.query<RowDataPacket[]>(
-    'SELECT stripe_customer_id FROM app_user_profiles WHERE user_id = ?',
+    'SELECT stripe_customer_id FROM users WHERE id = ?',
     [userId]
   );
 
@@ -114,7 +105,7 @@ async function getOrCreateStripeCustomer(userId: number, email: string): Promise
   });
 
   await pool.query(
-    'UPDATE app_user_profiles SET stripe_customer_id = ? WHERE user_id = ?',
+    'UPDATE users SET stripe_customer_id = ? WHERE id = ?',
     [customer.id, userId]
   );
 
@@ -126,7 +117,7 @@ async function createSubscriptionPaymentIntent(
   email: string,
   params: CreatePaymentIntentParams
 ): Promise<PaymentIntentResult> {
-  const [userRows] = await corePool.query<RowDataPacket[]>(
+  const [userRows] = await pool.query<RowDataPacket[]>(
     'SELECT id, email FROM users WHERE id = ?',
     [userId]
   );
@@ -135,25 +126,19 @@ async function createSubscriptionPaymentIntent(
   }
 
   const customerId = await getOrCreateStripeCustomer(userId, email);
-  const seats = params.planId === 'business' ? (params.seats || 3) : undefined;
-  const amount = getPriceAmount(params.planId, params.billingType, params.billingPeriod, seats);
+  const amount = getPriceAmount(params.billingType, params.billingPeriod);
   const amountInCents = Math.round(amount * 100);
-
-  const planDisplayName = params.planId === 'enterprise' ? 'Enterprise' : (params.planId === 'business' ? 'Business' : 'Pro');
-  const seatsDesc = params.planId === 'business' ? ` (${seats || 3} seats)` : '';
-  const description = `BoardStack ${planDisplayName}${seatsDesc} - ${params.billingType === 'recurring' ? 'Subscription ' + params.billingPeriod : 'One-time payment ' + params.billingPeriod}`;
 
   const paymentIntent = await stripe.paymentIntents.create({
     amount: amountInCents,
     automatic_payment_methods: { enabled: true },
     currency: 'usd',
     customer: customerId,
-    description,
+    description: `BoardStack Pro - ${params.billingType === 'recurring' ? 'Subscription ' + params.billingPeriod : 'One-time payment ' + params.billingPeriod}`,
     metadata: {
       billingPeriod: params.billingPeriod,
       billingType: params.billingType,
       planId: params.planId,
-      seats: String(seats || 3),
       userId: String(userId),
     },
   });
@@ -209,8 +194,7 @@ async function confirmSubscriptionPayment(
 
   const billingType = (intent.metadata.billingType as 'one_time' | 'recurring') || 'recurring';
   const billingPeriod = (intent.metadata.billingPeriod as any) || 'monthly';
-  const planId = (intent.metadata.planId as 'pro' | 'business' | 'enterprise') || 'pro';
-  const seatsLimit = Math.max(3, parseInt(intent.metadata.seats || '3', 10) || 3);
+  const planId = (intent.metadata.planId as 'pro') || 'pro';
 
   const now = new Date();
   const periodEnd = calculatePeriodEnd(now, billingType, billingPeriod);
@@ -234,57 +218,11 @@ async function confirmSubscriptionPayment(
   try {
     await conn.beginTransaction();
 
-    const storageLimitBytes = getStorageTierLimitBytes(planId);
-
     await conn.query(
-      'INSERT IGNORE INTO app_user_profiles (user_id) VALUES (?)',
-      [userId]
-    );
-
-    await conn.query(
-      `UPDATE app_user_profiles
-       SET subscription_tier = ?, subscription_status = 'active', subscription_period_end = ?, storage_limit_bytes = ?
-       WHERE user_id = ?`,
-      [planId, periodEnd, storageLimitBytes, userId]
-    );
-
-    if (planId === 'enterprise' || planId === 'business') {
-      const [existingOrg] = await conn.query<RowDataPacket[]>(
-        'SELECT id, seats_limit FROM organizations WHERE owner_id = ? LIMIT 1',
-        [userId]
-      );
-      if (!existingOrg || existingOrg.length === 0) {
-        const [userRows] = await corePool.query<RowDataPacket[]>(
-          'SELECT username, email FROM users WHERE id = ? LIMIT 1',
-          [userId]
-        );
-        const orgUuid = crypto.randomUUID();
-        const defaultOrgName = userRows[0]?.username || (planId === 'business' ? 'Business' : 'Enterprise');
-        const defaultSlug = `org-${userId}-${Date.now().toString(36)}`;
-        const [orgResult] = await conn.query<any>(
-          `INSERT INTO organizations (uuid, owner_id, name, slug, seats_limit, saml_enabled)
-           VALUES (?, ?, ?, ?, ?, FALSE)`,
-          [orgUuid, userId, defaultOrgName, defaultSlug, seatsLimit]
-        );
-        const orgId = orgResult.insertId;
-        await conn.query(
-          `INSERT INTO organization_members (org_id, user_id, email, role, status)
-           VALUES (?, ?, ?, 'owner', 'active')`,
-          [orgId, userId, userRows[0]?.email || '']
-        );
-      } else {
-        await conn.query(
-          'UPDATE organizations SET seats_limit = ? WHERE id = ?',
-          [seatsLimit, existingOrg[0].id]
-        );
-      }
-    }
-
-    await conn.query(
-      `UPDATE subscriptions
-       SET status = 'replaced'
-       WHERE user_id = ? AND status = 'active' AND (stripe_payment_intent_id IS NULL OR stripe_payment_intent_id != ?)`,
-      [userId, paymentIntentId]
+      `UPDATE users 
+       SET subscription_tier = ?, subscription_status = 'active', subscription_period_end = ?
+       WHERE id = ?`,
+      [planId, periodEnd, userId]
     );
 
     await conn.query(
@@ -322,9 +260,8 @@ async function confirmSubscriptionPayment(
 async function getBillingDetails(userId: number): Promise<any> {
   const [userRows] = await pool.query<RowDataPacket[]>(
     `SELECT subscription_tier, subscription_status, subscription_period_end,
-            stripe_customer_id, stripe_subscription_id, cancel_at_period_end,
-            storage_used_bytes, storage_limit_bytes
-     FROM app_user_profiles WHERE user_id = ?`,
+            stripe_customer_id, stripe_subscription_id, cancel_at_period_end
+     FROM users WHERE id = ?`,
     [userId]
   );
 
@@ -336,11 +273,8 @@ async function getBillingDetails(userId: number): Promise<any> {
       cancel_at_period_end: false,
       current_period_end: null,
       hasSubscription: false,
-      is_enterprise_managed: false,
       is_one_time: false,
       ok: true,
-      organization_name: null,
-      seats_limit: null,
       status: 'inactive',
       success: true,
       tier: 'free',
@@ -354,50 +288,28 @@ async function getBillingDetails(userId: number): Promise<any> {
   );
   const latestSub = subRows[0] || null;
 
-  const [orgRows] = await pool.query<RowDataPacket[]>(
-    `SELECT o.name, o.seats_limit
-     FROM organizations o
-     LEFT JOIN organization_members om ON om.org_id = o.id
-     WHERE o.owner_id = ? OR om.user_id = ?
-     ORDER BY (o.owner_id = ?) DESC, o.id ASC
-     LIMIT 1`,
-    [userId, userId, userId]
-  );
-  const orgInfo = orgRows[0] || null;
-
-  const isEnterprise = user.subscription_tier === 'enterprise';
-  const isBusiness = user.subscription_tier === 'business';
-  const isPro = isEnterprise || isBusiness || user.subscription_tier === 'pro';
+  const isPro = user.subscription_tier === 'pro';
   const isActive = isPro && (user.subscription_status === 'active' || user.subscription_status === 'trialing');
 
   const billingType = latestSub?.billing_type || (user.stripe_subscription_id ? 'recurring' : 'one_time');
   const billingPeriod = latestSub?.billing_period || 'monthly';
-  const isOneTime = billingType === 'one_time' || billingType === 'enterprise_contract';
+  const isOneTime = billingType === 'one_time';
   const cancelAtPeriodEnd = Boolean(user.cancel_at_period_end || latestSub?.cancel_at_period_end);
 
-  const defaultAmount = isEnterprise ? 0 : (isBusiness ? 29.00 : (isPro ? 9.99 : 0));
-  const customLimit = Number(user.storage_limit_bytes || 0);
-  const storageLimit = customLimit > 0 ? customLimit : getStorageTierLimitBytes(user.subscription_tier);
-
   return {
-    amount: latestSub ? Number(latestSub.amount) : defaultAmount,
+    amount: latestSub ? Number(latestSub.amount) : (isPro ? 9.99 : 0),
     billing_period: billingPeriod,
     billing_type: billingType,
     cancel_at_period_end: cancelAtPeriodEnd,
     current_period_end: user.subscription_period_end || latestSub?.current_period_end || null,
     currency: latestSub?.currency || 'USD',
     hasSubscription: isActive,
-    is_enterprise_managed: isEnterprise,
     is_one_time: isOneTime,
     ok: true,
-    organization_name: orgInfo?.name || null,
-    seats_limit: orgInfo ? Number(orgInfo.seats_limit || 0) : null,
     status: isActive ? 'active' : 'inactive',
-    storage_limit_bytes: storageLimit,
-    storage_used_bytes: Number(user.storage_used_bytes || 0),
     stripe_subscription_id: user.stripe_subscription_id || null,
     success: true,
-    tier: isActive ? (user.subscription_tier || 'free') : 'free',
+    tier: isPro ? 'pro' : 'free',
   };
 }
 
@@ -406,7 +318,7 @@ async function updateSubscriptionRenewal(
   cancelAtPeriodEnd: boolean
 ): Promise<{ cancel_at_period_end: boolean; current_period_end: string | null; success: boolean }> {
   const [userRows] = await pool.query<RowDataPacket[]>(
-    'SELECT stripe_subscription_id, subscription_period_end FROM app_user_profiles WHERE user_id = ?',
+    'SELECT stripe_subscription_id, subscription_period_end FROM users WHERE id = ?',
     [userId]
   );
   const user = userRows[0];
@@ -416,7 +328,7 @@ async function updateSubscriptionRenewal(
     await conn.beginTransaction();
 
     await conn.query(
-      'UPDATE app_user_profiles SET cancel_at_period_end = ? WHERE user_id = ?',
+      'UPDATE users SET cancel_at_period_end = ? WHERE id = ?',
       [cancelAtPeriodEnd ? 1 : 0, userId]
     );
 
@@ -496,7 +408,7 @@ async function getPurchaseInvoice(userId: number, purchaseId: number | string): 
     return null;
   }
 
-  const [userRows] = await corePool.query<RowDataPacket[]>(
+  const [userRows] = await pool.query<RowDataPacket[]>(
     'SELECT username, email FROM users WHERE id = ? LIMIT 1',
     [userId]
   );
@@ -538,62 +450,6 @@ async function getPurchaseInvoice(userId: number, purchaseId: number | string): 
   };
 }
 
-async function processStripeWebhook(rawBody: Buffer | string, signature: string): Promise<{ received: boolean }> {
-  if (!config.stripe.webhookSecret) {
-    throw new Error('Stripe webhook secret is not configured.');
-  }
-
-  const event = stripe.webhooks.constructEvent(rawBody, signature, config.stripe.webhookSecret);
-
-  switch (event.type) {
-    case 'payment_intent.succeeded': {
-      const paymentIntent = event.data.object as Stripe.PaymentIntent;
-      const userId = paymentIntent.metadata?.userId;
-      if (userId) {
-        await confirmSubscriptionPayment(Number(userId), paymentIntent.id);
-        logger.app.info(`[Stripe Webhook] Payment confirmed for user ${userId}, intent ${paymentIntent.id}`);
-      }
-      break;
-    }
-    case 'invoice.payment_failed': {
-      const invoice = event.data.object as any;
-      const customerId = invoice.customer ? String(invoice.customer) : null;
-      if (customerId) {
-        await pool.query(
-          `UPDATE subscriptions SET status = 'past_due' WHERE stripe_customer_id = ?`,
-          [customerId]
-        );
-        await pool.query(
-          `UPDATE app_user_profiles SET subscription_status = 'past_due' WHERE stripe_customer_id = ?`,
-          [customerId]
-        );
-        logger.app.warn(`[Stripe Webhook] Invoice payment failed for customer ${customerId}`);
-      }
-      break;
-    }
-    case 'customer.subscription.deleted': {
-      const subscription = event.data.object as any;
-      const customerId = subscription.customer ? String(subscription.customer) : null;
-      if (customerId) {
-        await pool.query(
-          `UPDATE subscriptions SET status = 'canceled' WHERE stripe_customer_id = ?`,
-          [customerId]
-        );
-        await pool.query(
-          `UPDATE app_user_profiles SET subscription_status = 'canceled', subscription_tier = 'free' WHERE stripe_customer_id = ?`,
-          [customerId]
-        );
-        logger.app.info(`[Stripe Webhook] Subscription canceled for customer ${customerId}`);
-      }
-      break;
-    }
-    default:
-      break;
-  }
-
-  return { received: true };
-}
-
 export {
   confirmSubscriptionPayment,
   createSubscriptionPaymentIntent,
@@ -602,7 +458,6 @@ export {
   getPurchaseInvoice,
   getUserPurchases,
   getUserSubscriptionInfo,
-  processStripeWebhook,
   updateSubscriptionRenewal
 };
 

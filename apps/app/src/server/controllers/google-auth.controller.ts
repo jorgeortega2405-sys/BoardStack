@@ -1,26 +1,24 @@
+import { addAccountToSession } from '../services/auth.service.js';
 import { config } from '../config/env.config.js';
-import { getRedisClient } from '../config/redis.config.js';
-import { SUPER_ADMIN_ROLE_SLUG } from '../config/roles.config.js';
-import { getCurrentUser } from '../middlewares/auth.middleware.js';
-import { completeUserLogin } from '../services/auth.service.js';
-import { hasRole } from '../services/role.service.js';
 import { create2FALoginTicket } from '../services/two-factor.service.js';
+import { createSecurityActionTicket } from '../services/verification.service.js';
 import {
   createUser,
-  ensureAppUserProfile,
   findUserByEmail,
   findUserByGoogleId,
   findUserById,
   generateUniqueUsername,
-  hasUserAppMembership,
   linkGoogleAccount,
+  updateUserLastLogin,
 } from '../services/user.service.js';
-import { createSecurityActionTicket } from '../services/verification.service.js';
+import crypto from 'crypto';
 import { escapeHtml } from '../utils/html.util.js';
 import { getClientIp } from '../utils/ip.util.js';
+import { getCurrentUser } from '../middlewares/auth.middleware.js';
+import { getUserPermissions, getUserRoles } from '../services/role.service.js';
 import { logger } from '../utils/logger.js';
-import crypto from 'crypto';
 import type { Request, Response } from 'express';
+import { sanitizeUser } from '../utils/user.util.js';
 
 interface GoogleAuthStatePayload {
   mode?: 'login' | 'verify';
@@ -214,24 +212,6 @@ async function handleGoogleCallback(req: Request, res: Response): Promise<void> 
       return;
     }
 
-    const redis = getRedisClient();
-    const nonceKey = `oauth:google:nonce:${statePayload.nonce}`;
-    try {
-      const isNewNonce = await redis.set(nonceKey, '1', 'EX', 900, 'NX');
-      if (!isNewNonce) {
-        if (isVerifyMode) {
-          sendGoogleVerifyPopupResponse(res, {
-            code: 'REPLAY_DETECTED',
-            error: 'Authentication request has already been used.',
-            ok: false,
-          });
-          return;
-        }
-        res.redirect('/login?error=oauth_state_replayed');
-        return;
-      }
-    } catch {}
-
     const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
       body: new URLSearchParams({
         client_id: config.googleOAuth.clientId,
@@ -292,22 +272,21 @@ async function handleGoogleCallback(req: Request, res: Response): Promise<void> 
 
     const profile = (await profileRes.json()) as {
       email?: string;
-      email_verified?: boolean;
       name?: string;
       picture?: string;
       sub?: string;
     };
 
-    if (!profile.sub || !profile.email || profile.email_verified !== true) {
+    if (!profile.sub || !profile.email) {
       if (isVerifyMode) {
         sendGoogleVerifyPopupResponse(res, {
           code: 'GOOGLE_FAILED',
-          error: 'Unverified or incomplete Google account information.',
+          error: 'Incomplete Google account information.',
           ok: false,
         });
         return;
       }
-      res.redirect('/login?error=google_email_unverified');
+      res.redirect('/login?error=google_missing_info');
       return;
     }
 
@@ -377,19 +356,6 @@ async function handleGoogleCallback(req: Request, res: Response): Promise<void> 
     }
 
     if (userRow) {
-      if (userRow.status !== 'active') {
-        res.redirect('/login?error=account_suspended');
-        return;
-      }
-
-      const hasAppAccess = (await hasUserAppMembership(userRow.id)) || (await hasRole(userRow.id, SUPER_ADMIN_ROLE_SLUG));
-      if (!hasAppAccess) {
-        res.redirect('/login?error=no_app_account');
-        return;
-      }
-
-      await ensureAppUserProfile(userRow.id);
-
       if (userRow.two_factor_enabled) {
         const ticket = create2FALoginTicket(userRow.id);
         logger.auth.info(`[GoogleAuth] 2FA required for user ID ${userRow.id} (${userRow.email}) from IP ${clientIp}`);
@@ -397,7 +363,15 @@ async function handleGoogleCallback(req: Request, res: Response): Promise<void> 
         return;
       }
 
-      await completeUserLogin(res, req, userRow, clientIp);
+      const userRowWithRoles = {
+        ...userRow,
+        permissions: await getUserPermissions(userRow.id),
+        roles: await getUserRoles(userRow.id),
+      };
+
+      const user = sanitizeUser(userRowWithRoles);
+      void updateUserLastLogin(user.id, clientIp);
+      await addAccountToSession(res, req, user);
 
       const target = isValidRedirect(statePayload.redirect) ? statePayload.redirect : '/';
       res.redirect(target);

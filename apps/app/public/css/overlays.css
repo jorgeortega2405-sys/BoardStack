@@ -794,11 +794,6 @@ body.dropdown-open {
   max-width: calc(100vw - 32px);
 }
 
-.modal-container:has(.modal-card--split-config) {
-  width: 1225px;
-  max-width: calc(100vw - 32px);
-}
-
 .modal-close-btn {
   position: absolute;
   top: 0;
@@ -1078,17 +1073,16 @@ body.dropdown-open {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: transparent;
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-  height: 48px;
-  padding: 0 8px 0 16px;
+  background: var(--bg-surface-elevated, rgba(125, 125, 125, 0.08));
+  border: 1px dashed var(--border-color);
+  border-radius: 8px;
+  padding: 8px 12px;
   box-sizing: border-box;
 }
 
 .modal-split__secret-value {
   font-family: var(--font-mono, monospace);
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--text-primary);
   word-break: break-all;
@@ -1100,25 +1094,23 @@ body.dropdown-open {
   border: none;
   cursor: pointer;
   color: var(--text-secondary);
-  display: inline-flex;
+  display: flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  padding: 0;
+  padding: 4px;
+  border-radius: 6px;
   transition: color var(--sl-transition-fast, 0.15s ease), background-color var(--sl-transition-fast, 0.15s ease);
 }
 
 .modal-split__secret-copy:hover {
   color: var(--text-primary);
-  background-color: var(--bg-hover, rgba(125, 125, 125, 0.08));
+  background-color: var(--hover-bg, rgba(125, 125, 125, 0.08));
 }
 
 .modal-split__secret-copy .component-icon {
-  font-size: 18px;
-  width: 18px;
-  height: 18px;
+  font-size: 16px;
+  width: 16px;
+  height: 16px;
 }
 
 .backup-codes-grid {
@@ -1134,8 +1126,8 @@ body.dropdown-open {
   font-weight: 600;
   letter-spacing: 0.8px;
   padding: 8px 10px;
-  border-radius: 10px;
-  background: transparent;
+  border-radius: 8px;
+  background: var(--bg-surface-elevated, rgba(125, 125, 125, 0.06));
   border: 1px solid var(--border-color);
   text-align: center;
   color: var(--text-primary);
@@ -1146,7 +1138,7 @@ body.dropdown-open {
 
 .code-badge:hover {
   border-color: var(--border-color-hover, var(--text-primary));
-  background-color: var(--bg-hover, rgba(125, 125, 125, 0.08));
+  background-color: var(--hover-bg, rgba(125, 125, 125, 0.08));
   transform: translateY(-1px);
 }
 
@@ -1164,8 +1156,6 @@ body.dropdown-open {
 
 .modal-split__backup-actions .component-button {
   min-width: 110px;
-  height: 36px;
-  min-height: 36px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1177,11 +1167,6 @@ body.dropdown-open {
   flex-direction: column;
   gap: 10px;
   margin: 0;
-}
-
-.modal-split__actions .component-button {
-  height: 44px;
-  min-height: 44px;
 }
 
 .modal-split__visual-stage {
@@ -1294,127 +1279,6 @@ body.dropdown-open {
   line-height: 1.5;
 }
 
-/* ==========================================================================
-   MODAL: CONFIGURACIÓN DIVIDIDA / SPLIT CONFIG (1225px x 645px)
-   ========================================================================== */
-.modal-card--split-config {
-  width: 1225px;
-  max-width: 100%;
-  height: 645px;
-  min-height: 645px;
-  max-height: calc(100vh - 40px);
-  padding: 8px;
-  gap: 8px;
-  display: flex;
-  flex-direction: row;
-  align-items: stretch;
-  overflow: hidden;
-  border-radius: 24px;
-  background-color: var(--bg-surface);
-  box-sizing: border-box;
-}
-
-.modal-card--split-config .component-sidebar {
-  width: 325px;
-  min-width: 325px;
-  max-width: 325px;
-  height: 100%;
-  border: 1px solid var(--border-color);
-  border-radius: 16px;
-  background-color: var(--bg-surface-raised, #f9fafb);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 16px;
-  box-sizing: border-box;
-  flex-shrink: 0;
-  position: static;
-  top: auto;
-  gap: 8px;
-}
-
-.modal-card--split-config .component-sidebar__top {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 100%;
-}
-
-.modal-card--split-config .component-sidebar__bottom {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 100%;
-  padding-top: 8px;
-  border-top: 1px solid var(--border-color);
-}
-
-.component-menu--padded,
-.component-menu--nav {
-  width: 100%;
-  padding: 8px;
-  gap: 8px;
-  display: flex;
-  flex-direction: column;
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-color);
-  border-radius: 20px;
-  box-sizing: border-box;
-}
-
-.component-menu--padded .component-menu__item,
-.component-menu--nav .component-menu__item {
-  width: 100%;
-}
-
-.modal-card--split-config .component-container--content {
-  flex: 1 1 auto;
-  width: 100%;
-  min-width: 0;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  padding: 24px;
-  border: 1px solid var(--border-color);
-  border-radius: 16px;
-  box-sizing: border-box;
-  overflow-y: auto;
-  background-color: var(--bg-surface);
-  gap: 8px;
-}
-
-.modal-card--split-config .component-pane {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  gap: 8px;
-}
-
-.modal-card--split-config .component-pane.is-hidden {
-  display: none !important;
-}
-
-.modal-card--split-config .component-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.modal-card--split-config .component-header {
-  margin-bottom: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-@media (max-width: 1350px) {
-  .modal-container:has(.modal-card--split-config) .modal-close-btn {
-    left: auto;
-    right: 0;
-    top: -46px;
-  }
-}
-
 @media (max-width: 1140px) {
   .modal-close-btn {
     left: auto;
@@ -1513,52 +1377,6 @@ body.dropdown-open {
     height: auto !important;
     max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 56px) !important;
     padding: 0 16px calc(16px + env(safe-area-inset-bottom, 0px)) 16px !important;
-  }
-
-  .modal-card--split-config {
-    flex-direction: column !important;
-    height: auto !important;
-    min-height: 0 !important;
-    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 56px) !important;
-    padding: 8px !important;
-    gap: 8px !important;
-  }
-
-  .modal-card--split-config .component-sidebar {
-    width: 100% !important;
-    min-width: 0 !important;
-    max-width: 100% !important;
-    height: auto !important;
-    padding: 12px !important;
-    gap: 8px !important;
-  }
-
-  .modal-card--split-config .component-sidebar .component-menu,
-  .modal-card--split-config .component-menu--nav {
-    display: flex !important;
-    flex-direction: row !important;
-    overflow-x: auto !important;
-    gap: 8px !important;
-    padding: 8px !important;
-  }
-
-  .modal-card--split-config .component-sidebar .component-menu__item {
-    width: auto !important;
-    white-space: nowrap !important;
-    flex-shrink: 0 !important;
-  }
-
-  .modal-card--split-config .component-sidebar__bottom {
-    display: flex !important;
-    flex-direction: row !important;
-    gap: 8px !important;
-    padding-top: 8px !important;
-  }
-
-  .modal-card--split-config .component-container--content {
-    padding: 16px !important;
-    height: auto !important;
-    gap: 8px !important;
   }
 
   .modal-card__header {

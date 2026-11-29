@@ -1,4 +1,3 @@
-import { BUSINESS_PLAN, ENTERPRISE_PLAN, getTierRank, PRO_PLAN } from '../config/subscription-plans.config.js';
 import { config } from '../config/env.config.js';
 import {
   confirmSubscriptionPayment,
@@ -7,19 +6,17 @@ import {
   getPurchaseInvoice,
   getUserPurchases,
   getUserSubscriptionInfo,
-  processStripeWebhook,
   updateSubscriptionRenewal,
 } from '../services/subscription.service.js';
 import { getCurrentUser } from '../middlewares/auth.middleware.js';
 import { logger } from '../utils/logger.js';
+import { PRO_PLAN } from '../config/subscription-plans.config.js';
 import type { Request, Response } from 'express';
-import { requireAuthenticatedUser, sendError, sendSuccess } from '../utils/response.util.js';
+import { sendError, sendSuccess } from '../utils/response.util.js';
 import { updateActiveAccountInSession } from '../services/auth.service.js';
 
 async function getSubscriptionConfig(_req: Request, res: Response): Promise<void> {
   sendSuccess(res, {
-    businessPlan: BUSINESS_PLAN,
-    enterprisePlan: ENTERPRISE_PLAN,
     plan: PRO_PLAN,
     publishableKey: config.stripe.publishableKey,
   });
@@ -47,24 +44,16 @@ async function getSubscriptionStatus(req: Request, res: Response): Promise<void>
 
 async function createPaymentIntentHandler(req: Request, res: Response): Promise<void> {
   try {
-    const user = requireAuthenticatedUser(req, res, 'You must be logged in to make a purchase.');
-    if (!user) return;
-
-    const { billingPeriod, billingType, planId, seats } = req.body || {};
-
-    if (planId === 'enterprise') {
-      sendError(res, 'Enterprise subscriptions are provisioned by Sales. Please contact our sales team.', 400);
+    const user = getCurrentUser(req);
+    if (!user) {
+      sendError(res, 'You must be logged in to make a purchase.', 401);
       return;
     }
 
-    if (planId !== 'pro' && planId !== 'business') {
+    const { billingPeriod, billingType, planId } = req.body || {};
+
+    if (planId !== 'pro') {
       sendError(res, 'Invalid subscription plan.', 400);
-      return;
-    }
-
-    const currentSub = await getUserSubscriptionInfo(user.id);
-    if (currentSub.is_active && getTierRank(currentSub.tier) >= getTierRank(planId)) {
-      sendError(res, 'You already have this plan or a higher subscription tier active.', 400);
       return;
     }
 
@@ -79,14 +68,10 @@ async function createPaymentIntentHandler(req: Request, res: Response): Promise<
       return;
     }
 
-    const parsedSeats = planId === 'business'
-      ? Math.min(50, Math.max(3, typeof seats === 'number' ? Math.floor(seats) : (parseInt(String(seats || '3'), 10) || 3)))
-      : undefined;
     const result = await createSubscriptionPaymentIntent(user.id, user.email, {
       billingPeriod,
       billingType,
-      planId,
-      seats: parsedSeats,
+      planId: 'pro',
     });
 
     sendSuccess(res, result);
@@ -102,8 +87,11 @@ async function createPaymentIntentHandler(req: Request, res: Response): Promise<
 
 async function confirmPaymentHandler(req: Request, res: Response): Promise<void> {
   try {
-    const user = requireAuthenticatedUser(req, res, 'You must be logged in to confirm payment.');
-    if (!user) return;
+    const user = getCurrentUser(req);
+    if (!user) {
+      sendError(res, 'You must be logged in to confirm payment.', 401);
+      return;
+    }
 
     const { paymentIntentId } = req.body || {};
     if (!paymentIntentId || typeof paymentIntentId !== 'string') {
@@ -115,15 +103,11 @@ async function confirmPaymentHandler(req: Request, res: Response): Promise<void>
 
     updateActiveAccountInSession(res, req, {
       subscription_status: 'active',
-      subscription_tier: result.tier,
+      subscription_tier: 'pro',
     });
 
-    const planLabel = result.tier === 'enterprise'
-      ? 'Enterprise'
-      : (result.tier === 'business' ? 'Business' : 'Pro');
-
     sendSuccess(res, {
-      message: `${planLabel} subscription activated successfully.`,
+      message: 'Pro subscription activated successfully.',
       periodEnd: result.periodEnd,
       status: result.status,
       tier: result.tier,
@@ -136,8 +120,11 @@ async function confirmPaymentHandler(req: Request, res: Response): Promise<void>
 
 async function getBillingDetailsHandler(req: Request, res: Response): Promise<void> {
   try {
-    const user = requireAuthenticatedUser(req, res);
-    if (!user) return;
+    const user = getCurrentUser(req);
+    if (!user) {
+      sendError(res, 'Invalid or expired session.', 401);
+      return;
+    }
 
     const details = await getBillingDetails(user.id);
     res.status(200).json(details);
@@ -149,8 +136,11 @@ async function getBillingDetailsHandler(req: Request, res: Response): Promise<vo
 
 async function getPurchasesHandler(req: Request, res: Response): Promise<void> {
   try {
-    const user = requireAuthenticatedUser(req, res);
-    if (!user) return;
+    const user = getCurrentUser(req);
+    if (!user) {
+      sendError(res, 'Invalid or expired session.', 401);
+      return;
+    }
 
     const purchases = await getUserPurchases(user.id);
     sendSuccess(res, { purchases });
@@ -162,8 +152,11 @@ async function getPurchasesHandler(req: Request, res: Response): Promise<void> {
 
 async function updateRenewalHandler(req: Request, res: Response): Promise<void> {
   try {
-    const user = requireAuthenticatedUser(req, res);
-    if (!user) return;
+    const user = getCurrentUser(req);
+    if (!user) {
+      sendError(res, 'Invalid or expired session.', 401);
+      return;
+    }
 
     const { cancelAtPeriodEnd } = req.body || {};
     if (typeof cancelAtPeriodEnd !== 'boolean') {
@@ -187,8 +180,11 @@ async function updateRenewalHandler(req: Request, res: Response): Promise<void> 
 
 async function getPurchaseInvoiceHandler(req: Request, res: Response): Promise<void> {
   try {
-    const user = requireAuthenticatedUser(req, res);
-    if (!user) return;
+    const user = getCurrentUser(req);
+    if (!user) {
+      sendError(res, 'Invalid or expired session.', 401);
+      return;
+    }
 
     const { id } = req.params;
     if (!id) {
@@ -209,23 +205,6 @@ async function getPurchaseInvoiceHandler(req: Request, res: Response): Promise<v
   }
 }
 
-async function stripeWebhookHandler(req: Request, res: Response): Promise<void> {
-  const sig = req.headers['stripe-signature'];
-  if (!sig || typeof sig !== 'string') {
-    sendError(res, 'Missing Stripe signature header.', 400);
-    return;
-  }
-
-  const rawBody = (req as any).rawBody || Buffer.from(JSON.stringify(req.body));
-  try {
-    const result = await processStripeWebhook(rawBody, sig);
-    res.status(200).json(result);
-  } catch (err: any) {
-    logger.app.error('[Subscription] Stripe webhook error:', err);
-    res.status(400).send(`Webhook Error: ${err.message || 'Verification failed'}`);
-  }
-}
-
 export {
   confirmPaymentHandler,
   createPaymentIntentHandler,
@@ -234,6 +213,5 @@ export {
   getPurchasesHandler,
   getSubscriptionConfig,
   getSubscriptionStatus,
-  stripeWebhookHandler,
   updateRenewalHandler
 };
