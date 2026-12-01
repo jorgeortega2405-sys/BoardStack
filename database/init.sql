@@ -194,6 +194,57 @@ CREATE TABLE IF NOT EXISTS admin_audit_logs (
   FOREIGN KEY (app_id) REFERENCES apps(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS database_backups (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  uuid CHAR(36) NOT NULL,
+  scope_type ENUM('platform', 'database', 'tables') NOT NULL DEFAULT 'platform',
+  databases_json JSON NOT NULL,
+  tables_json JSON NULL,
+  trigger_type ENUM('manual', 'scheduled') NOT NULL DEFAULT 'manual',
+  status ENUM('running', 'completed', 'failed', 'deleted') NOT NULL DEFAULT 'running',
+  storage_bucket VARCHAR(128) NOT NULL,
+  s3_key VARCHAR(512) NOT NULL,
+  filename VARCHAR(255) NOT NULL,
+  encryption_alg VARCHAR(32) NOT NULL DEFAULT 'aes-256-gcm',
+  uncompressed_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  compressed_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  stored_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  sha256_plaintext CHAR(64) NULL,
+  sha256_stored CHAR(64) NULL,
+  row_count BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  table_count INT UNSIGNED NOT NULL DEFAULT 0,
+  duration_ms INT UNSIGNED NOT NULL DEFAULT 0,
+  error_message VARCHAR(512) NULL,
+  notes VARCHAR(255) NULL,
+  created_by_user_id INT NULL,
+  expires_at DATETIME NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  completed_at DATETIME NULL,
+  UNIQUE INDEX idx_db_backups_uuid (uuid),
+  INDEX idx_db_backups_status_created (status, created_at DESC),
+  INDEX idx_db_backups_status_expires (status, expires_at),
+  FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS backup_schedules (
+  id INT PRIMARY KEY,
+  is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  interval_hours INT UNSIGNED NOT NULL DEFAULT 24,
+  run_hour_utc TINYINT UNSIGNED NOT NULL DEFAULT 3,
+  retention_days INT UNSIGNED NOT NULL DEFAULT 14,
+  max_backups INT UNSIGNED NOT NULL DEFAULT 30,
+  scope_type ENUM('platform', 'database') NOT NULL DEFAULT 'platform',
+  target_databases_json JSON NULL,
+  last_run_at DATETIME NULL,
+  next_run_at DATETIME NULL,
+  updated_by_user_id INT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (updated_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT IGNORE INTO backup_schedules (id, is_enabled, interval_hours, run_hour_utc, retention_days, max_backups, scope_type, next_run_at) VALUES
+  (1, TRUE, 24, 3, 14, 30, 'platform', DATE_ADD(CURRENT_TIMESTAMP, INTERVAL 24 HOUR));
+
 INSERT IGNORE INTO apps (code, slug, name, description, base_url, icon, db_name, is_admin_app, allow_self_registration, is_active) VALUES
   ('board_app_template', 'boardAppTemplate', 'Board App Template', 'Base BoardStack workspace application template.', 'http://localhost:3000', 'home', 'boardstack_app_template', FALSE, TRUE, TRUE),
   ('board_app_one', 'boardAppOne', 'Board App One', 'BoardStack App One workspace application.', 'http://localhost:3002', 'apps', 'boardstack_app_one', FALSE, TRUE, TRUE),
@@ -276,6 +327,8 @@ INSERT IGNORE INTO permissions (code, name, description, category, scope_type) V
   ('operations:manage', 'Manage Operations', 'Supervise and execute operational actions', 'operations', 'both'),
   ('workflows:manage', 'Manage Workflows', 'Configure automated workflows, jobs, and processes', 'operations', 'both'),
   ('system:operate', 'System Operations', 'Execute sensitive system-level maintenance operations', 'operations', 'both'),
+  ('backups:view', 'View Database Backups', 'Inspect database backup targets, history, and schedule', 'operations', 'global'),
+  ('backups:manage', 'Manage Database Backups', 'Create, verify, download, delete backups and configure retention schedule', 'operations', 'global'),
   ('hr:view', 'HR Recruitment', 'Manage recruitment pipelines and candidate onboarding', 'hr', 'global'),
   ('hr:manage', 'HR Management', 'Manage human resources, hiring, and compensation', 'hr', 'global');
 
@@ -294,7 +347,8 @@ WHERE r.code = 'PLATFORM_ADMIN'
     'admin:access', 'admin:overview:view', 'admin:apps:view', 'admin:apps:manage',
     'admin:users:view', 'admin:users:manage', 'admin:users:provision',
     'admin:roles:view', 'admin:roles:assign', 'audit:read',
-    'billing:view', 'operations:view', 'operations:manage', 'data:analytics'
+    'billing:view', 'operations:view', 'operations:manage', 'data:analytics',
+    'backups:view', 'backups:manage'
   );
 
 INSERT IGNORE INTO role_permissions (role_id, permission_id)
@@ -319,7 +373,7 @@ SELECT r.id, p.id FROM roles r CROSS JOIN permissions p
 WHERE r.code = 'COMPLIANCE_ADMIN'
   AND p.code IN (
     'admin:access', 'admin:overview:view', 'admin:apps:view', 'admin:users:view',
-    'admin:roles:view', 'compliance:view', 'compliance:manage', 'privacy:requests', 'audit:read', 'data:audit'
+    'admin:roles:view', 'compliance:view', 'compliance:manage', 'privacy:requests', 'audit:read', 'data:audit', 'backups:view'
   );
 
 INSERT IGNORE INTO role_permissions (role_id, permission_id)
@@ -328,7 +382,7 @@ WHERE r.code = 'AUDITOR'
   AND p.code IN (
     'admin:access', 'admin:overview:view', 'admin:apps:view', 'admin:users:view',
     'admin:roles:view', 'security:view', 'compliance:view', 'audit:read',
-    'billing:view', 'data:analytics', 'data:audit', 'observability:view', 'operations:view'
+    'billing:view', 'data:analytics', 'data:audit', 'observability:view', 'operations:view', 'backups:view'
   );
 
 INSERT IGNORE INTO role_permissions (role_id, permission_id)
@@ -382,12 +436,12 @@ WHERE r.code = 'SENIOR_ENGINEER'
 INSERT IGNORE INTO role_permissions (role_id, permission_id)
 SELECT r.id, p.id FROM roles r CROSS JOIN permissions p
 WHERE r.code = 'DEVOPS'
-  AND p.code IN ('admin:access', 'admin:overview:view', 'engineering:diagnostics', 'engineering:deployments', 'observability:view', 'system:operate', 'audit:read');
+  AND p.code IN ('admin:access', 'admin:overview:view', 'engineering:diagnostics', 'engineering:deployments', 'observability:view', 'system:operate', 'audit:read', 'backups:view', 'backups:manage');
 
 INSERT IGNORE INTO role_permissions (role_id, permission_id)
 SELECT r.id, p.id FROM roles r CROSS JOIN permissions p
 WHERE r.code = 'SRE'
-  AND p.code IN ('admin:access', 'admin:overview:view', 'engineering:diagnostics', 'observability:view', 'incidents:manage', 'system:operate', 'audit:read');
+  AND p.code IN ('admin:access', 'admin:overview:view', 'engineering:diagnostics', 'observability:view', 'incidents:manage', 'system:operate', 'audit:read', 'backups:view', 'backups:manage');
 
 INSERT IGNORE INTO role_permissions (role_id, permission_id)
 SELECT r.id, p.id FROM roles r CROSS JOIN permissions p
@@ -407,7 +461,7 @@ WHERE r.code = 'DATA_ENGINEER'
 INSERT IGNORE INTO role_permissions (role_id, permission_id)
 SELECT r.id, p.id FROM roles r CROSS JOIN permissions p
 WHERE r.code = 'DATA_ADMIN'
-  AND p.code IN ('admin:access', 'admin:overview:view', 'data:analytics', 'data:pipelines', 'data:manage', 'data:audit', 'audit:read');
+  AND p.code IN ('admin:access', 'admin:overview:view', 'data:analytics', 'data:pipelines', 'data:manage', 'data:audit', 'audit:read', 'backups:view', 'backups:manage');
 
 INSERT IGNORE INTO role_permissions (role_id, permission_id)
 SELECT r.id, p.id FROM roles r CROSS JOIN permissions p
@@ -457,7 +511,7 @@ WHERE r.code = 'WORKFLOW_ADMIN'
 INSERT IGNORE INTO role_permissions (role_id, permission_id)
 SELECT r.id, p.id FROM roles r CROSS JOIN permissions p
 WHERE r.code = 'SYSTEM_OPERATOR'
-  AND p.code IN ('admin:access', 'admin:overview:view', 'operations:view', 'operations:manage', 'system:operate', 'audit:read');
+  AND p.code IN ('admin:access', 'admin:overview:view', 'operations:view', 'operations:manage', 'system:operate', 'audit:read', 'backups:view', 'backups:manage');
 
 INSERT IGNORE INTO role_permissions (role_id, permission_id)
 SELECT r.id, p.id FROM roles r CROSS JOIN permissions p
@@ -512,7 +566,8 @@ INSERT IGNORE INTO app_admin_pages (app_id, module_key, label_key, icon, route_p
   (NULL, 'apps', 'seo.apps_title', 'apps', '/apps', 'admin:apps:view', 2, TRUE),
   (NULL, 'users', 'seo.users_title', 'groups', '/users', 'admin:users:view', 3, TRUE),
   (NULL, 'roles', 'seo.roles_title', 'shield', '/roles', 'admin:roles:view', 4, TRUE),
-  (NULL, 'audit', 'seo.audit_title', 'description', '/audit', 'audit:read', 5, TRUE);
+  (NULL, 'audit', 'seo.audit_title', 'description', '/audit', 'audit:read', 5, TRUE),
+  (NULL, 'backups', 'seo.backups_title', 'cloud_upload', '/backups', 'backups:view', 6, TRUE);
 
 INSERT IGNORE INTO app_admin_pages (app_id, module_key, label_key, icon, route_path, required_permission, sort_order, is_enabled)
 SELECT a.id, 'overview', 'seo.home_title', 'dashboard', '/', 'admin:overview:view', 1, TRUE

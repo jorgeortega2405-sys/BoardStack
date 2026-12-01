@@ -10,10 +10,11 @@ import express, { Request, Response } from 'express';
 import fs from 'fs';
 import { getValidatedAdminSession } from './middlewares/auth.middleware.js';
 import http from 'http';
-import { initS3Bucket } from './services/s3.service.js';
+import { initPrivateBackupsBucket, initS3Bucket } from './services/s3.service.js';
 import { logger } from './utils/logger.js';
 import path from 'path';
 import { pool, testDatabaseConnection } from './config/database.config.js';
+import { startBackupScheduler } from './services/backup.service.js';
 import { testRedisConnection } from './config/redis.config.js';
 
 const app = express();
@@ -99,6 +100,10 @@ const ROUTE_SEO: Record<string, RouteSeo> = {
   '/audit': {
     description: 'Consulta el registro histórico de auditoría administrativa y seguridad.',
     title: 'Auditoría - BoardAppAdmin',
+  },
+  '/backups': {
+    description: 'Gestiona respaldos cifrados AES-256-GCM en AWS S3 para todas las bases de datos de la plataforma.',
+    title: 'Respaldos - BoardAppAdmin',
   },
   '/billing': {
     description: 'Supervisa suscripciones activas, compras y facturación de la aplicación.',
@@ -297,7 +302,9 @@ server.listen(PORT, HOST, async () => {
   void testDatabaseConnection();
   void testRedisConnection();
   void initS3Bucket();
+  void initPrivateBackupsBucket();
   void runDatabaseHousekeeping();
+  startBackupScheduler();
 });
 
 const gracefulShutdown = (signal: string) => {

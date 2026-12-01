@@ -3,12 +3,16 @@ interface AdminAppConfig {
   appUrl: string;
   awsS3: {
     accessKeyId: string;
+    backupsBucket: string;
     bucket: string;
     endpoint?: string;
     forcePathStyle: boolean;
     publicUrl: string;
     region: string;
     secretAccessKey: string;
+  };
+  backups: {
+    encryptionKey: string;
   };
   db: {
     appOneName: string;
@@ -72,12 +76,16 @@ const config: AdminAppConfig = {
   appUrl: process.env.APP_URL || '',
   awsS3: {
     accessKeyId: process.env.AWS_S3_ACCESS_KEY_ID || '',
+    backupsBucket: process.env.AWS_S3_BACKUPS_BUCKET || '',
     bucket: process.env.AWS_S3_BUCKET || '',
     endpoint: process.env.AWS_S3_ENDPOINT || undefined,
     forcePathStyle: process.env.AWS_S3_FORCE_PATH_STYLE === 'true',
     publicUrl: process.env.AWS_S3_PUBLIC_URL || '',
     region: process.env.AWS_S3_REGION || '',
     secretAccessKey: process.env.AWS_S3_SECRET_ACCESS_KEY || '',
+  },
+  backups: {
+    encryptionKey: process.env.BACKUP_ENCRYPTION_KEY || '',
   },
   db: {
     appOneName: process.env.APP_ONE_DB_NAME || '',

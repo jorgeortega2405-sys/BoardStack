@@ -2,6 +2,7 @@ import { adminContextService } from '../services/admin-context.service.js';
 import type { AdminPageItem, AdminScopeContext } from '../types/auth.types.js';
 import { createAppsView } from '../views/apps.view.js';
 import { createAuditView } from '../views/audit.view.js';
+import { createBackupsView } from '../views/backups.view.js';
 import { createBillingView } from '../views/billing.view.js';
 import { createCanvasesView } from '../views/canvases.view.js';
 import { createForgotPasswordView, createLoginView, createResetPasswordView } from '../views/auth.view.js';
@@ -25,6 +26,7 @@ const ROUTES: Record<string, RouteConfig> = {
   '/': { path: '/', titleKey: 'seo.home_title' },
   '/apps': { path: '/apps', titleKey: 'seo.apps_title' },
   '/audit': { path: '/audit', titleKey: 'seo.audit_title' },
+  '/backups': { path: '/backups', titleKey: 'seo.backups_title' },
   '/billing': { path: '/billing', titleKey: 'seo.billing_title' },
   '/canvases': { path: '/canvases', titleKey: 'seo.canvases_title' },
   '/forgot-password': { path: '/forgot-password', titleKey: 'seo.forgot_password_title' },
@@ -490,6 +492,8 @@ class LayoutNavController {
               nextView = await createCanvasesView();
             } else if (targetRoute.path === '/audit') {
               nextView = await createAuditView();
+            } else if (targetRoute.path === '/backups') {
+              nextView = await createBackupsView();
             }
           } else {
             const emptyView = document.createElement('div');

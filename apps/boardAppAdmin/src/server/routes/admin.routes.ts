@@ -12,6 +12,7 @@ import {
   toggleAppPageHandler,
   updateUserStatusHandler,
 } from '../controllers/admin.controller.js';
+import { asyncHandler } from '../middlewares/async.middleware.js';
 import {
   createAdminCanvasHandler,
   listAdminCanvasesHandler,
@@ -20,7 +21,16 @@ import {
   translateAdminCanvasHandler,
   updateAdminCanvasHandler,
 } from '../controllers/admin-canvases.controller.js';
-import { asyncHandler } from '../middlewares/async.middleware.js';
+import {
+  createBackupHandler,
+  deleteBackupHandler,
+  downloadBackupHandler,
+  getBackupScheduleHandler,
+  getBackupTargetsHandler,
+  listBackupsHandler,
+  updateBackupScheduleHandler,
+  verifyBackupHandler,
+} from '../controllers/admin-backups.controller.js';
 import { createRateLimiter } from '../middlewares/rate-limit.middleware.js';
 import { requireAdminAuth, requireScopedPermission } from '../middlewares/auth.middleware.js';
 import { Router } from 'express';
@@ -31,6 +41,18 @@ const adminActionLimiter = createRateLimiter({
   keyPrefix: 'rl:admin:actions',
   maxRequests: 120,
   windowSeconds: 60,
+});
+
+const backupActionLimiter = createRateLimiter({
+  keyPrefix: 'rl:admin:backups:actions',
+  maxRequests: 60,
+  windowSeconds: 300,
+});
+
+const backupCreateLimiter = createRateLimiter({
+  keyPrefix: 'rl:admin:backups:create',
+  maxRequests: 10,
+  windowSeconds: 300,
 });
 
 router.use('/admin', requireAdminAuth);
@@ -58,5 +80,14 @@ router.post('/admin/canvases/translate', adminActionLimiter, requireScopedPermis
 router.patch('/admin/canvases/:uuid', adminActionLimiter, requireScopedPermission('operations:manage'), asyncHandler(updateAdminCanvasHandler));
 router.patch('/admin/canvases/:uuid/closed', adminActionLimiter, requireScopedPermission('operations:manage'), asyncHandler(toggleAdminCanvasClosedHandler));
 router.patch('/admin/canvases/:uuid/status', adminActionLimiter, requireScopedPermission('operations:manage'), asyncHandler(toggleAdminCanvasStatusHandler));
+
+router.get('/admin/backups/targets', requireScopedPermission('backups:view', 'global'), asyncHandler(getBackupTargetsHandler));
+router.get('/admin/backups/schedule', requireScopedPermission('backups:view', 'global'), asyncHandler(getBackupScheduleHandler));
+router.patch('/admin/backups/schedule', backupActionLimiter, requireScopedPermission('backups:manage', 'global'), asyncHandler(updateBackupScheduleHandler));
+router.get('/admin/backups', requireScopedPermission('backups:view', 'global'), asyncHandler(listBackupsHandler));
+router.post('/admin/backups', backupCreateLimiter, requireScopedPermission('backups:manage', 'global'), asyncHandler(createBackupHandler));
+router.post('/admin/backups/:uuid/verify', backupActionLimiter, requireScopedPermission('backups:manage', 'global'), asyncHandler(verifyBackupHandler));
+router.get('/admin/backups/:uuid/download', backupActionLimiter, requireScopedPermission('backups:manage', 'global'), asyncHandler(downloadBackupHandler));
+router.delete('/admin/backups/:uuid', backupActionLimiter, requireScopedPermission('backups:manage', 'global'), asyncHandler(deleteBackupHandler));
 
 export default router;

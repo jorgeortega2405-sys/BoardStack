@@ -1,6 +1,7 @@
 import { config } from '../config/env.config.js';
 import {
   CreateBucketCommand,
+  DeleteBucketPolicyCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   HeadBucketCommand,
@@ -197,13 +198,130 @@ async function getS3Object(keyOrUrl: string) {
   );
 }
 
+async function initPrivateBackupsBucket(): Promise<boolean> {
+  const bucketName = config.awsS3.backupsBucket;
+  if (!bucketName) {
+    logger.system.warn('AWS_S3_BACKUPS_BUCKET is not configured.');
+    return false;
+  }
+
+  try {
+    try {
+      await s3Client.send(new HeadBucketCommand({ Bucket: bucketName }));
+      logger.system.info(`AWS S3 private backups bucket "${bucketName}" is ready.`);
+    } catch {
+      logger.system.info(`AWS S3 private backups bucket "${bucketName}" not found. Creating it...`);
+      await s3Client.send(new CreateBucketCommand({ Bucket: bucketName }));
+      logger.system.info(`AWS S3 private backups bucket "${bucketName}" created successfully.`);
+    }
+
+    if (bucketName !== config.awsS3.bucket) {
+      try {
+        await s3Client.send(new DeleteBucketPolicyCommand({ Bucket: bucketName }));
+      } catch {}
+    }
+
+    return true;
+  } catch (error) {
+    logger.system.error(`Failed to initialize AWS S3 private backups bucket "${bucketName}":`, error);
+    return false;
+  }
+}
+
+async function uploadPrivateBackupToS3(params: {
+  body: Buffer;
+  contentType: string;
+  key: string;
+  metadata?: Record<string, string>;
+}): Promise<{ bucket: string; key: string }> {
+  const bucket = config.awsS3.backupsBucket;
+  if (!bucket) {
+    throw new Error('AWS_S3_BACKUPS_BUCKET is not configured.');
+  }
+
+  const key = params.key.trim().replace(/^\/+/, '').replace(/\.{2,}/g, '');
+  if (!key) {
+    throw new Error('Invalid S3 backup object key.');
+  }
+
+  await s3Client.send(
+    new PutObjectCommand({
+      Body: params.body,
+      Bucket: bucket,
+      CacheControl: 'no-store',
+      ContentType: params.contentType,
+      Key: key,
+      Metadata: params.metadata,
+    })
+  );
+
+  logger.system.info(`Encrypted backup uploaded to private AWS S3 bucket "${bucket}": ${key}`);
+
+  return {
+    bucket,
+    key,
+  };
+}
+
+async function getPrivateBackupBufferFromS3(key: string, bucketOverride?: string): Promise<Buffer> {
+  const bucket = (bucketOverride || config.awsS3.backupsBucket || '').trim();
+  if (!bucket) {
+    throw new Error('AWS_S3_BACKUPS_BUCKET is not configured.');
+  }
+
+  const cleanKey = key.trim().replace(/^\/+/, '').replace(/\.{2,}/g, '');
+  const response = await s3Client.send(
+    new GetObjectCommand({
+      Bucket: bucket,
+      Key: cleanKey,
+    })
+  );
+
+  if (!response.Body) {
+    throw new Error('Backup object body is empty in S3.');
+  }
+
+  const chunks: Buffer[] = [];
+  for await (const chunk of response.Body as AsyncIterable<Uint8Array | string>) {
+    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : Buffer.from(chunk));
+  }
+
+  return Buffer.concat(chunks);
+}
+
+async function deletePrivateBackupFromS3(key: string, bucketOverride?: string): Promise<boolean> {
+  const bucket = (bucketOverride || config.awsS3.backupsBucket || '').trim();
+  const cleanKey = key.trim().replace(/^\/+/, '').replace(/\.{2,}/g, '');
+  if (!bucket || !cleanKey) {
+    return false;
+  }
+
+  try {
+    await s3Client.send(
+      new DeleteObjectCommand({
+        Bucket: bucket,
+        Key: cleanKey,
+      })
+    );
+    logger.system.info(`Deleted backup from private AWS S3 bucket "${bucket}": ${cleanKey}`);
+    return true;
+  } catch (error) {
+    logger.system.error(`Failed to delete backup from AWS S3 (${cleanKey}):`, error);
+    return false;
+  }
+}
+
 export {
   cleanS3Key,
   deleteFromS3,
+  deletePrivateBackupFromS3,
+  getPrivateBackupBufferFromS3,
   getS3Object,
   getS3PublicUrl,
+  initPrivateBackupsBucket,
   initS3Bucket,
   sanitizeAndUploadToS3,
+  uploadPrivateBackupToS3,
   uploadToS3
 };
 
