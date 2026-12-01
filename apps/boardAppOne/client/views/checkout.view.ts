@@ -63,7 +63,7 @@ async function createCheckoutView(navigate: (path: string) => void): Promise<HTM
             <div class="component-step ${isAlreadyPro ? 'is-hidden' : ''}" data-ref="checkout-step-1">
               <h1 class="component-title component-title--lg" data-ref="checkout-step1-title">${i18n.t('checkout.step1_title')}</h1>
               
-              <div class="component-toggle-pill component-toggle-pill--slider" data-ref="checkout-mode-toggle" data-cycle="${currentMode}" data-tabs="2" data-active-index="${currentMode === 'one_time' ? '1' : '0'}" style="--slider-tab-count: 2; --slider-active-index: ${currentMode === 'one_time' ? '1' : '0'};">
+              <div class="component-toggle-pill component-toggle-pill--slider" data-ref="checkout-mode-toggle" data-cycle="${currentMode}" data-tabs="2" data-active-index="${currentMode === 'one_time' ? '1' : '0'}">
                 <div class="component-toggle-indicator" data-ref="checkout-toggle-indicator"></div>
                 <button type="button" class="component-tab ${currentMode === 'recurring' ? 'is-active' : ''}" data-ref="btn-mode-recurring" data-cycle="recurring">
                   ${i18n.t('checkout.mode_recurring')}
@@ -554,7 +554,7 @@ async function createCheckoutView(navigate: (path: string) => void): Promise<HTM
         return;
       }
 
-      if (paymentIntent && (paymentIntent.status === 'succeeded' || paymentIntent.status === 'processing')) {
+      if (paymentIntent && paymentIntent.status === 'succeeded') {
         const confirmRes = await confirmSubscriptionPaymentApi(paymentIntent.id);
 
         if (!confirmRes.success) {
@@ -583,6 +583,9 @@ async function createCheckoutView(navigate: (path: string) => void): Promise<HTM
         setTimeout(() => {
           navigate('/');
         }, 1200);
+      } else if (paymentIntent && paymentIntent.status === 'processing') {
+        showToast(i18n.t('checkout.payment_processing_wait'), 'info');
+        navigate('/');
       } else {
         showToast(i18n.t('common.loading'), 'info');
         navigate('/');

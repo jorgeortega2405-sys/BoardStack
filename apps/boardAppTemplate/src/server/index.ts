@@ -1,4 +1,15 @@
 ﻿import authRoutes from './routes/auth.routes.js';
+import {
+  checkDatabaseHealth,
+  closeDatabasePools,
+  pool,
+  testDatabaseConnection,
+} from './config/database.config.js';
+import {
+  checkRedisHealth,
+  closeRedisConnection,
+  testRedisConnection,
+} from './config/redis.config.js';
 import compression from 'compression';
 import { config } from './config/env.config.js';
 import cookieParser from 'cookie-parser';
@@ -12,14 +23,13 @@ import http from 'http';
 import { initS3Bucket } from './services/s3.service.js';
 import { logger } from './utils/logger.js';
 import path from 'path';
-import { pool, testDatabaseConnection } from './config/database.config.js';
 import settingsRoutes from './routes/settings.routes.js';
 import subscriptionRoutes from './routes/subscription.routes.js';
-import { testRedisConnection } from './config/redis.config.js';
 
 const app = express();
 const PORT = config.port;
 const HOST = config.host;
+let isShuttingDown = false;
 
 if (config.trustProxy) {
   app.set('trust proxy', config.trustProxy);
@@ -49,21 +59,81 @@ async function runDatabaseHousekeeping(): Promise<void> {
   }
 }
 
-setInterval(() => {
+const housekeepingInterval = setInterval(() => {
   void runDatabaseHousekeeping();
-}, 3600000).unref();
+}, 3600000);
+housekeepingInterval.unref();
 
 app.use('/api', authRoutes);
 app.use('/api', settingsRoutes);
 app.use('/api', subscriptionRoutes);
 
 app.get('/api/health', (_req: Request, res: Response) => {
-  res.json({
+  if (isShuttingDown) {
+    res.status(503).json({
+      app: 'BoardStack',
+      ok: false,
+      status: 'shutting_down',
+      timestamp: new Date().toISOString(),
+      uptime: process.uptime(),
+    });
+    return;
+  }
+
+  res.status(200).json({
     app: 'BoardStack',
+    ok: true,
     status: 'ok',
     timestamp: new Date().toISOString(),
     uptime: process.uptime(),
   });
+});
+
+app.get('/api/ready', async (_req: Request, res: Response) => {
+  if (isShuttingDown) {
+    res.status(503).json({
+      app: 'BoardStack',
+      ok: false,
+      status: 'shutting_down',
+      timestamp: new Date().toISOString(),
+      uptime: process.uptime(),
+    });
+    return;
+  }
+
+  const [database, redis] = await Promise.all([
+    checkDatabaseHealth(),
+    checkRedisHealth(),
+  ]);
+  const ready = database.ok && redis;
+
+  res.status(ready ? 200 : 503).json({
+    app: 'BoardStack',
+    checks: {
+      database,
+      redis,
+    },
+    ok: ready,
+    status: ready ? 'ready' : 'degraded',
+    timestamp: new Date().toISOString(),
+    uptime: process.uptime(),
+  });
+});
+
+app.get('/robots.txt', (_req: Request, res: Response) => {
+  const lines = [
+    'User-agent: *',
+    'Allow: /',
+    'Disallow: /api/',
+    'Disallow: /*/settings',
+    'Disallow: /*/checkout',
+    'Disallow: /*/login',
+    'Disallow: /*/register',
+    'Disallow: /*/forgot-password',
+    'Disallow: /*/reset-password',
+  ];
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.type('text/plain; charset=utf-8').send(`${lines.join('\n')}\n`);
 });
 
 const appRoot = fs.existsSync(path.resolve(process.cwd(), 'apps/boardAppTemplate/public'))
@@ -270,21 +340,30 @@ app.get('*', async (req: Request, res: Response) => {
     const classAttr = htmlClasses.length > 0 ? ` class="${htmlClasses.join(' ')}"` : '';
     html = html.replace(/<html[^>]*>/i, `<html lang="${lang}"${classAttr} data-theme="light">`);
 
-    html = html.replace(/<title>.*?<\/title>/i, `<title>${seo.title}</title>`);
-    html = html.replace(/<meta\s+name="description"\s+content="[^"]*"/i, `<meta name="description" content="${seo.description}"`);
-    html = html.replace(/<link\s+rel="canonical"\s+href="[^"]*"/i, `<link rel="canonical" href="${localizedUrl}"`);
+    const safeLocalizedUrl = escapeHtml(encodeURI(localizedUrl));
+    const safeSeoTitle = escapeHtml(seo.title);
+    const safeSeoDesc = escapeHtml(seo.description);
 
-    html = html.replace(/<meta\s+property="og:url"\s+content="[^"]*"/i, `<meta property="og:url" content="${localizedUrl}"`);
-    html = html.replace(/<meta\s+property="og:title"\s+content="[^"]*"/i, `<meta property="og:title" content="${seo.title}"`);
-    html = html.replace(/<meta\s+property="og:description"\s+content="[^"]*"/i, `<meta property="og:description" content="${seo.description}"`);
+    html = html.replace(/<title>.*?<\/title>/i, `<title>${safeSeoTitle}</title>`);
+    html = html.replace(/<meta\s+name="description"\s+content="[^"]*"/i, `<meta name="description" content="${safeSeoDesc}"`);
+    html = html.replace(/<link\s+rel="canonical"\s+href="[^"]*"/i, `<link rel="canonical" href="${safeLocalizedUrl}"`);
+
+    html = html.replace(/<meta\s+property="og:url"\s+content="[^"]*"/i, `<meta property="og:url" content="${safeLocalizedUrl}"`);
+    html = html.replace(/<meta\s+property="og:title"\s+content="[^"]*"/i, `<meta property="og:title" content="${safeSeoTitle}"`);
+    html = html.replace(/<meta\s+property="og:description"\s+content="[^"]*"/i, `<meta property="og:description" content="${safeSeoDesc}"`);
     html = html.replace(/<meta\s+property="og:locale"\s+content="[^"]*"/i, `<meta property="og:locale" content="${lang === 'es' ? 'es_ES' : `${lang}_${lang.toUpperCase()}`}"`);
 
-    html = html.replace(/<meta\s+name="twitter:url"\s+content="[^"]*"/i, `<meta name="twitter:url" content="${localizedUrl}"`);
-    html = html.replace(/<meta\s+name="twitter:title"\s+content="[^"]*"/i, `<meta name="twitter:title" content="${seo.title}"`);
-    html = html.replace(/<meta\s+name="twitter:description"\s+content="[^"]*"/i, `<meta name="twitter:description" content="${seo.description}"`);
+    html = html.replace(/<meta\s+name="twitter:url"\s+content="[^"]*"/i, `<meta name="twitter:url" content="${safeLocalizedUrl}"`);
+    html = html.replace(/<meta\s+name="twitter:title"\s+content="[^"]*"/i, `<meta name="twitter:title" content="${safeSeoTitle}"`);
+    html = html.replace(/<meta\s+name="twitter:description"\s+content="[^"]*"/i, `<meta name="twitter:description" content="${safeSeoDesc}"`);
 
     const sessionPayload = user ? { accounts, user } : null;
-    const sessionScript = `<script>window.__INITIAL_SESSION__ = ${JSON.stringify(sessionPayload).replace(/</g, '\\u003c')};</script>\n</head>`;
+    const serializedSession = JSON.stringify(sessionPayload)
+      .replace(/</g, '\\u003c')
+      .replace(/>/g, '\\u003e')
+      .replace(/\u2028/g, '\\u2028')
+      .replace(/\u2029/g, '\\u2029');
+    const sessionScript = `<script>window.__INITIAL_SESSION__ = ${serializedSession};</script>\n</head>`;
     html = html.replace('</head>', sessionScript);
 
     if (isAuth) {
@@ -335,22 +414,53 @@ server.listen(PORT, HOST, async () => {
   void runDatabaseHousekeeping();
 });
 
-const gracefulShutdown = (signal: string) => {
-  logger.system.info(`[BoardStack] Signal ${signal} received. Closing HTTP server...`);
-  server.close(() => {
-    logger.system.info('[BoardStack] HTTP server closed gracefully.');
-    process.exit(0);
-  });
+const gracefulShutdown = async (signal: string, exitCode = 0): Promise<void> => {
+  if (isShuttingDown) {
+    return;
+  }
+  isShuttingDown = true;
+  logger.system.info(`[BoardStack] Signal ${signal} received. Starting graceful shutdown...`);
+  clearInterval(housekeepingInterval);
+
+  const forceExitTimer = setTimeout(() => {
+    logger.system.error('[BoardStack] Graceful shutdown timed out. Forcing exit.');
+    process.exit(1);
+  }, 10000);
+  forceExitTimer.unref();
+
+  try {
+    await new Promise<void>((resolve) => {
+      server.close(() => {
+        logger.system.info('[BoardStack] HTTP server closed.');
+        resolve();
+      });
+      if (typeof (server as any).closeIdleConnections === 'function') {
+        (server as any).closeIdleConnections();
+      }
+    });
+  } catch (err) {
+    logger.system.error('[BoardStack] Error closing HTTP server:', err);
+  }
+
+  await Promise.allSettled([closeDatabasePools(), closeRedisConnection()]);
+  clearTimeout(forceExitTimer);
+  logger.system.info('[BoardStack] Database pools and Redis closed. Exiting.');
+  process.exit(exitCode);
 };
 
-process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
-process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+process.on('SIGTERM', () => {
+  void gracefulShutdown('SIGTERM', 0);
+});
+process.on('SIGINT', () => {
+  void gracefulShutdown('SIGINT', 0);
+});
 
 process.on('uncaughtException', (err: Error) => {
   logger.error(`[Process] Uncaught Exception: ${err.message}`, {
     name: err.name,
     stack: err.stack,
   });
+  void gracefulShutdown('uncaughtException', 1);
 });
 
 process.on('unhandledRejection', (reason: any) => {

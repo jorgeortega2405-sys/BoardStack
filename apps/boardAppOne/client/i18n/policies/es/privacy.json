@@ -1,0 +1,126 @@
+{
+  "badge": "Protección de Datos",
+  "effectiveDate": "01 de diciembre de 2026",
+  "lastUpdated": "01 de diciembre de 2026",
+  "sections": [
+    {
+      "id": "responsable-alcance",
+      "paragraphs": [
+        "Esta Política de Privacidad describe de forma transparente cómo BoardStack recopila, utiliza, conserva y protege los datos personales tratados cuando utilizas nuestra aplicación web, creas una cuenta, adquieres espacios de píxeles en los lienzos o contratas BoardStack Pro.",
+        "El tratamiento de datos se rige por principios de minimización, confidencialidad, seguridad técnica y estricto apego a las finalidades descritas en este documento."
+      ],
+      "title": "1. Alcance y Principios del Tratamiento"
+    },
+    {
+      "id": "datos-recopilados",
+      "items": [
+        "Datos de identificación y cuenta: nombre de usuario, dirección de correo electrónico, estado de verificación de correo, idioma preferido y URL de avatar (cargado por el usuario o asignado por perfil).",
+        "Credenciales y seguridad: contraseña almacenada únicamente como hash criptográfico mediante bcrypt, secreto de autenticación en dos pasos (2FA TOTP), hash de códigos de respaldo de recuperación y, cuando uses Google OAuth, el identificador de cuenta de Google.",
+        "Datos de facturación y transacciones: identificador de cliente de Stripe (stripe_customer_id), identificador de suscripción, PaymentIntent, estado de pago o disputa, moneda (USD), importes y registros internos de compra/factura. BoardStack nunca recibe ni almacena los números completos de tarjeta ni códigos CVV.",
+        "Datos de diseños y actividad en lienzos: archivos de imagen PNG/SVG sanitizados en AWS S3, coordenadas y píxeles comprados, título, URL de destino, estado de moderación y métricas agregadas de visualizaciones (hover), clics y redirecciones.",
+        "Datos técnicos de red y registros de seguridad: dirección IP de conexión (y su hash SHA-256 utilizado en contadores de moderación y limitación de tasa en Redis), agente de usuario (User-Agent), trazas de solicitudes HTTP y registros de auditoría ante cambios críticos o acciones administrativas."
+      ],
+      "paragraphs": [
+        "Solo recopilamos la información estrictamente necesaria para operar la Plataforma de forma segura:"
+      ],
+      "title": "2. Categorías de Datos que Recopilamos"
+    },
+    {
+      "id": "finalidades-bases",
+      "items": [
+        "Ejecución del contrato de servicio: creación y mantenimiento de cuenta, autenticación, vinculación multicuenta, procesamiento de compras de píxeles, activación de BoardStack Pro y visualización de tus diseños en los lienzos.",
+        "Seguridad, prevención de fraude y moderación (interés legítimo): verificación anti-bot con Cloudflare Turnstile, sanitización de archivos contra malware/XSS, limitación distribuida de solicitudes (rate limiting), evaluación automatizada de contenido ilícito y gestión de disputas de pago.",
+        "Cumplimiento de obligaciones legales y fiscales: conservación de comprobantes de transacciones, facturas internas, registros de reembolsos/contracargos y atención de requerimientos de autoridades competentes.",
+        "Comunicaciones transaccionales indispensables: envío de códigos de verificación, restablecimiento de contraseña, cambio de correo, recibos de compra de píxeles, avisos de fallo de renovación Pro y notificaciones de moderación."
+      ],
+      "paragraphs": [
+        "BoardStack no vende datos personales a terceros ni elabora perfiles publicitarios de comportamiento."
+      ],
+      "title": "3. Finalidades y Bases Jurídicas del Tratamiento"
+    },
+    {
+      "id": "encargados-proveedores",
+      "paragraphs": [
+        "Para prestar el servicio con garantías de disponibilidad y seguridad, compartimos únicamente los datos necesarios con los siguientes proveedores tecnológicos que actúan como encargados del tratamiento o pasarelas especializadas:"
+      ],
+      "table": {
+        "headers": [
+          "Proveedor / Servicio",
+          "Finalidad específica",
+          "Datos tratados"
+        ],
+        "rows": [
+          [
+            "Stripe",
+            "Procesamiento de pagos, suscripciones, reembolsos y gestión de disputas",
+            "Correo electrónico, nombre de usuario, ID de cliente, importes y metadatos de la orden"
+          ],
+          [
+            "AWS S3 (o almacenamiento S3 compatible)",
+            "Alojamiento seguro de avatares, archivos de diseño sanitizados y respaldos cifrados",
+            "Imágenes sanitizadas y copias de seguridad cifradas con AES-256-GCM"
+          ],
+          [
+            "Google LLC (Google OAuth 2.0 y Gemini API)",
+            "Inicio de sesión federado opcional y moderación automatizada de diseños/textos",
+            "Perfil básico autorizado en OAuth; imagen rasterizada, título y URL en moderación"
+          ],
+          [
+            "Cloudflare Turnstile",
+            "Protección anti-bots en formularios de autenticación y seguridad",
+            "Token de desafío y señales técnicas de navegador"
+          ],
+          [
+            "Servicio SMTP transaccional",
+            "Envío de códigos de seguridad, recibos y avisos de cuenta",
+            "Dirección de correo electrónico, nombre de usuario y contenido del aviso"
+          ]
+        ]
+      },
+      "title": "4. Destinatarios y Encargados del Tratamiento"
+    },
+    {
+      "id": "conservacion-y-depuracion",
+      "items": [
+        "Tokens efímeros: códigos de verificación, enlaces de restablecimiento, tickets 2FA y nonces OAuth expiran automáticamente en minutos u horas y se depuran de la base de datos.",
+        "Checkouts abandonados: los intentos de compra de espacio no completados expiran automáticamente tras 30 minutos y tanto sus archivos temporales en AWS S3 como los registros obsoletos (más de 7 días) son eliminados por tareas periódicas de limpieza.",
+        "Cuentas eliminadas: al eliminar tu cuenta desde Configuración, se eliminan o anonimizan tus datos personales identificativos y sesiones activas, conservando exclusivamente los registros transaccionales y fiscales mínimos que exija la legislación aplicable durante los plazos legales correspondientes."
+      ],
+      "paragraphs": [
+        "Conservamos tus datos únicamente durante el tiempo necesario para cumplir la finalidad para la que fueron recabados:"
+      ],
+      "title": "5. Plazos de Conservación y Depuración Automática"
+    },
+    {
+      "id": "derechos-usuario",
+      "callout": {
+        "body": "Desde Configuración → Cuenta puedes actualizar tu perfil, cambiar tu correo electrónico mediante verificación en dos pasos, gestionar tu seguridad 2FA y solicitar la eliminación de tu cuenta. Asimismo, puedes exportar un reporte PDF de tus diseños desde la vista Mis diseños.",
+        "title": "Ejercicio Directo en la Plataforma",
+        "tone": "info"
+      },
+      "items": [
+        "Acceso y portabilidad: consultar tu perfil, historial de compras, recibos/facturas y métricas de tus diseños.",
+        "Rectificación: modificar tu nombre de usuario, correo verificado, avatar, preferencias y metadatos editables de tus diseños.",
+        "Supresión: eliminar tus diseños publicados o eliminar permanentemente tu cuenta conforme a los límites legales de conservación fiscal.",
+        "Oposición y limitación: oponerte a tratamientos basados en interés legítimo o solicitar la revisión humana de decisiones de moderación automatizada.",
+        "Autoridad de control: si resides en el Espacio Económico Europeo o en una jurisdicción con autoridad de protección de datos, conservas el derecho de presentar una reclamación ante dicha autoridad."
+      ],
+      "paragraphs": [
+        "De conformidad con marcos como el RGPD (UE), LFPDPPP (México), LGPD (Brasil) y normativas equivalentes, puedes ejercer los siguientes derechos:"
+      ],
+      "title": "6. Derechos del Titular sobre sus Datos Personales"
+    },
+    {
+      "id": "transferencias-y-menores",
+      "paragraphs": [
+        "Debido a la infraestructura global de proveedores como Stripe, AWS, Google y Cloudflare, ciertos datos técnicos o transaccionales pueden procesarse fuera de tu país de residencia bajo cláusulas contractuales estándar y cifrado en tránsito TLS/SSL.",
+        "BoardStack no está dirigido a menores de edad que carezcan de capacidad legal para contratar conforme a la ley de su jurisdicción, y no recopila deliberadamente datos personales de menores sin autorización válida de sus tutores."
+      ],
+      "title": "7. Transferencias Internacionales y Menores de Edad"
+    }
+  ],
+  "subtitle": "Información clara sobre qué datos personales tratamos en BoardStack, con qué proveedores tecnológicos operamos y cómo ejercer tus derechos.",
+  "summary": "Solo tratamos los datos necesarios para gestionar tu cuenta, validar archivos en AWS S3, moderar contenido ilícito y procesar pagos con Stripe. No vendemos tus datos ni usamos rastreadores publicitarios.",
+  "title": "Política de Privacidad y Protección de Datos",
+  "version": "v2.0 · Vigente"
+}

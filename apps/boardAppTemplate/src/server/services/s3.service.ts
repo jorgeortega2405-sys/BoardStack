@@ -133,6 +133,7 @@ async function uploadToS3(params: UploadS3Params): Promise<UploadS3Result> {
       Body: params.body,
       Bucket: bucket,
       CacheControl: params.cacheControl || 'public, max-age=31536000, immutable',
+      ContentDisposition: params.contentType === 'image/svg+xml' ? 'attachment' : undefined,
       ContentType: params.contentType,
       Key: key,
     })

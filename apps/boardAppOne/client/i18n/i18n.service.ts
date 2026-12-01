@@ -213,6 +213,13 @@ class I18nService {
         el.setAttribute('aria-label', text);
       }
     });
+
+    root.querySelectorAll<HTMLElement>('[data-i18n-aria-label]').forEach((el) => {
+      const key = el.getAttribute('data-i18n-aria-label');
+      if (key) {
+        el.setAttribute('aria-label', this.t(key));
+      }
+    });
   }
 }
 

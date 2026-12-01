@@ -1,4 +1,5 @@
 import type { AuthStateResponse, SessionAccount, UserPayload, UserPreferences } from '../types/auth.types.js';
+import { i18n } from '../i18n/i18n.service.js';
 
 declare global {
   interface Window {
@@ -105,7 +106,7 @@ async function parseApiResponse<T = any>(res: globalThis.Response): Promise<T> {
       return data;
     } catch {
       return {
-        error: 'Failed to parse response.',
+        error: i18n.t('common.parse_error'),
         ok: false,
         status: res.status,
         success: false,
@@ -115,7 +116,7 @@ async function parseApiResponse<T = any>(res: globalThis.Response): Promise<T> {
 
   const text = await res.text();
   return {
-    error: res.status >= 400 ? (text.slice(0, 150) || `Request failed (${res.status})`) : undefined,
+    error: res.status >= 400 ? (text.slice(0, 150) || i18n.t('common.request_failed', { status: res.status })) : undefined,
     ok: res.ok,
     status: res.status,
     success: res.ok,
@@ -195,9 +196,9 @@ async function switchAccountApi(userId: number): Promise<{ accounts: SessionAcco
       setAuthState(data.user, data.accounts || []);
       return { accounts: data.accounts, success: true, user: data.user };
     }
-    return { accounts: [], error: data.error || 'Failed to switch account', success: false, user: null };
+    return { accounts: [], error: data.error || i18n.t('auth.switch_account_error'), success: false, user: null };
   } catch (error) {
-    return { accounts: [], error: 'Connection error', success: false, user: null };
+    return { accounts: [], error: i18n.t('common.connection_error'), success: false, user: null };
   }
 }
 
@@ -245,7 +246,7 @@ async function createSubscriptionIntentApi(
       success: Boolean(data.success ?? data.ok),
     };
   } catch (err: any) {
-    return { error: err.message || 'Payment gateway connection error', success: false };
+    return { error: err.message || i18n.t('checkout.gateway_error'), success: false };
   }
 }
 
@@ -261,7 +262,7 @@ async function confirmSubscriptionPaymentApi(
       success: Boolean(data.success ?? data.ok),
     };
   } catch (err: any) {
-    return { error: err.message || 'Payment confirmation error', success: false };
+    return { error: err.message || i18n.t('checkout.confirm_error'), success: false };
   }
 }
 

@@ -396,6 +396,7 @@
     "pay_now": "Pagar ahora",
     "payment_error": "Ocurrió un error al procesar el pago. Por favor, inténtalo de nuevo.",
     "payment_method": "Método de pago",
+    "payment_processing_wait": "Tu pago está siendo procesado por el banco. Se activará automáticamente en cuanto se confirme.",
     "payment_success": "¡Suscripción BoardStack Pro activada con éxito!",
     "plan_info_title": "Información del plan",
     "plan_pro": "BoardStack Pro",

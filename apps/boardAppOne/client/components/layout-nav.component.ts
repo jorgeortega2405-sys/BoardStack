@@ -3,7 +3,6 @@ import { createCanvasView } from '../views/canvas.view.js';
 import { createCheckoutView } from '../views/checkout.view.js';
 import { createDesignsView } from '../views/designs.view.js';
 import { createForgotPasswordView, createLoginView, createRegisterView, createResetPasswordView } from '../views/auth.view.js';
-import { createHelpView, HelpSection } from '../views/help.view.js';
 import { createHomeView } from '../views/home.view.js';
 import { createPricingView } from '../views/pricing.view.js';
 import {
@@ -15,11 +14,12 @@ import {
   createSettingsSecurityView,
 } from '../views/settings.view.js';
 import { currentUser, fetchCurrentUser, getCachedPreferences, onAuthChange } from '../services/api.service.js';
+import { escapeHtml, runViewCleanups, setupSheetDragToDismiss } from '../utils/dom.util.js';
 import { finishNavigationProgress, startNavigationProgress } from '../services/navigation-progress.service.js';
 import { formatUnitUsdFromCents, formatUsdFromCents } from '../utils/canvas-pricing.util.js';
+import type { HelpSection } from '../views/help.view.js';
 import { i18n, t } from '../i18n/i18n.service.js';
 import { renderIcons } from '../services/icon.service.js';
-import { escapeHtml, runViewCleanups, setupSheetDragToDismiss } from '../utils/dom.util.js';
 import { setToastPreferences } from '../services/toast.service.js';
 import { setupUserMenu } from './layout-user-menu.component.js';
 import { themeService } from '../services/theme.service.js';
@@ -28,31 +28,33 @@ interface RouteConfig {
   canvasUuid?: string;
   path: string;
   railId: 'designs' | 'help' | 'home' | 'login' | 'settings';
-  title: string;
+  titleKey: string;
 }
 
 const ROUTES: Record<string, RouteConfig> = {
-  '/': { path: '/', railId: 'home', title: 'Inicio' },
-  '/account': { path: '/account', railId: 'login', title: 'Cuenta' },
-  '/checkout': { path: '/checkout', railId: 'home', title: 'Checkout' },
-  '/designs': { path: '/designs', railId: 'designs', title: 'Mis diseños' },
-  '/forgot-password': { path: '/forgot-password', railId: 'login', title: 'Recuperar contraseña' },
-  '/help': { path: '/help', railId: 'help', title: 'Términos y condiciones' },
-  '/help/cookies': { path: '/help/cookies', railId: 'help', title: 'Política de cookies' },
-  '/help/privacy': { path: '/help/privacy', railId: 'help', title: 'Política de privacidad' },
-  '/help/security': { path: '/help/security', railId: 'help', title: 'Política de seguridad' },
-  '/help/terms': { path: '/help/terms', railId: 'help', title: 'Términos y condiciones' },
-  '/login': { path: '/login', railId: 'login', title: 'Iniciar sesión' },
-  '/pricing': { path: '/pricing', railId: 'home', title: 'Planes y Precios' },
-  '/register': { path: '/register', railId: 'login', title: 'Crear una cuenta' },
-  '/reset-password': { path: '/reset-password', railId: 'login', title: 'Restablecer contraseña' },
-  '/settings': { path: '/settings/account', railId: 'login', title: 'Tu cuenta' },
-  '/settings/accessibility': { path: '/settings/accessibility', railId: 'login', title: 'Accesibilidad' },
-  '/settings/account': { path: '/settings/account', railId: 'login', title: 'Tu cuenta' },
-  '/settings/billing': { path: '/settings/billing', railId: 'login', title: 'Facturación' },
-  '/settings/guest': { path: '/settings/guest', railId: 'settings', title: 'Configuración' },
-  '/settings/purchases': { path: '/settings/purchases', railId: 'login', title: 'Historial de compras' },
-  '/settings/security': { path: '/settings/security', railId: 'login', title: 'Seguridad' },
+  '/': { path: '/', railId: 'home', titleKey: 'seo.home_title' },
+  '/account': { path: '/account', railId: 'login', titleKey: 'seo.account_title' },
+  '/checkout': { path: '/checkout', railId: 'home', titleKey: 'checkout.title' },
+  '/designs': { path: '/designs', railId: 'designs', titleKey: 'seo.designs_title' },
+  '/forgot-password': { path: '/forgot-password', railId: 'login', titleKey: 'seo.forgot_password_title' },
+  '/help': { path: '/help', railId: 'help', titleKey: 'seo.terms_title' },
+  '/help/cookies': { path: '/help/cookies', railId: 'help', titleKey: 'seo.cookies_title' },
+  '/help/faq': { path: '/help/faq', railId: 'help', titleKey: 'seo.faq_title' },
+  '/help/privacy': { path: '/help/privacy', railId: 'help', titleKey: 'seo.privacy_title' },
+  '/help/refunds': { path: '/help/refunds', railId: 'help', titleKey: 'seo.refunds_title' },
+  '/help/security': { path: '/help/security', railId: 'help', titleKey: 'seo.security_policy_title' },
+  '/help/terms': { path: '/help/terms', railId: 'help', titleKey: 'seo.terms_title' },
+  '/login': { path: '/login', railId: 'login', titleKey: 'seo.login_title' },
+  '/pricing': { path: '/pricing', railId: 'home', titleKey: 'seo.pricing_title' },
+  '/register': { path: '/register', railId: 'login', titleKey: 'seo.register_title' },
+  '/reset-password': { path: '/reset-password', railId: 'login', titleKey: 'seo.reset_password_title' },
+  '/settings': { path: '/settings/account', railId: 'login', titleKey: 'seo.account_title' },
+  '/settings/accessibility': { path: '/settings/accessibility', railId: 'login', titleKey: 'seo.accessibility_title' },
+  '/settings/account': { path: '/settings/account', railId: 'login', titleKey: 'seo.account_title' },
+  '/settings/billing': { path: '/settings/billing', railId: 'login', titleKey: 'seo.billing_title' },
+  '/settings/guest': { path: '/settings/guest', railId: 'settings', titleKey: 'seo.settings_title' },
+  '/settings/purchases': { path: '/settings/purchases', railId: 'login', titleKey: 'seo.purchases_title' },
+  '/settings/security': { path: '/settings/security', railId: 'login', titleKey: 'seo.security_title' },
 };
 
 class LayoutNavController {
@@ -158,7 +160,7 @@ class LayoutNavController {
         canvasUuid: decodeURIComponent(canvasMatch[1]),
         path: clean,
         railId: 'home',
-        title: t('seo.canvas_title'),
+        titleKey: 'seo.canvas_title',
       };
     }
     return ROUTES[clean] || ROUTES['/'];
@@ -456,13 +458,18 @@ class LayoutNavController {
             nextView = await createCheckoutView((p) => this.navigate(p));
           } else if (targetRoute.path.startsWith('/help')) {
             let section: HelpSection = 'terms';
-            if (targetRoute.path === '/help/privacy') {
+            if (targetRoute.path === '/help/faq') {
+              section = 'faq';
+            } else if (targetRoute.path === '/help/privacy') {
               section = 'privacy';
             } else if (targetRoute.path === '/help/cookies') {
               section = 'cookies';
             } else if (targetRoute.path === '/help/security') {
               section = 'security';
+            } else if (targetRoute.path === '/help/refunds') {
+              section = 'refunds';
             }
+            const { createHelpView } = await import('../views/help.view.js');
             nextView = await createHelpView(section, (p) => this.navigate(p));
           }
 
@@ -921,9 +928,21 @@ class LayoutNavController {
         { href: '/help/privacy', icon: 'lock', name: t('drawer.privacy') },
         { href: '/help/cookies', icon: 'cookie', name: t('drawer.cookies') },
         { href: '/help/security', icon: 'shield', name: t('drawer.security_policy') },
+        { href: '/help/refunds', icon: 'receipt_long', name: t('drawer.refunds') },
       ];
 
-      let html = `<div class="component-drawer__group" data-ref="drawer-help-group">`;
+      let html = `<div class="component-drawer__group" data-ref="drawer-help-support-group">`;
+      html += `<div class="component-drawer__title">${t('drawer.help_support')}</div>`;
+      html += this.renderDrawerNavButton({
+        href: '/help/faq',
+        icon: 'help',
+        isActive: this.currentPath === '/help/faq',
+        name: t('drawer.faq'),
+        ref: 'btn-nav-faq',
+      });
+      html += `</div>`;
+
+      html += `<div class="component-drawer__group" data-ref="drawer-help-group">`;
       html += `<div class="component-drawer__title">${t('drawer.legal_policies')}</div>`;
 
       for (const p of helpPages) {
@@ -1050,8 +1069,10 @@ class LayoutNavController {
       case '/reset-password': return t('seo.reset_password_title');
       case '/help':
       case '/help/terms': return t('seo.terms_title');
+      case '/help/faq': return t('seo.faq_title');
       case '/help/privacy': return t('seo.privacy_title');
       case '/help/cookies': return t('seo.cookies_title');
+      case '/help/refunds': return t('seo.refunds_title');
       case '/help/security': return t('seo.security_policy_title');
       default: return 'BoardStack';
     }
@@ -1065,6 +1086,13 @@ class LayoutNavController {
       case '/': return t('seo.home_description');
       case '/designs': return t('seo.designs_description');
       case '/pricing': return t('seo.pricing_description');
+      case '/help':
+      case '/help/terms': return t('seo.terms_description');
+      case '/help/faq': return t('seo.faq_description');
+      case '/help/privacy': return t('seo.privacy_description');
+      case '/help/cookies': return t('seo.cookies_description');
+      case '/help/refunds': return t('seo.refunds_description');
+      case '/help/security': return t('seo.security_policy_description');
       case '/login': return t('seo.login_description');
       case '/register': return t('seo.register_description');
       case '/settings/account': return t('seo.account_description');

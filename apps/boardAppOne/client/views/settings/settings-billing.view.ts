@@ -112,7 +112,7 @@ async function createSettingsBillingView(navigate: (path: string, addToHistory?:
                 <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#rocket_launch"></use></svg>
               </div>
               <div class="component-item__text">
-                <div class="component-group--between" style="justify-content: flex-start; gap: 8px;">
+                <div class="component-group--start">
                   <h3 class="component-item__title" data-ref="current-plan-name">
                     ${isPro ? i18n.t('settings.billing.pro_plan_name', { period: periodLabel }) : i18n.t('settings.billing.free_plan_name')}
                   </h3>

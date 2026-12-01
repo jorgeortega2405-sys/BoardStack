@@ -1,0 +1,155 @@
+{
+  "badge": "Marco Contractual",
+  "effectiveDate": "01 de diciembre de 2026",
+  "lastUpdated": "01 de diciembre de 2026",
+  "sections": [
+    {
+      "id": "objeto-alcance",
+      "paragraphs": [
+        "Los presentes Términos y Condiciones de Uso (en adelante, los \"Términos\") regulan el acceso, registro, navegación y contratación de funcionalidades digitales dentro de la plataforma web BoardStack (en adelante, la \"Plataforma\").",
+        "BoardStack ofrece a sus usuarios dos líneas principales de servicio digital: (a) la adquisición y publicación de espacios de píxeles e imágenes o logotipos en lienzos digitales interactivos públicos; y (b) el acceso opcional a funcionalidades avanzadas mediante la suscripción o pase temporal BoardStack Pro.",
+        "El acceso o uso continuado de la Plataforma implica la lectura, comprensión y aceptación íntegra de estos Términos, así como de la Política de Privacidad, Política de Cookies, Política de Seguridad y Política de Reembolsos vigentes."
+      ],
+      "title": "1. Objeto y Aceptación"
+    },
+    {
+      "id": "cuentas-elegibilidad",
+      "items": [
+        "Capacidad legal: únicamente pueden crear cuentas o realizar pagos personas físicas mayores de edad conforme a su legislación aplicable, o representantes debidamente facultados de personas morales.",
+        "Métodos de acceso: el registro y la autenticación se realizan mediante correo electrónico y contraseña verificada o mediante inicio de sesión federado con Google OAuth, con soporte opcional de autenticación en dos pasos (2FA) mediante código TOTP y códigos de respaldo.",
+        "Sesión multicuenta: el navegador permite mantener vinculadas hasta tres (3) cuentas activas de forma simultánea y alternar entre ellas sin cerrar las demás.",
+        "Responsabilidad sobre credenciales: el titular es exclusivo responsable de custodiar su contraseña, sus dispositivos autenticadores 2FA y sus códigos de recuperación, así como de toda actividad ejecutada desde su sesión."
+      ],
+      "paragraphs": [
+        "Para adquirir espacios en los lienzos o contratar planes BoardStack Pro es obligatorio contar con una cuenta activa y verificada en la Plataforma."
+      ],
+      "title": "2. Registro, Cuentas de Usuario y Seguridad de Acceso"
+    },
+    {
+      "id": "compra-espacios-lienzo",
+      "callout": {
+        "body": "La reserva temporal generada durante el proceso de pago tiene una vigencia de diez (10) minutos. Si el pago no se confirma dentro de dicho plazo o otro usuario confirma previamente alguno de los píxeles seleccionados, la operación podrá cancelarse o reembolsarse automáticamente si el cargo ya hubiera sido procesado.",
+        "title": "Disponibilidad y Confirmación Concurrente",
+        "tone": "info"
+      },
+      "items": [
+        "Formato y tamaño admitidos: se admiten únicamente archivos de imagen en formato PNG o SVG con un tamaño máximo de 5 MB por subida y un máximo de 100,000 píxeles ocupados por colocación.",
+        "Cálculo de precio: el importe se calcula multiplicando la cantidad exacta de píxeles no transparentes rasterizados sobre la cuadrícula del lienzo por la tarifa vigente por píxel del lienzo seleccionado, sujeto al cargo mínimo procesable de $0.50 USD establecido por la pasarela Stripe.",
+        "Asignación definitiva: los píxeles quedan formalmente asignados al confirmarse el PaymentIntent en estado succeeded, registrándose la colocación, el historial de compra y los metadatos opcionales (título y URL de destino HTTP/HTTPS).",
+        "Finalización o cierre del lienzo: los administradores pueden cerrar o desactivar un lienzo en cualquier momento para nuevas compras; en lienzos cerrados ya no se admiten colocaciones adicionales, manteniéndose la exhibición de las colocaciones válidas existentes salvo moderación o finalización legal.",
+        "Eliminación voluntaria: el usuario puede eliminar sus propios diseños desde el apartado \"Mis diseños\"; dicha acción libera los píxeles ocupados, elimina el archivo en AWS S3 y no es reversible ni genera derecho a reembolso."
+      ],
+      "paragraphs": [
+        "Los usuarios pueden cargar un logotipo o diseño, ajustarlo en coordenadas y escala dentro de áreas libres del lienzo, y adquirir de manera permanente los píxeles que ocupa dentro de dicho lienzo mientras este permanezca activo y el diseño cumpla estos Términos."
+      ],
+      "title": "3. Adquisición de Espacios de Píxeles en Lienzos"
+    },
+    {
+      "id": "suscripcion-pro",
+      "items": [
+        "Modalidades recurrentes: suscripción mensual de $9.99 USD al mes o suscripción anual equivalente a $7.99 USD al mes facturada anualmente en un solo cargo de $95.88 USD.",
+        "Pases de pago único: acceso temporal sin renovación automática por 1 mes ($9.99 USD), 6 meses ($49.99 USD) o 12 meses ($89.99 USD).",
+        "Beneficios incluidos: acceso a métricas avanzadas de visualizaciones, clics y redirecciones de sus colocaciones, exportación de reportes analíticos en PDF y edición posterior de título y enlace de destino en sus diseños publicados visibles.",
+        "Cancelación de renovaciones: las suscripciones recurrentes pueden cancelarse en cualquier momento desde Configuración → Facturación, conservando el acceso hasta la finalización del período ya abonado."
+      ],
+      "paragraphs": [
+        "BoardStack Pro es una membresía de pago opcional gestionada a través de Stripe en dólares estadounidenses (USD)."
+      ],
+      "table": {
+        "headers": [
+          "Modalidad BoardStack Pro",
+          "Tipo de cobro",
+          "Importe (USD)",
+          "Renovación"
+        ],
+        "rows": [
+          [
+            "Pro Mensual",
+            "Suscripción recurrente",
+            "$9.99 / mes",
+            "Automática cada mes"
+          ],
+          [
+            "Pro Anual",
+            "Suscripción recurrente",
+            "$95.88 / año ($7.99/mes)",
+            "Automática cada año"
+          ],
+          [
+            "Pase 1 Mes",
+            "Pago único",
+            "$9.99",
+            "Sin renovación automática"
+          ],
+          [
+            "Pase 6 Meses",
+            "Pago único",
+            "$49.99",
+            "Sin renovación automática"
+          ],
+          [
+            "Pase 12 Meses",
+            "Pago único",
+            "$89.99",
+            "Sin renovación automática"
+          ]
+        ]
+      },
+      "title": "4. Suscripción y Pases BoardStack Pro"
+    },
+    {
+      "id": "conducta-y-moderacion",
+      "callout": {
+        "body": "El usuario asume plena responsabilidad jurídica por las imágenes, títulos y enlaces externos que publique. BoardStack puede ocultar un diseño (conservando la reserva de píxeles) o eliminarlo definitivamente en caso de infracción grave o requerimiento legal, sin obligación de reembolso.",
+        "title": "Facultad de Moderación y Cumplimiento",
+        "tone": "warning"
+      },
+      "items": [
+        "Contenido prohibido: queda estrictamente prohibido subir material sexualmente explícito o pornográfico, abuso o explotación de menores, discursos de odio o simbología extremista, apología de violencia o drogas ilegales, malware, scripts embebidos, enlaces de phishing, suplantación de identidad o infracción de marcas y derechos de autor de terceros.",
+        "Validación técnica y revisión automatizada: todo archivo enviado se somete a sanitización estricta de cabeceras binarias y payloads antes de almacenarse en AWS S3, así como a filtros automáticos y revisión automatizada mediante modelos de Google Gemini sobre la imagen rasterizada, título y URL de destino.",
+        "Medidas de limitación temporal: ante rechazos reiterados por moderación o intentos fallidos repetidos, la Plataforma podrá aplicar bloqueos temporales progresivos (de 15 a 60 minutos) sobre nuevas cargas.",
+        "Moderación administrativa: el equipo administrador puede ocultar públicamente un diseño con registro de motivo o proceder a su eliminación permanente cuando contravenga estos Términos, notificando al titular por correo electrónico cuando proceda."
+      ],
+      "paragraphs": [
+        "Para preservar la seguridad técnica y legal de la comunidad y de los visitantes del lienzo, todo contenido publicado debe respetar las normas de conducta y moderación de la Plataforma."
+      ],
+      "title": "5. Contenido Prohibido, Moderación Automatizada y Administrativa"
+    },
+    {
+      "id": "propiedad-intelectual",
+      "items": [
+        "Titularidad de la Plataforma: el código fuente, interfaz, sistema de diseño, marcas, logotipos y arquitectura de BoardStack pertenecen exclusivamente a su titular u otorgantes de licencia.",
+        "Licencia sobre diseños publicados: el usuario garantiza ser titular o licenciatario legítimo de las imágenes y textos que cargue, y otorga a BoardStack una licencia mundial, no exclusiva y gratuita para alojar, rasterizar, cachear, exhibir en los lienzos públicos, generar vistas previas PNG, incluir en exportaciones del lienzo y difundir el diseño mientras permanezca publicado.",
+        "Enlaces externos: los enlaces colocados por los usuarios redirigen bajo exclusiva responsabilidad de su titular y del visitante que decida abrirlos; BoardStack no avala sitios de terceros."
+      ],
+      "paragraphs": [
+        "Cada parte conserva la propiedad intelectual que legítimamente le corresponda."
+      ],
+      "title": "6. Propiedad Intelectual y Licencia de Exhibición"
+    },
+    {
+      "id": "pagos-reembolsos-disputas",
+      "paragraphs": [
+        "Todos los cargos se procesan mediante Stripe. Las compras de espacios de píxeles y las suscripciones o pases BoardStack Pro se rigen íntegramente por nuestra Política de Reembolsos, Cancelaciones y Contracargos.",
+        "La apertura de un contracargo o disputa bancaria sobre un pago confirmado conllevará la suspensión preventiva inmediata de la visibilidad pública del diseño o de los beneficios Pro asociados; si la disputa se resuelve en contra de la Plataforma, se revocarán definitivamente los píxeles y se eliminará el contenido asociado."
+      ],
+      "title": "7. Pagos, Reembolsos y Disputas Bancarias"
+    },
+    {
+      "id": "disponibilidad-y-limitacion",
+      "items": [
+        "Disponibilidad del servicio: BoardStack procura la máxima continuidad operativa, pero el servicio se presta \"tal cual\" y \"según disponibilidad\", pudiendo existir ventanas de mantenimiento, actualizaciones o interrupciones de proveedores externos de nube, red o pago.",
+        "Limitación de responsabilidad: en la máxima medida permitida por la ley aplicable, BoardStack no responderá por lucros cesantes, pérdida indirecta de tráfico ni daños derivados de contenidos o sitios externos publicados por otros usuarios.",
+        "Modificaciones: BoardStack podrá actualizar estos Términos publicando la nueva versión con fecha de entrada en vigor en esta página."
+      ],
+      "paragraphs": [
+        "Nada en estos Términos excluye derechos irrenunciables que correspondan al usuario como consumidor conforme a la legislación imperativa de su jurisdicción."
+      ],
+      "title": "8. Disponibilidad, Limitación de Responsabilidad y Cambios"
+    }
+  ],
+  "subtitle": "Condiciones legales que rigen el uso de BoardStack, la adquisición de píxeles en lienzos digitales, la membresía BoardStack Pro y la moderación de contenidos.",
+  "summary": "Al registrarte, publicar diseños o realizar un pago en BoardStack aceptas nuestras reglas técnicas de subida, moderación de contenido, gestión de suscripciones en USD vía Stripe y términos de propiedad intelectual.",
+  "title": "Términos y Condiciones de Servicio",
+  "version": "v2.0 · Vigente"
+}

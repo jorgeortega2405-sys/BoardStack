@@ -21,7 +21,7 @@ import {
 } from '../services/role.service.js';
 import { escapeHtml } from '../utils/html.util.js';
 import { getClientIp } from '../utils/ip.util.js';
-import { getCurrentUser } from '../middlewares/auth.middleware.js';
+import { getValidatedCurrentUser } from '../middlewares/auth.middleware.js';
 import { logger } from '../utils/logger.js';
 import type { Request, Response } from 'express';
 import { sanitizeUser } from '../utils/user.util.js';
@@ -114,10 +114,20 @@ function parseVerifiedState(state: unknown): GoogleAuthStatePayload | null {
   }
 }
 
+function isSecureOAuthCookie(): boolean {
+  return (
+    config.nodeEnv === 'production' &&
+    !config.appUrl.startsWith('http://localhost') &&
+    !config.appUrl.startsWith('http://127.0.0.1')
+  );
+}
+
+const OAUTH_NONCE_COOKIE = 'boardstack_oauth_nonce';
+
 async function initiateGoogleAuth(req: Request, res: Response): Promise<void> {
   const isVerifyMode = req.query.mode === 'verify';
   try {
-    const activeUser = isVerifyMode ? getCurrentUser(req) : null;
+    const activeUser = isVerifyMode ? await getValidatedCurrentUser(req, res) : null;
     if (isVerifyMode && !activeUser) {
       sendGoogleVerifyPopupResponse(res, {
         code: 'SESSION_EXPIRED',
@@ -139,6 +149,14 @@ async function initiateGoogleAuth(req: Request, res: Response): Promise<void> {
     const serialized = Buffer.from(JSON.stringify(statePayload)).toString('base64url');
     const signature = crypto.createHmac('sha256', config.sessionSecret).update(serialized).digest('hex');
     const state = `${serialized}.${signature}`;
+
+    res.cookie(OAUTH_NONCE_COOKIE, statePayload.nonce, {
+      httpOnly: true,
+      maxAge: 15 * 60 * 1000,
+      path: '/',
+      sameSite: 'lax',
+      secure: isSecureOAuthCookie(),
+    });
 
     const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
     authUrl.searchParams.set('client_id', config.googleOAuth.clientId);
@@ -170,6 +188,14 @@ async function handleGoogleCallback(req: Request, res: Response): Promise<void> 
   let isVerifyMode = false;
   try {
     const { code, state } = req.query;
+    const cookieNonce = typeof req.cookies?.[OAUTH_NONCE_COOKIE] === 'string' ? req.cookies[OAUTH_NONCE_COOKIE] : '';
+    res.clearCookie(OAUTH_NONCE_COOKIE, {
+      httpOnly: true,
+      path: '/',
+      sameSite: 'lax',
+      secure: isSecureOAuthCookie(),
+    });
+
     const statePayload = parseVerifiedState(state);
     isVerifyMode = statePayload?.mode === 'verify';
 
@@ -187,7 +213,21 @@ async function handleGoogleCallback(req: Request, res: Response): Promise<void> 
       return;
     }
 
-    if (!statePayload) {
+    const hasValidNonce =
+      Boolean(statePayload?.nonce) &&
+      cookieNonce.length > 0 &&
+      cookieNonce.length === statePayload!.nonce.length &&
+      crypto.timingSafeEqual(Buffer.from(cookieNonce), Buffer.from(statePayload!.nonce));
+
+    if (!statePayload || !hasValidNonce) {
+      if (isVerifyMode) {
+        sendGoogleVerifyPopupResponse(res, {
+          code: 'INVALID_STATE',
+          error: 'Invalid or expired Google verification state.',
+          ok: false,
+        });
+        return;
+      }
       res.redirect('/login?error=invalid_state');
       return;
     }

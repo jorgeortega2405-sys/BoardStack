@@ -45,8 +45,10 @@ async function invalidateAdminUserCaches(userId: number): Promise<void> {
     const redis = getRedisClient();
     await redis.del(
       `admin:access:${userId}`,
+      `user:auth_status:${userId}`,
       `user:cache:${userId}`,
       `user:cache:board_app_template:${userId}`,
+      `user:cache:board_app_one:${userId}`,
       `user:cache:board_app_admin:${userId}`
     );
   } catch {}

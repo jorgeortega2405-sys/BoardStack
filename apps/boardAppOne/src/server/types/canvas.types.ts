@@ -12,11 +12,16 @@ interface CanvasPlacementRect {
   y: number;
 }
 
+type CanvasPlacementVoteValue = 'dislike' | 'like' | null;
+
 interface CanvasPlacementPublic {
+  dislikes_count: number;
   height: number;
   id: number;
+  likes_count: number;
   link_url: string | null;
   title: string | null;
+  user_vote?: CanvasPlacementVoteValue;
   uuid: string;
   width: number;
   x: number;
@@ -73,7 +78,9 @@ interface UserCanvasDesignItem {
   created_at: string;
   discount_percent: number;
   height: number;
+  hidden_reason?: string | null;
   hover_count: number | null;
+  is_hidden?: boolean;
   link_url: string | null;
   pixel_count: number;
   redirect_count: number | null;
@@ -130,6 +137,14 @@ interface CanvasPlacementConfirmResult {
   s3Url: string;
 }
 
+interface CanvasPlacementVoteResult {
+  dislikesCount: number;
+  likesCount: number;
+  ok: boolean;
+  placementUuid: string;
+  userVote: CanvasPlacementVoteValue;
+}
+
 export type {
   CanvasPixel,
   CanvasPlacementConfirmResult,
@@ -137,6 +152,8 @@ export type {
   CanvasPlacementIntentResult,
   CanvasPlacementPublic,
   CanvasPlacementRect,
+  CanvasPlacementVoteResult,
+  CanvasPlacementVoteValue,
   CanvasPricingSummary,
   CanvasRecord,
   CanvasSummary,

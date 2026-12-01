@@ -1,5 +1,10 @@
 import { calculateCanvasPlacementPricing } from '../utils/canvas-pricing.util.js';
-import type { CanvasDetailResponse, CanvasPixel, CanvasPlacementPublic } from '../types/canvas.types.js';
+import type {
+  CanvasDetailResponse,
+  CanvasPixel,
+  CanvasPlacementPublic,
+  CanvasPlacementVoteResponse,
+} from '../types/canvas.types.js';
 import { currentUser, getApi, onAuthChange, postApi } from '../services/api.service.js';
 import { escapeHtml, registerViewCleanup } from '../utils/dom.util.js';
 import { i18n } from '../i18n/i18n.service.js';
@@ -22,8 +27,8 @@ interface DraftPlacement {
   isOutOfBounds: boolean;
   linkUrl: string;
   overlapCount: number;
-  overlapKeys: Set<string>;
-  pixels: CanvasPixel[];
+  pixelCount: number;
+  rasterData: Uint8ClampedArray | null;
   title: string;
   width: number;
   x: number;
@@ -67,6 +72,29 @@ function formatDisplayHost(urlStr: string): string {
     return parsed.hostname.replace(/^www\./i, '');
   } catch {
     return urlStr;
+  }
+}
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {}
+
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.className = 'is-sr-only';
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand('copy');
+    textarea.remove();
+    return ok;
+  } catch {
+    return false;
   }
 }
 
@@ -117,6 +145,7 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
 
   const canvasData = res.canvas;
   const pixels = res.pixels || [];
+  const occupiedHiddenCoords = res.occupiedHiddenCoords || [];
   const placements = res.placements || [];
   const pricePerPixelCents = Number(canvasData.price_per_pixel_cents) || 50;
   const bgRgb = parseHexRgb('#FFFFFF');
@@ -156,6 +185,15 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
   coordsBadge.textContent = i18n.t('canvas.coords_empty');
   coordsOverlay.appendChild(coordsBadge);
 
+  const shareBtn = document.createElement('button');
+  shareBtn.type = 'button';
+  shareBtn.className = 'component-badge-btn component-badge-btn--dark-translucent';
+  shareBtn.setAttribute('data-ref', 'btn-canvas-share');
+  shareBtn.setAttribute('data-tooltip', i18n.t('canvas.share_button'));
+  shareBtn.setAttribute('aria-label', i18n.t('canvas.share_button'));
+  shareBtn.innerHTML = '<svg class="component-icon" aria-hidden="true"><use href="/icons.svg#share"></use></svg>';
+  coordsOverlay.appendChild(shareBtn);
+
   const downloadBtn = document.createElement('button');
   downloadBtn.type = 'button';
   downloadBtn.className = 'component-badge-btn component-badge-btn--dark-translucent';
@@ -165,6 +203,25 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
   downloadBtn.innerHTML = '<svg class="component-icon" aria-hidden="true"><use href="/icons.svg#download"></use></svg>';
   coordsOverlay.appendChild(downloadBtn);
   renderIcons(coordsOverlay);
+
+  const sharePickOverlay = document.createElement('div');
+  sharePickOverlay.className = 'component-viewport-overlay component-viewport-overlay--top-center is-hidden';
+  sharePickOverlay.setAttribute('data-ref', 'canvas-share-pick-overlay');
+
+  const sharePickBadge = document.createElement('span');
+  sharePickBadge.className = 'component-badge component-badge--dark-translucent';
+  sharePickBadge.setAttribute('data-ref', 'canvas-share-pick-badge');
+  sharePickBadge.textContent = i18n.t('canvas.share_pick_banner');
+  sharePickOverlay.appendChild(sharePickBadge);
+
+  const cancelSharePickBtn = document.createElement('button');
+  cancelSharePickBtn.type = 'button';
+  cancelSharePickBtn.className = 'component-badge-btn component-badge-btn--dark-translucent';
+  cancelSharePickBtn.setAttribute('data-ref', 'btn-cancel-share-pick');
+  cancelSharePickBtn.setAttribute('aria-label', i18n.t('common.cancel'));
+  cancelSharePickBtn.innerHTML = '<svg class="component-icon" aria-hidden="true"><use href="/icons.svg#close"></use></svg>';
+  sharePickOverlay.appendChild(cancelSharePickBtn);
+  renderIcons(sharePickOverlay);
 
   const logoTooltip = document.createElement('div');
   logoTooltip.className = 'component-viewport-tooltip is-hidden';
@@ -178,11 +235,34 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
   logoTooltipLink.className = 'component-viewport-tooltip__link';
   logoTooltipLink.setAttribute('data-ref', 'canvas-logo-tooltip-link');
 
+  const logoTooltipVotes = document.createElement('div');
+  logoTooltipVotes.className = 'component-viewport-tooltip__votes';
+  logoTooltipVotes.setAttribute('data-ref', 'canvas-logo-tooltip-votes');
+
+  const tooltipLikeItem = document.createElement('span');
+  tooltipLikeItem.className = 'component-viewport-tooltip__vote';
+  tooltipLikeItem.setAttribute('data-ref', 'tooltip-like-item');
+  tooltipLikeItem.innerHTML = '<svg class="component-icon" aria-hidden="true"><use href="/icons.svg#thumb_up"></use></svg><span data-ref="tooltip-like-count">0</span>';
+
+  const tooltipDislikeItem = document.createElement('span');
+  tooltipDislikeItem.className = 'component-viewport-tooltip__vote';
+  tooltipDislikeItem.setAttribute('data-ref', 'tooltip-dislike-item');
+  tooltipDislikeItem.innerHTML = '<svg class="component-icon" aria-hidden="true"><use href="/icons.svg#thumb_down"></use></svg><span data-ref="tooltip-dislike-count">0</span>';
+
+  logoTooltipVotes.appendChild(tooltipLikeItem);
+  logoTooltipVotes.appendChild(tooltipDislikeItem);
+
+  const tooltipLikeCountEl = tooltipLikeItem.querySelector<HTMLElement>('[data-ref="tooltip-like-count"]');
+  const tooltipDislikeCountEl = tooltipDislikeItem.querySelector<HTMLElement>('[data-ref="tooltip-dislike-count"]');
+
   logoTooltip.appendChild(logoTooltipTitle);
   logoTooltip.appendChild(logoTooltipLink);
+  logoTooltip.appendChild(logoTooltipVotes);
+  renderIcons(logoTooltip);
 
   container.appendChild(canvasEl);
   container.appendChild(nameOverlay);
+  container.appendChild(sharePickOverlay);
   container.appendChild(coordsOverlay);
   container.appendChild(logoTooltip);
 
@@ -196,12 +276,20 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
   const boardHeight = Math.max(1, Math.floor(Number(canvasData.height) || 100));
 
   const placementsById = new Map<number, CanvasPlacementPublic>();
+  const placementsByUuid = new Map<string, CanvasPlacementPublic>();
   for (const pl of placements) {
-    placementsById.set(Number(pl.id), pl);
+    const normalizedPlacement: CanvasPlacementPublic = {
+      ...pl,
+      dislikes_count: Number(pl.dislikes_count) || 0,
+      likes_count: Number(pl.likes_count) || 0,
+      user_vote: pl.user_vote || null,
+    };
+    placementsById.set(Number(pl.id), normalizedPlacement);
+    placementsByUuid.set(String(pl.uuid), normalizedPlacement);
   }
 
-  const occupiedPixels = new Set<string>();
-  const pixelPlacementMap = new Map<string, number>();
+  const occupiedGrid = new Uint8Array(boardWidth * boardHeight);
+  const placementIdGrid = new Int32Array(boardWidth * boardHeight);
   const offscreenCanvas = document.createElement('canvas');
   offscreenCanvas.width = boardWidth;
   offscreenCanvas.height = boardHeight;
@@ -224,7 +312,7 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     exportCanvas.toBlob((blob) => {
       if (!blob) return;
       const blobUrl = URL.createObjectURL(blob);
-      const safeName = (canvasData.name || 'lienzo')
+      const safeName = (canvasData.name || i18n.t('seo.canvas_title'))
         .toLowerCase()
         .replace(/[^a-z0-9-_]+/gi, '-')
         .replace(/^-+|-+$/g, '') || 'lienzo';
@@ -253,17 +341,37 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       ) {
         offscreenCtx.fillStyle = pixel.color;
         offscreenCtx.fillRect(pixel.x, pixel.y, 1, 1);
-        const key = `${pixel.x},${pixel.y}`;
-        occupiedPixels.add(key);
+        const flatIdx = pixel.y * boardWidth + pixel.x;
+        occupiedGrid[flatIdx] = 1;
         if (pixel.placement_id) {
-          pixelPlacementMap.set(key, Number(pixel.placement_id));
+          placementIdGrid[flatIdx] = Number(pixel.placement_id);
         }
       }
     }
   }
 
+  for (let i = 0; i + 1 < occupiedHiddenCoords.length; i += 2) {
+    const hx = occupiedHiddenCoords[i];
+    const hy = occupiedHiddenCoords[i + 1];
+    if (
+      Number.isInteger(hx) &&
+      Number.isInteger(hy) &&
+      hx >= 0 &&
+      hx < boardWidth &&
+      hy >= 0 &&
+      hy < boardHeight
+    ) {
+      occupiedGrid[hy * boardWidth + hx] = 1;
+    }
+  }
+
   const rasterCanvas = document.createElement('canvas');
   const rasterCtx = rasterCanvas.getContext('2d', { willReadFrequently: true });
+  const draftOffscreenCanvas = document.createElement('canvas');
+  const draftOffscreenCtx = draftOffscreenCanvas.getContext('2d');
+  const draftOverlapCanvas = document.createElement('canvas');
+  const draftOverlapCtx = draftOverlapCanvas.getContext('2d');
+  let overlapImageData: ImageData | null = null;
 
   const maxScale = 64;
   let minScale = 0.2;
@@ -289,6 +397,44 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
   let clickCandidate: { clientX: number; clientY: number; pointerId: number } | null = null;
   let hoveredPixel: { x: number; y: number } | null = null;
   let draft: DraftPlacement | null = null;
+  let draftNeedsRasterize = false;
+  let draftNeedsOverlapCheck = false;
+  let draftNeedsDrawerSync = false;
+  let isSharePickMode = false;
+  let focusedPlacementId: number | null = null;
+  let focusClearTimer: ReturnType<typeof setTimeout> | null = null;
+  const initialDesignUuid = new URLSearchParams(window.location.search).get('design')?.trim() || '';
+
+  const buildCanvasShareUrl = (designUuid?: string): string => {
+    const base = `${window.location.origin}${window.location.pathname}`;
+    if (!designUuid) {
+      return base;
+    }
+    const url = new URL(base);
+    url.searchParams.set('design', designUuid);
+    return url.toString();
+  };
+
+  const focusPlacement = (placement: CanvasPlacementPublic) => {
+    if (viewportWidth <= 0 || viewportHeight <= 0) return;
+    const targetScale = Math.min(
+      (viewportWidth * 0.6) / Math.max(1, placement.width),
+      (viewportHeight * 0.6) / Math.max(1, placement.height)
+    );
+    scale = Math.max(minScale, Math.min(maxScale, targetScale));
+    offsetX = viewportWidth / 2 - (placement.x + placement.width / 2) * scale;
+    offsetY = viewportHeight / 2 - (placement.y + placement.height / 2) * scale;
+    focusedPlacementId = placement.id;
+
+    if (focusClearTimer) {
+      clearTimeout(focusClearTimer);
+      focusClearTimer = null;
+    }
+    focusClearTimer = setTimeout(() => {
+      focusedPlacementId = null;
+      scheduleDraw();
+    }, 3500);
+  };
 
   const syncDrawerState = () => {
     if (!draft) {
@@ -296,13 +442,12 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       return;
     }
 
-    const pricing = calculateCanvasPlacementPricing(draft.pixels.length, pricePerPixelCents);
-
-    const isOverPixelLimit = draft.pixels.length > MAX_PLACEMENT_PIXELS;
+    const pricing = calculateCanvasPlacementPricing(draft.pixelCount, pricePerPixelCents);
+    const isOverPixelLimit = draft.pixelCount > MAX_PLACEMENT_PIXELS;
 
     layoutNav.updateCanvasDrawerState({
       amountCents: pricing.amountCents,
-      canBuy: draft.pixels.length > 0 && draft.overlapCount === 0 && !draft.isOutOfBounds && !draft.isInvalidLink && !isOverPixelLimit,
+      canBuy: draft.pixelCount > 0 && draft.overlapCount === 0 && !draft.isOutOfBounds && !draft.isInvalidLink && !isOverPixelLimit,
       discountCents: pricing.discountCents,
       discountPercent: pricing.discountPercent,
       effectivePricePerPixelCents: pricing.effectivePricePerPixelCents,
@@ -315,7 +460,7 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       linkUrl: draft.linkUrl,
       maxPixels: MAX_PLACEMENT_PIXELS,
       overlapCount: draft.overlapCount,
-      pixelCount: draft.pixels.length,
+      pixelCount: draft.pixelCount,
       pricePerPixelCents: pricing.pricePerPixelCents,
       subtotalCents: pricing.subtotalCents,
       title: draft.title,
@@ -327,80 +472,147 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
 
   const computeDraftState = () => {
     if (!draft) {
-      syncDrawerState();
+      draftNeedsOverlapCheck = false;
+      draftNeedsDrawerSync = true;
       return;
     }
 
-    const overlapKeys = new Set<string>();
     const isOutOfBounds =
       draft.x < 0 ||
       draft.y < 0 ||
       draft.x + draft.width > boardWidth ||
       draft.y + draft.height > boardHeight;
 
-    for (const px of draft.pixels) {
-      const worldX = draft.x + px.x;
-      const worldY = draft.y + px.y;
-      if (occupiedPixels.has(`${worldX},${worldY}`)) {
-        overlapKeys.add(`${worldX},${worldY}`);
+    let overlapCount = 0;
+    const dw = draft.width;
+    const dh = draft.height;
+    const rasterData = draft.rasterData;
+
+    if (draftOverlapCtx) {
+      if (draftOverlapCanvas.width !== dw || draftOverlapCanvas.height !== dh) {
+        draftOverlapCanvas.width = dw;
+        draftOverlapCanvas.height = dh;
+      }
+
+      if (rasterData) {
+        if (!overlapImageData || overlapImageData.width !== dw || overlapImageData.height !== dh) {
+          overlapImageData = draftOverlapCtx.createImageData(dw, dh);
+        } else {
+          overlapImageData.data.fill(0);
+        }
+        const overlapData = overlapImageData.data;
+
+        for (let py = 0; py < dh; py += 1) {
+          const worldY = draft.y + py;
+          if (worldY < 0 || worldY >= boardHeight) continue;
+          const rowWorldOffset = worldY * boardWidth;
+          const rowLocalOffset = py * dw;
+
+          for (let px = 0; px < dw; px += 1) {
+            const idx = (rowLocalOffset + px) * 4;
+            if (rasterData[idx + 3] !== 255) continue;
+            const worldX = draft.x + px;
+            if (worldX < 0 || worldX >= boardWidth) continue;
+            if (occupiedGrid[rowWorldOffset + worldX] === 1) {
+              overlapCount += 1;
+              overlapData[idx] = 239;
+              overlapData[idx + 1] = 68;
+              overlapData[idx + 2] = 68;
+              overlapData[idx + 3] = 166;
+            }
+          }
+        }
+
+        if (overlapCount > 0) {
+          draftOverlapCtx.putImageData(overlapImageData, 0, 0);
+        } else {
+          draftOverlapCtx.clearRect(0, 0, dw, dh);
+        }
+      } else {
+        draftOverlapCtx.clearRect(0, 0, dw, dh);
       }
     }
 
-    draft.overlapKeys = overlapKeys;
-    draft.overlapCount = overlapKeys.size;
+    draft.overlapCount = overlapCount;
     draft.isOutOfBounds = isOutOfBounds;
     draft.isInvalidLink = !isValidOptionalWebUrl(draft.linkUrl);
-    syncDrawerState();
+    draftNeedsOverlapCheck = false;
+    draftNeedsDrawerSync = true;
   };
 
   const rasterizeDraft = () => {
     if (!draft || !rasterCtx) return;
 
-    rasterCanvas.width = draft.width;
-    rasterCanvas.height = draft.height;
-    rasterCtx.clearRect(0, 0, draft.width, draft.height);
+    const dw = draft.width;
+    const dh = draft.height;
+    if (rasterCanvas.width !== dw || rasterCanvas.height !== dh) {
+      rasterCanvas.width = dw;
+      rasterCanvas.height = dh;
+    }
+    rasterCtx.clearRect(0, 0, dw, dh);
     rasterCtx.imageSmoothingEnabled = true;
     rasterCtx.imageSmoothingQuality = 'high';
-    rasterCtx.drawImage(draft.img, 0, 0, draft.width, draft.height);
+    rasterCtx.drawImage(draft.img, 0, 0, dw, dh);
 
-    const imageData = rasterCtx.getImageData(0, 0, draft.width, draft.height);
+    const imageData = rasterCtx.getImageData(0, 0, dw, dh);
     const data = imageData.data;
-    const nextPixels: CanvasPixel[] = [];
+    let visibleCount = 0;
 
-    for (let py = 0; py < draft.height; py += 1) {
-      for (let px = 0; px < draft.width; px += 1) {
-        const idx = (py * draft.width + px) * 4;
-        const alpha = data[idx + 3];
-        if (alpha < 128) continue;
-
-        let r = data[idx];
-        let g = data[idx + 1];
-        let b = data[idx + 2];
-
-        if (alpha < 255) {
-          const a = alpha / 255;
-          r = r * a + bgRgb[0] * (1 - a);
-          g = g * a + bgRgb[1] * (1 - a);
-          b = b * a + bgRgb[2] * (1 - a);
-        }
-
-        nextPixels.push({
-          color: rgbToHex(r, g, b),
-          x: px,
-          y: py,
-        });
+    for (let i = 0; i < data.length; i += 4) {
+      const alpha = data[i + 3];
+      if (alpha < 128) {
+        data[i] = 0;
+        data[i + 1] = 0;
+        data[i + 2] = 0;
+        data[i + 3] = 0;
+        continue;
       }
+
+      if (alpha < 255) {
+        const a = alpha / 255;
+        const inv = 1 - a;
+        data[i] = Math.round(data[i] * a + bgRgb[0] * inv);
+        data[i + 1] = Math.round(data[i + 1] * a + bgRgb[1] * inv);
+        data[i + 2] = Math.round(data[i + 2] * a + bgRgb[2] * inv);
+        data[i + 3] = 255;
+      }
+
+      visibleCount += 1;
     }
 
-    draft.pixels = nextPixels;
+    if (draftOffscreenCtx) {
+      if (draftOffscreenCanvas.width !== dw || draftOffscreenCanvas.height !== dh) {
+        draftOffscreenCanvas.width = dw;
+        draftOffscreenCanvas.height = dh;
+      }
+      draftOffscreenCtx.putImageData(imageData, 0, 0);
+    }
+
+    draft.rasterData = data;
+    draft.pixelCount = visibleCount;
+    draftNeedsRasterize = false;
     computeDraftState();
   };
 
-  const getDraftHandleHit = (clientX: number, clientY: number): ResizeCorner | null => {
+  const flushPendingDraftWork = () => {
+    if (draft !== null) {
+      if (draftNeedsRasterize) {
+        rasterizeDraft();
+      } else if (draftNeedsOverlapCheck) {
+        computeDraftState();
+      }
+      if (draftNeedsDrawerSync) {
+        syncDrawerState();
+        draftNeedsDrawerSync = false;
+      }
+    }
+  };
+
+  const getDraftHandleHit = (clientX: number, clientY: number, rect?: DOMRect): ResizeCorner | null => {
     if (!draft) return null;
-    const rect = canvasEl.getBoundingClientRect();
-    const px = clientX - rect.left;
-    const py = clientY - rect.top;
+    const bounds = rect || canvasEl.getBoundingClientRect();
+    const px = clientX - bounds.left;
+    const py = clientY - bounds.top;
 
     const left = offsetX + draft.x * scale;
     const top = offsetY + draft.y * scale;
@@ -424,11 +636,11 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     return null;
   };
 
-  const isInsideDraftBox = (clientX: number, clientY: number): boolean => {
+  const isInsideDraftBox = (clientX: number, clientY: number, rect?: DOMRect): boolean => {
     if (!draft) return false;
-    const rect = canvasEl.getBoundingClientRect();
-    const px = clientX - rect.left;
-    const py = clientY - rect.top;
+    const bounds = rect || canvasEl.getBoundingClientRect();
+    const px = clientX - bounds.left;
+    const py = clientY - bounds.top;
     const left = offsetX + draft.x * scale;
     const top = offsetY + draft.y * scale;
     const right = offsetX + (draft.x + draft.width) * scale;
@@ -437,7 +649,8 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
   };
 
   const getPlacementAtCoords = (x: number, y: number): CanvasPlacementPublic | null => {
-    const placementId = pixelPlacementMap.get(`${x},${y}`);
+    if (x < 0 || x >= boardWidth || y < 0 || y >= boardHeight) return null;
+    const placementId = placementIdGrid[y * boardWidth + x];
     if (!placementId) return null;
     return placementsById.get(placementId) || null;
   };
@@ -455,8 +668,8 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     canvasEl.classList.remove('is-link-ready');
   };
 
-  const updateLogoTooltip = (clientX: number, clientY: number, shiftHeld = false) => {
-    if (interactionMode !== 'idle' || shiftHeld || hoveredPixel === null || isInsideDraftBox(clientX, clientY)) {
+  const updateLogoTooltip = (clientX: number, clientY: number, shiftHeld = false, rect?: DOMRect) => {
+    if (interactionMode !== 'idle' || shiftHeld || hoveredPixel === null || isInsideDraftBox(clientX, clientY, rect)) {
       lastHoveredPlacementId = null;
       hideLogoTooltip();
       return;
@@ -469,7 +682,7 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       return;
     }
 
-    if (placement.id !== lastHoveredPlacementId) {
+    if (!isSharePickMode && placement.id !== lastHoveredPlacementId) {
       lastHoveredPlacementId = placement.id;
       const now = Date.now();
       const prev = lastHoverSentAt.get(placement.id) || 0;
@@ -479,16 +692,10 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       }
     }
 
-    if (!placement.title && !placement.link_url) {
-      hideLogoTooltip();
-      return;
-    }
-
-    const hasLink = Boolean(placement.link_url);
-    canvasEl.classList.toggle('is-link-ready', hasLink);
+    canvasEl.classList.add('is-link-ready');
 
     const displayHost = placement.link_url ? formatDisplayHost(placement.link_url) : '';
-    logoTooltipTitle.textContent = placement.title || displayHost;
+    logoTooltipTitle.textContent = placement.title || displayHost || i18n.t('canvas.untitled_design');
 
     if (placement.title && displayHost) {
       logoTooltipLink.textContent = displayHost;
@@ -498,13 +705,22 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       logoTooltipLink.classList.add('is-hidden');
     }
 
+    if (tooltipLikeCountEl) {
+      tooltipLikeCountEl.textContent = String(placement.likes_count || 0);
+    }
+    if (tooltipDislikeCountEl) {
+      tooltipDislikeCountEl.textContent = String(placement.dislikes_count || 0);
+    }
+    tooltipLikeItem.classList.toggle('is-like-active', placement.user_vote === 'like');
+    tooltipDislikeItem.classList.toggle('is-dislike-active', placement.user_vote === 'dislike');
+
     logoTooltip.classList.remove('is-hidden');
 
-    const rect = container.getBoundingClientRect();
-    const relX = clientX - rect.left;
-    const relY = clientY - rect.top;
+    const containerRect = container.getBoundingClientRect();
+    const relX = clientX - containerRect.left;
+    const relY = clientY - containerRect.top;
     const tipWidth = logoTooltip.offsetWidth || 160;
-    const tipHeight = logoTooltip.offsetHeight || 40;
+    const tipHeight = logoTooltip.offsetHeight || 56;
 
     const left = Math.max(8, Math.min(viewportWidth - tipWidth - 8, relX + 14));
     const top = relY + tipHeight + 20 > viewportHeight
@@ -515,11 +731,11 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     logoTooltip.style.top = `${top}px`;
   };
 
-  const updateCursorForPointer = (clientX: number, clientY: number, shiftHeld = false) => {
+  const updateCursorForPointer = (clientX: number, clientY: number, shiftHeld = false, rect?: DOMRect) => {
     canvasEl.classList.remove('is-move-ready', 'is-resize-nwse', 'is-resize-nesw');
     if (interactionMode === 'pan' || shiftHeld) return;
 
-    const corner = getDraftHandleHit(clientX, clientY);
+    const corner = getDraftHandleHit(clientX, clientY, rect);
     if (corner === 'nw' || corner === 'se') {
       canvasEl.classList.add('is-resize-nwse');
       return;
@@ -528,14 +744,85 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       canvasEl.classList.add('is-resize-nesw');
       return;
     }
-    if (isInsideDraftBox(clientX, clientY)) {
+    if (isInsideDraftBox(clientX, clientY, rect)) {
       canvasEl.classList.add('is-move-ready');
     }
   };
 
-  const openExternalLinkModal = (placement: CanvasPlacementPublic) => {
+  const setSharePickMode = (active: boolean) => {
+    isSharePickMode = active;
+    sharePickOverlay.classList.toggle('is-hidden', !active);
+    canvasEl.classList.toggle('is-share-pick', active);
+    scheduleDraw();
+  };
+
+  cancelSharePickBtn.addEventListener('click', () => {
+    setSharePickMode(false);
+  });
+
+  const openShareModal = () => {
+    const bodyHtml = `
+      <div class="component-share-options" data-ref="canvas-share-options">
+        <button type="button" class="component-share-option" data-ref="btn-share-general">
+          <span class="component-share-option__icon" aria-hidden="true">
+            <svg class="component-icon"><use href="/icons.svg#link"></use></svg>
+          </span>
+          <span class="component-share-option__text">
+            <span class="component-share-option__title">${escapeHtml(i18n.t('canvas.share_general_title'))}</span>
+            <span class="component-share-option__desc">${escapeHtml(i18n.t('canvas.share_general_desc'))}</span>
+          </span>
+        </button>
+        <button type="button" class="component-share-option" data-ref="btn-share-design">
+          <span class="component-share-option__icon" aria-hidden="true">
+            <svg class="component-icon"><use href="/icons.svg#center_focus_strong"></use></svg>
+          </span>
+          <span class="component-share-option__text">
+            <span class="component-share-option__title">${escapeHtml(i18n.t('canvas.share_design_title'))}</span>
+            <span class="component-share-option__desc">${escapeHtml(i18n.t('canvas.share_design_desc'))}</span>
+          </span>
+        </button>
+      </div>
+    `;
+
+    const modalInst = openModal({
+      bodyHtml,
+      cancelText: i18n.t('common.close'),
+      description: i18n.t('canvas.share_modal_desc'),
+      showCancel: true,
+      showConfirm: false,
+      size: 'sm',
+      title: i18n.t('canvas.share_modal_title'),
+    });
+
+    const generalBtn = modalInst.body.querySelector<HTMLButtonElement>('[data-ref="btn-share-general"]');
+    const specificBtn = modalInst.body.querySelector<HTMLButtonElement>('[data-ref="btn-share-design"]');
+
+    generalBtn?.addEventListener('click', async () => {
+      const ok = await copyTextToClipboard(buildCanvasShareUrl());
+      showToast(i18n.t(ok ? 'canvas.share_general_copied' : 'canvas.share_copy_error'), ok ? 'success' : 'error');
+      modalInst.close();
+    });
+
+    specificBtn?.addEventListener('click', () => {
+      modalInst.close();
+      if (placementsById.size === 0) {
+        showToast(i18n.t('canvas.share_no_designs'), 'info');
+        return;
+      }
+      setSharePickMode(true);
+    });
+  };
+
+  shareBtn.addEventListener('click', () => {
+    if (isSharePickMode) {
+      setSharePickMode(false);
+    }
+    openShareModal();
+  });
+
+  const openPlacementModal = (placement: CanvasPlacementPublic) => {
     const targetUrl = placement.link_url || '';
-    if (!/^https?:\/\//i.test(targetUrl)) return;
+    const hasValidLink = /^https?:\/\//i.test(targetUrl);
 
     const titleRow = placement.title
       ? `
@@ -546,37 +833,153 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       `
       : '';
 
-    const bodyHtml = `
-      <div class="component-modal-summary" data-ref="external-link-summary">
-        ${titleRow}
+    const linkRow = hasValidLink
+      ? `
         <div class="component-modal-summary__row" data-ref="external-link-row-url">
           <span class="component-modal-summary__label">${escapeHtml(i18n.t('canvas.external_link_destination'))}</span>
           <span class="component-modal-summary__value component-modal-summary__value--url">${escapeHtml(targetUrl)}</span>
         </div>
+      `
+      : '';
+
+    const positionValue = `${placement.width} × ${placement.height} px · (${placement.x}, ${placement.y})`;
+
+    const bodyHtml = `
+      <div class="component-modal-summary" data-ref="external-link-summary">
+        ${titleRow}
+        ${linkRow}
+        <div class="component-modal-summary__row" data-ref="placement-row-position">
+          <span class="component-modal-summary__label">${escapeHtml(i18n.t('canvas.position_label'))}</span>
+          <span class="component-modal-summary__value">${escapeHtml(positionValue)}</span>
+        </div>
+      </div>
+      <div class="component-vote-bar" data-ref="placement-vote-bar">
+        <div class="component-vote-group" data-ref="placement-vote-group">
+          <button
+            type="button"
+            class="component-button component-button--h34 component-vote-btn component-vote-btn--like ${placement.user_vote === 'like' ? 'is-active' : ''}"
+            data-ref="btn-vote-like"
+            aria-label="${escapeHtml(i18n.t('canvas.vote_like_label'))}"
+            aria-pressed="${placement.user_vote === 'like' ? 'true' : 'false'}"
+          >
+            <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#thumb_up"></use></svg>
+            <span data-ref="vote-like-count">${escapeHtml(String(placement.likes_count || 0))}</span>
+          </button>
+          <button
+            type="button"
+            class="component-button component-button--h34 component-vote-btn component-vote-btn--dislike ${placement.user_vote === 'dislike' ? 'is-active' : ''}"
+            data-ref="btn-vote-dislike"
+            aria-label="${escapeHtml(i18n.t('canvas.vote_dislike_label'))}"
+            aria-pressed="${placement.user_vote === 'dislike' ? 'true' : 'false'}"
+          >
+            <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#thumb_down"></use></svg>
+            <span data-ref="vote-dislike-count">${escapeHtml(String(placement.dislikes_count || 0))}</span>
+          </button>
+        </div>
+        <button
+          type="button"
+          class="component-button component-button--h34"
+          data-ref="btn-modal-copy-design-link"
+          data-tooltip="${escapeHtml(i18n.t('canvas.share_copy_design_link'))}"
+          aria-label="${escapeHtml(i18n.t('canvas.share_copy_design_link'))}"
+        >
+          <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#share"></use></svg>
+        </button>
       </div>
     `;
 
-    openModal({
+    const modalInst = openModal({
       bodyHtml,
-      cancelText: i18n.t('common.cancel'),
+      cancelText: i18n.t(hasValidLink ? 'common.cancel' : 'common.close'),
       confirmClass: 'component-button--black',
       confirmText: i18n.t('canvas.external_link_confirm'),
-      description: i18n.t('canvas.external_link_desc'),
-      onConfirm: () => {
-        trackPlacementEvent(placement.uuid, 'redirect');
-        window.open(targetUrl, '_blank', 'noopener,noreferrer');
-        return true;
-      },
+      description: i18n.t(hasValidLink ? 'canvas.external_link_desc' : 'canvas.design_modal_desc'),
+      onConfirm: hasValidLink
+        ? () => {
+            trackPlacementEvent(placement.uuid, 'redirect');
+            window.open(targetUrl, '_blank', 'noopener,noreferrer');
+            return true;
+          }
+        : null,
       showCancel: true,
-      showConfirm: true,
+      showConfirm: hasValidLink,
       size: 'sm',
-      title: i18n.t('canvas.external_link_title'),
+      title: placement.title || i18n.t(hasValidLink ? 'canvas.external_link_title' : 'canvas.design_modal_title'),
+    });
+
+    const likeBtn = modalInst.body.querySelector<HTMLButtonElement>('[data-ref="btn-vote-like"]');
+    const dislikeBtn = modalInst.body.querySelector<HTMLButtonElement>('[data-ref="btn-vote-dislike"]');
+    const likeCountEl = modalInst.body.querySelector<HTMLElement>('[data-ref="vote-like-count"]');
+    const dislikeCountEl = modalInst.body.querySelector<HTMLElement>('[data-ref="vote-dislike-count"]');
+    const copyLinkBtn = modalInst.body.querySelector<HTMLButtonElement>('[data-ref="btn-modal-copy-design-link"]');
+
+    let isVoting = false;
+
+    const syncVoteUi = () => {
+      if (likeCountEl) likeCountEl.textContent = String(placement.likes_count || 0);
+      if (dislikeCountEl) dislikeCountEl.textContent = String(placement.dislikes_count || 0);
+      likeBtn?.classList.toggle('is-active', placement.user_vote === 'like');
+      dislikeBtn?.classList.toggle('is-active', placement.user_vote === 'dislike');
+      likeBtn?.setAttribute('aria-pressed', placement.user_vote === 'like' ? 'true' : 'false');
+      dislikeBtn?.setAttribute('aria-pressed', placement.user_vote === 'dislike' ? 'true' : 'false');
+      if (tooltipLikeCountEl) tooltipLikeCountEl.textContent = String(placement.likes_count || 0);
+      if (tooltipDislikeCountEl) tooltipDislikeCountEl.textContent = String(placement.dislikes_count || 0);
+      tooltipLikeItem.classList.toggle('is-like-active', placement.user_vote === 'like');
+      tooltipDislikeItem.classList.toggle('is-dislike-active', placement.user_vote === 'dislike');
+    };
+
+    const submitVote = async (vote: 'dislike' | 'like') => {
+      if (isVoting) return;
+      if (!currentUser) {
+        showToast(i18n.t('canvas.vote_login_required'), 'info');
+        return;
+      }
+
+      isVoting = true;
+      if (likeBtn) likeBtn.disabled = true;
+      if (dislikeBtn) dislikeBtn.disabled = true;
+
+      try {
+        const voteRes = await postApi<CanvasPlacementVoteResponse>(
+          `/api/canvases/placements/${encodeURIComponent(placement.uuid)}/vote`,
+          { vote }
+        );
+        if (!voteRes.ok) {
+          showToast(voteRes.error || i18n.t('canvas.vote_error'), 'error');
+          return;
+        }
+        placement.likes_count = Number(voteRes.likesCount) || 0;
+        placement.dislikes_count = Number(voteRes.dislikesCount) || 0;
+        placement.user_vote = voteRes.userVote ?? null;
+        syncVoteUi();
+      } catch {
+        showToast(i18n.t('canvas.vote_error'), 'error');
+      } finally {
+        isVoting = false;
+        if (likeBtn) likeBtn.disabled = false;
+        if (dislikeBtn) dislikeBtn.disabled = false;
+      }
+    };
+
+    likeBtn?.addEventListener('click', () => {
+      void submitVote('like');
+    });
+
+    dislikeBtn?.addEventListener('click', () => {
+      void submitVote('dislike');
+    });
+
+    copyLinkBtn?.addEventListener('click', async () => {
+      const ok = await copyTextToClipboard(buildCanvasShareUrl(placement.uuid));
+      showToast(i18n.t(ok ? 'canvas.share_design_copied' : 'canvas.share_copy_error'), ok ? 'success' : 'error');
     });
   };
 
   const draw = () => {
     rafId = null;
     if (viewportWidth <= 0 || viewportHeight <= 0) return;
+
+    flushPendingDraftWork();
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
@@ -631,44 +1034,32 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     if (draft !== null) {
-      for (const px of draft.pixels) {
-        const worldX = draft.x + px.x;
-        const worldY = draft.y + px.y;
-        const x0 = Math.round(offsetX + worldX * scale);
-        const x1 = Math.round(offsetX + (worldX + 1) * scale);
-        const y0 = Math.round(offsetY + worldY * scale);
-        const y1 = Math.round(offsetY + (worldY + 1) * scale);
-        const pw = Math.max(1, x1 - x0);
-        const ph = Math.max(1, y1 - y0);
+      const draftBx = Math.round(offsetX + draft.x * scale);
+      const draftBy = Math.round(offsetY + draft.y * scale);
+      const draftBx2 = Math.round(offsetX + (draft.x + draft.width) * scale);
+      const draftBy2 = Math.round(offsetY + (draft.y + draft.height) * scale);
+      const draftBw = Math.max(1, draftBx2 - draftBx);
+      const draftBh = Math.max(1, draftBy2 - draftBy);
 
-        ctx.fillStyle = px.color;
-        ctx.fillRect(x0, y0, pw, ph);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(draftOffscreenCanvas, draftBx, draftBy, draftBw, draftBh);
 
-        if (draft.overlapKeys.has(`${worldX},${worldY}`)) {
-          ctx.fillStyle = 'rgba(239, 68, 68, 0.65)';
-          ctx.fillRect(x0, y0, pw, ph);
-        }
+      if (draft.overlapCount > 0) {
+        ctx.drawImage(draftOverlapCanvas, draftBx, draftBy, draftBw, draftBh);
       }
-
-      const bx = Math.round(offsetX + draft.x * scale);
-      const by = Math.round(offsetY + draft.y * scale);
-      const bx2 = Math.round(offsetX + (draft.x + draft.width) * scale);
-      const by2 = Math.round(offsetY + (draft.y + draft.height) * scale);
-      const bw = Math.max(1, bx2 - bx);
-      const bh = Math.max(1, by2 - by);
 
       const hasConflict = draft.overlapCount > 0 || draft.isOutOfBounds;
       ctx.strokeStyle = hasConflict ? '#ef4444' : '#000000';
       ctx.lineWidth = 2;
-      ctx.strokeRect(bx, by, bw, bh);
+      ctx.strokeRect(draftBx, draftBy, draftBw, draftBh);
 
       const handleSize = 8;
       const halfHandle = handleSize / 2;
       const corners = [
-        [bx, by],
-        [bx2, by],
-        [bx, by2],
-        [bx2, by2],
+        [draftBx, draftBy],
+        [draftBx2, draftBy],
+        [draftBx, draftBy2],
+        [draftBx2, draftBy2],
       ];
 
       for (const [cx, cy] of corners) {
@@ -684,10 +1075,10 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       const textMetrics = ctx.measureText(labelText);
       const pillW = Math.ceil(textMetrics.width) + 16;
       const pillH = 22;
-      const pillX = Math.max(8, Math.min(viewportWidth - pillW - 8, bx));
-      const pillY = by - pillH - 8 >= 52 ? by - pillH - 8 : by2 + 8;
+      const pillX = Math.max(8, Math.min(viewportWidth - pillW - 8, draftBx));
+      const pillY = draftBy - pillH - 8 >= 52 ? draftBy - pillH - 8 : draftBy2 + 8;
 
-      ctx.fillStyle = hasConflict ? 'rgba(185, 28, 28, 0.72)' : 'rgba(0, 0, 0, 0.45)';
+      ctx.fillStyle = hasConflict ? 'rgba(185, 28, 28, 0.9)' : 'rgba(17, 24, 39, 0.88)';
       ctx.beginPath();
       ctx.roundRect(pillX, pillY, pillW, pillH, 999);
       ctx.fill();
@@ -698,6 +1089,19 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     }
 
     if (hoveredPixel !== null && interactionMode === 'idle') {
+      if (isSharePickMode) {
+        const hoveredPlacement = getPlacementAtCoords(hoveredPixel.x, hoveredPixel.y);
+        if (hoveredPlacement) {
+          const px0 = Math.round(offsetX + hoveredPlacement.x * scale);
+          const py0 = Math.round(offsetY + hoveredPlacement.y * scale);
+          const pw = Math.max(2, Math.round(offsetX + (hoveredPlacement.x + hoveredPlacement.width) * scale) - px0);
+          const ph = Math.max(2, Math.round(offsetY + (hoveredPlacement.y + hoveredPlacement.height) * scale) - py0);
+          ctx.strokeStyle = '#2563eb';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(px0, py0, pw, ph);
+        }
+      }
+
       const x0 = Math.round(offsetX + hoveredPixel.x * scale);
       const x1 = Math.round(offsetX + (hoveredPixel.x + 1) * scale);
       const y0 = Math.round(offsetY + hoveredPixel.y * scale);
@@ -714,6 +1118,19 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
         ctx.strokeRect(x0 + 0.5, y0 + 0.5, pixelW, pixelH);
       }
     }
+
+    if (focusedPlacementId !== null) {
+      const focusedPlacement = placementsById.get(focusedPlacementId);
+      if (focusedPlacement) {
+        const fx0 = Math.round(offsetX + focusedPlacement.x * scale);
+        const fy0 = Math.round(offsetY + focusedPlacement.y * scale);
+        const fw = Math.max(2, Math.round(offsetX + (focusedPlacement.x + focusedPlacement.width) * scale) - fx0);
+        const fh = Math.max(2, Math.round(offsetY + (focusedPlacement.y + focusedPlacement.height) * scale) - fy0);
+        ctx.strokeStyle = '#2563eb';
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(fx0, fy0, fw, fh);
+      }
+    }
   };
 
   const scheduleDraw = () => {
@@ -721,11 +1138,11 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     rafId = window.requestAnimationFrame(draw);
   };
 
-  const updateHoveredPixel = (clientX: number, clientY: number) => {
+  const updateHoveredPixel = (clientX: number, clientY: number, rect?: DOMRect) => {
     if (!initialized) return;
-    const rect = canvasEl.getBoundingClientRect();
-    const worldX = Math.floor((clientX - rect.left - offsetX) / scale);
-    const worldY = Math.floor((clientY - rect.top - offsetY) / scale);
+    const bounds = rect || canvasEl.getBoundingClientRect();
+    const worldX = Math.floor((clientX - bounds.left - offsetX) / scale);
+    const worldY = Math.floor((clientY - bounds.top - offsetY) / scale);
     const isInside = worldX >= 0 && worldX < boardWidth && worldY >= 0 && worldY < boardHeight;
     const nextPixel = isInside ? { x: worldX, y: worldY } : null;
 
@@ -762,9 +1179,14 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
         (viewportHeight * 0.85) / boardHeight
       );
       minScale = Math.max(0.2, Math.min(fitScale * 0.25, 1));
-      scale = Math.max(minScale, Math.min(maxScale, fitScale));
-      offsetX = (viewportWidth - boardWidth * scale) / 2;
-      offsetY = (viewportHeight - boardHeight * scale) / 2;
+      const targetPlacement = initialDesignUuid ? placementsByUuid.get(initialDesignUuid) : undefined;
+      if (targetPlacement) {
+        focusPlacement(targetPlacement);
+      } else {
+        scale = Math.max(minScale, Math.min(maxScale, fitScale));
+        offsetX = (viewportWidth - boardWidth * scale) / 2;
+        offsetY = (viewportHeight - boardHeight * scale) / 2;
+      }
       initialized = true;
     }
 
@@ -792,9 +1214,9 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     offsetY = cursorY - ((cursorY - offsetY) / scale) * nextScale;
     scale = nextScale;
 
-    updateHoveredPixel(e.clientX, e.clientY);
-    updateCursorForPointer(e.clientX, e.clientY, e.shiftKey);
-    updateLogoTooltip(e.clientX, e.clientY, e.shiftKey);
+    updateHoveredPixel(e.clientX, e.clientY, rect);
+    updateCursorForPointer(e.clientX, e.clientY, e.shiftKey, rect);
+    updateLogoTooltip(e.clientX, e.clientY, e.shiftKey, rect);
     scheduleDraw();
   };
 
@@ -818,7 +1240,8 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     }
 
     if (e.button === 0 && draft !== null) {
-      const hitCorner = getDraftHandleHit(e.clientX, e.clientY);
+      const rect = canvasEl.getBoundingClientRect();
+      const hitCorner = getDraftHandleHit(e.clientX, e.clientY, rect);
       if (hitCorner) {
         e.preventDefault();
         clickCandidate = null;
@@ -834,10 +1257,9 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
         return;
       }
 
-      if (isInsideDraftBox(e.clientX, e.clientY)) {
+      if (isInsideDraftBox(e.clientX, e.clientY, rect)) {
         e.preventDefault();
         clickCandidate = null;
-        const rect = canvasEl.getBoundingClientRect();
         interactionMode = 'move';
         activePointerId = e.pointerId;
         dragStartWorldX = (e.clientX - rect.left - offsetX) / scale;
@@ -868,6 +1290,8 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       }
     }
 
+    const rect = canvasEl.getBoundingClientRect();
+
     if (interactionMode === 'pan' && e.pointerId === activePointerId) {
       const dx = e.clientX - lastPointerX;
       const dy = e.clientY - lastPointerY;
@@ -877,13 +1301,12 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       offsetX += dx;
       offsetY += dy;
 
-      updateHoveredPixel(e.clientX, e.clientY);
+      updateHoveredPixel(e.clientX, e.clientY, rect);
       scheduleDraw();
       return;
     }
 
     if (interactionMode === 'move' && e.pointerId === activePointerId && draft !== null) {
-      const rect = canvasEl.getBoundingClientRect();
       const currWorldX = (e.clientX - rect.left - offsetX) / scale;
       const currWorldY = (e.clientY - rect.top - offsetY) / scale;
       const deltaX = Math.round(currWorldX - dragStartWorldX);
@@ -894,15 +1317,14 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       if (nextX !== draft.x || nextY !== draft.y) {
         draft.x = nextX;
         draft.y = nextY;
-        computeDraftState();
+        draftNeedsOverlapCheck = true;
         scheduleDraw();
       }
-      updateHoveredPixel(e.clientX, e.clientY);
+      updateHoveredPixel(e.clientX, e.clientY, rect);
       return;
     }
 
     if (interactionMode === 'resize' && e.pointerId === activePointerId && draft !== null && resizeCorner !== null) {
-      const rect = canvasEl.getBoundingClientRect();
       const snappedX = Math.max(0, Math.min(boardWidth, Math.round((e.clientX - rect.left - offsetX) / scale)));
       const snappedY = Math.max(0, Math.min(boardHeight, Math.round((e.clientY - rect.top - offsetY) / scale)));
 
@@ -936,16 +1358,16 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
         draft.y = nextY;
         draft.width = Math.max(1, nextW);
         draft.height = Math.max(1, nextH);
-        rasterizeDraft();
+        draftNeedsRasterize = true;
         scheduleDraw();
       }
-      updateHoveredPixel(e.clientX, e.clientY);
+      updateHoveredPixel(e.clientX, e.clientY, rect);
       return;
     }
 
-    updateCursorForPointer(e.clientX, e.clientY, e.shiftKey);
-    updateHoveredPixel(e.clientX, e.clientY);
-    updateLogoTooltip(e.clientX, e.clientY, e.shiftKey);
+    updateCursorForPointer(e.clientX, e.clientY, e.shiftKey, rect);
+    updateHoveredPixel(e.clientX, e.clientY, rect);
+    updateLogoTooltip(e.clientX, e.clientY, e.shiftKey, rect);
   };
 
   const onPointerLeave = () => {
@@ -960,7 +1382,7 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     canvasEl.classList.remove('is-move-ready', 'is-resize-nwse', 'is-resize-nesw');
   };
 
-  const endInteraction = (e?: PointerEvent) => {
+  const endInteraction = async (e?: PointerEvent) => {
     if (
       interactionMode === 'idle' &&
       e &&
@@ -976,12 +1398,22 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
         const wy = Math.floor((e.clientY - rect.top - offsetY) / scale);
         if (wx >= 0 && wx < boardWidth && wy >= 0 && wy < boardHeight) {
           const placement = getPlacementAtCoords(wx, wy);
+          if (isSharePickMode) {
+            if (placement) {
+              const ok = await copyTextToClipboard(buildCanvasShareUrl(placement.uuid));
+              showToast(i18n.t(ok ? 'canvas.share_design_copied' : 'canvas.share_copy_error'), ok ? 'success' : 'error');
+              setSharePickMode(false);
+            } else {
+              showToast(i18n.t('canvas.share_pick_empty'), 'info');
+            }
+            return;
+          }
           if (placement) {
             trackPlacementEvent(placement.uuid, 'click');
-            if (placement.link_url) {
-              openExternalLinkModal(placement);
-            }
+            openPlacementModal(placement);
           }
+        } else if (isSharePickMode) {
+          showToast(i18n.t('canvas.share_pick_empty'), 'info');
         }
       }
       return;
@@ -1003,14 +1435,19 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     activePointerId = null;
     resizeCorner = null;
     canvasEl.classList.remove('is-panning');
+    flushPendingDraftWork();
     if (e) {
-      updateCursorForPointer(e.clientX, e.clientY, e.shiftKey);
-      updateLogoTooltip(e.clientX, e.clientY, e.shiftKey);
+      const rect = canvasEl.getBoundingClientRect();
+      updateCursorForPointer(e.clientX, e.clientY, e.shiftKey, rect);
+      updateLogoTooltip(e.clientX, e.clientY, e.shiftKey, rect);
     }
     scheduleDraw();
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && isSharePickMode) {
+      setSharePickMode(false);
+    }
     if (e.key === 'Shift') {
       canvasEl.classList.add('is-pan-ready');
       canvasEl.classList.remove('is-move-ready', 'is-resize-nwse', 'is-resize-nesw');
@@ -1091,15 +1528,16 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
         isOutOfBounds: false,
         linkUrl: '',
         overlapCount: 0,
-        overlapKeys: new Set<string>(),
-        pixels: [],
+        pixelCount: 0,
+        rasterData: null,
         title: '',
         width: initW,
         x: initX,
         y: initY,
       };
 
-      rasterizeDraft();
+      draftNeedsRasterize = true;
+      flushPendingDraftWork();
       scheduleDraw();
     };
 
@@ -1121,6 +1559,9 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
 
   const handleClearPlacement = () => {
     draft = null;
+    draftNeedsRasterize = false;
+    draftNeedsOverlapCheck = false;
+    draftNeedsDrawerSync = false;
     syncDrawerState();
     scheduleDraw();
   };
@@ -1140,16 +1581,36 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       return;
     }
 
-    if (!draft || draft.pixels.length === 0 || draft.overlapCount > 0 || draft.isOutOfBounds || draft.isInvalidLink || draft.pixels.length > MAX_PLACEMENT_PIXELS) {
+    flushPendingDraftWork();
+
+    if (!draft || !draft.rasterData || draft.pixelCount === 0 || draft.overlapCount > 0 || draft.isOutOfBounds || draft.isInvalidLink || draft.pixelCount > MAX_PLACEMENT_PIXELS) {
       return;
     }
 
     const activeDraft = draft;
-    const worldPixels: CanvasPixel[] = activeDraft.pixels.map((p) => ({
-      color: p.color,
-      x: activeDraft.x + p.x,
-      y: activeDraft.y + p.y,
-    }));
+    const rasterData = activeDraft.rasterData;
+    if (!rasterData) {
+      return;
+    }
+    const dw = activeDraft.width;
+    const dh = activeDraft.height;
+    const worldPixels: CanvasPixel[] = [];
+
+    for (let py = 0; py < dh; py += 1) {
+      for (let px = 0; px < dw; px += 1) {
+        const idx = (py * dw + px) * 4;
+        if (rasterData[idx + 3] !== 255) continue;
+        worldPixels.push({
+          color: rgbToHex(rasterData[idx], rasterData[idx + 1], rasterData[idx + 2]),
+          x: activeDraft.x + px,
+          y: activeDraft.y + py,
+        });
+      }
+    }
+
+    if (worldPixels.length === 0) {
+      return;
+    }
 
     void openCanvasCheckoutModal({
       canvasName: canvasData.name,
@@ -1158,21 +1619,33 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       linkUrl: activeDraft.linkUrl,
       onSuccess: (paintedPixels, placedLogo) => {
         if (placedLogo) {
-          placementsById.set(placedLogo.id, placedLogo);
+          const normalizedPlaced: CanvasPlacementPublic = {
+            ...placedLogo,
+            dislikes_count: Number(placedLogo.dislikes_count) || 0,
+            likes_count: Number(placedLogo.likes_count) || 0,
+            user_vote: placedLogo.user_vote || null,
+          };
+          placementsById.set(normalizedPlaced.id, normalizedPlaced);
+          placementsByUuid.set(normalizedPlaced.uuid, normalizedPlaced);
         }
         if (offscreenCtx) {
           for (const px of paintedPixels) {
             offscreenCtx.fillStyle = px.color;
             offscreenCtx.fillRect(px.x, px.y, 1, 1);
-            const key = `${px.x},${px.y}`;
-            occupiedPixels.add(key);
-            const resolvedId = placedLogo ? placedLogo.id : px.placement_id;
-            if (resolvedId) {
-              pixelPlacementMap.set(key, Number(resolvedId));
+            if (px.x >= 0 && px.x < boardWidth && px.y >= 0 && px.y < boardHeight) {
+              const flatIdx = px.y * boardWidth + px.x;
+              occupiedGrid[flatIdx] = 1;
+              const resolvedId = placedLogo ? placedLogo.id : px.placement_id;
+              if (resolvedId) {
+                placementIdGrid[flatIdx] = Number(resolvedId);
+              }
             }
           }
         }
         draft = null;
+        draftNeedsRasterize = false;
+        draftNeedsOverlapCheck = false;
+        draftNeedsDrawerSync = false;
         syncDrawerState();
         scheduleDraw();
       },
@@ -1217,6 +1690,10 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     layoutNav.setCanvasDrawerHandlers(null);
     layoutNav.updateCanvasDrawerState(null);
     resizeObserver.disconnect();
+    if (focusClearTimer) {
+      clearTimeout(focusClearTimer);
+      focusClearTimer = null;
+    }
     if (rafId !== null) {
       window.cancelAnimationFrame(rafId);
       rafId = null;

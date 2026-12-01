@@ -4,6 +4,7 @@ import type {
   SessionAccount,
   UserPayload,
 } from '../types/auth.types.js';
+import { i18n } from '../i18n/i18n.service.js';
 
 declare global {
   interface Window {
@@ -128,7 +129,7 @@ async function parseApiResponse<T = any>(res: globalThis.Response): Promise<T> {
       return data;
     } catch {
       return {
-        error: 'Failed to parse response.',
+        error: i18n.t('common.parse_error'),
         ok: false,
         status: res.status,
         success: false,
@@ -138,7 +139,7 @@ async function parseApiResponse<T = any>(res: globalThis.Response): Promise<T> {
 
   const text = await res.text();
   return {
-    error: res.status >= 400 ? (text.slice(0, 150) || `Request failed (${res.status})`) : undefined,
+    error: res.status >= 400 ? (text.slice(0, 150) || i18n.t('common.request_failed', { status: res.status })) : undefined,
     ok: res.ok,
     status: res.status,
     success: res.ok,
@@ -223,7 +224,7 @@ async function switchAccountApi(
     return {
       accounts: [],
       adminContext: null,
-      error: data.error || 'Failed to switch account',
+      error: data.error || i18n.t('auth.switch_account_error'),
       success: false,
       user: null,
     };
@@ -231,7 +232,7 @@ async function switchAccountApi(
     return {
       accounts: [],
       adminContext: null,
-      error: 'Connection error',
+      error: i18n.t('common.connection_error'),
       success: false,
       user: null,
     };

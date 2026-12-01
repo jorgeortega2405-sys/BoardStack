@@ -111,14 +111,14 @@ function openInvoicePrintWindow(invoice: InvoiceData): void {
       background-color: #f9fafb;
       padding: 40px 20px;
     }
-    .invoice-toolbar {
+    .component-invoice-toolbar {
       max-width: 760px;
       margin: 0 auto 20px auto;
       display: flex;
       justify-content: flex-end;
       gap: 12px;
     }
-    .btn {
+    .component-invoice-btn {
       display: inline-flex;
       align-items: center;
       gap: 6px;
@@ -130,11 +130,11 @@ function openInvoicePrintWindow(invoice: InvoiceData): void {
       text-decoration: none;
       transition: all 0.15s;
     }
-    .btn-primary { background: #000000; color: #ffffff; border: 1px solid #000000; }
-    .btn-primary:hover { background: #262626; }
-    .btn-secondary { background: #ffffff; color: #111827; border: 1px solid #d1d5db; }
-    .btn-secondary:hover { background: #f3f4f6; }
-    .invoice-wrapper {
+    .component-invoice-btn--primary { background: #000000; color: #ffffff; border: 1px solid #000000; }
+    .component-invoice-btn--primary:hover { background: #262626; }
+    .component-invoice-btn--secondary { background: #ffffff; color: #111827; border: 1px solid #d1d5db; }
+    .component-invoice-btn--secondary:hover { background: #f3f4f6; }
+    .component-invoice-wrapper {
       max-width: 760px;
       margin: 0 auto;
       background: #ffffff;
@@ -143,13 +143,13 @@ function openInvoicePrintWindow(invoice: InvoiceData): void {
       border-radius: 12px;
       box-shadow: 0 4px 12px rgba(0,0,0,0.04);
     }
-    .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 40px; }
-    .brand-title { font-size: 24px; font-weight: 700; letter-spacing: -0.5px; }
-    .brand-sub { font-size: 13px; color: #6b7280; margin-top: 4px; }
-    .invoice-meta { text-align: right; }
-    .invoice-num { font-size: 20px; font-weight: 700; color: #111827; }
-    .invoice-date { font-size: 13px; color: #6b7280; margin-top: 4px; }
-    .badge {
+    .component-invoice-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 40px; }
+    .component-invoice-brand { font-size: 24px; font-weight: 700; letter-spacing: -0.5px; }
+    .component-invoice-sub { font-size: 13px; color: #6b7280; margin-top: 4px; }
+    .component-invoice-meta { text-align: right; }
+    .component-invoice-num { font-size: 20px; font-weight: 700; color: #111827; }
+    .component-invoice-date { font-size: 13px; color: #6b7280; margin-top: 4px; }
+    .component-invoice-badge {
       display: inline-block;
       margin-top: 8px;
       padding: 4px 10px;
@@ -160,88 +160,88 @@ function openInvoicePrintWindow(invoice: InvoiceData): void {
       color: #065f46;
       border: 1px solid #a7f3d0;
     }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-bottom: 36px; padding-bottom: 24px; border-bottom: 1px solid #e5e7eb; }
-    .col-title { font-size: 11px; text-transform: uppercase; font-weight: 600; color: #6b7280; letter-spacing: 0.5px; margin-bottom: 8px; }
-    .col-text { font-size: 14px; line-height: 1.5; }
-    .table { width: 100%; border-collapse: collapse; margin-bottom: 32px; }
-    .table th { text-align: left; padding: 12px 0; font-size: 12px; font-weight: 600; text-transform: uppercase; color: #6b7280; border-bottom: 1px solid #e5e7eb; }
-    .table th.text-right { text-align: right; }
-    .table td { padding: 16px 0; font-size: 14px; border-bottom: 1px solid #f3f4f6; }
-    .table td.text-right { text-align: right; font-weight: 600; }
-    .table-sub { font-size: 12px; color: #6b7280; margin-top: 4px; }
-    .totals { margin-left: auto; width: 280px; }
-    .totals-row { display: flex; justify-content: space-between; padding: 8px 0; font-size: 14px; color: #4b5563; }
-    .totals-row.grand-total { border-top: 2px solid #111827; margin-top: 8px; padding-top: 12px; font-size: 18px; font-weight: 700; color: #111827; }
-    .footer { margin-top: 48px; padding-top: 24px; border-top: 1px solid #e5e7eb; text-align: center; font-size: 12px; color: #9ca3af; }
+    .component-invoice-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-bottom: 36px; padding-bottom: 24px; border-bottom: 1px solid #e5e7eb; }
+    .component-invoice-col-title { font-size: 11px; text-transform: uppercase; font-weight: 600; color: #6b7280; letter-spacing: 0.5px; margin-bottom: 8px; }
+    .component-invoice-col-text { font-size: 14px; line-height: 1.5; }
+    .component-invoice-table { width: 100%; border-collapse: collapse; margin-bottom: 32px; }
+    .component-invoice-table th { text-align: left; padding: 12px 0; font-size: 12px; font-weight: 600; text-transform: uppercase; color: #6b7280; border-bottom: 1px solid #e5e7eb; }
+    .component-invoice-table th.component-invoice-text-right { text-align: right; }
+    .component-invoice-table td { padding: 16px 0; font-size: 14px; border-bottom: 1px solid #f3f4f6; }
+    .component-invoice-table td.component-invoice-text-right { text-align: right; font-weight: 600; }
+    .component-invoice-table-sub { font-size: 12px; color: #6b7280; margin-top: 4px; }
+    .component-invoice-totals { margin-left: auto; width: 280px; }
+    .component-invoice-totals-row { display: flex; justify-content: space-between; padding: 8px 0; font-size: 14px; color: #4b5563; }
+    .component-invoice-totals-row.component-invoice-grand-total { border-top: 2px solid #111827; margin-top: 8px; padding-top: 12px; font-size: 18px; font-weight: 700; color: #111827; }
+    .component-invoice-footer { margin-top: 48px; padding-top: 24px; border-top: 1px solid #e5e7eb; text-align: center; font-size: 12px; color: #9ca3af; }
     @media print {
       body { background: #ffffff; padding: 0; }
-      .invoice-toolbar { display: none !important; }
-      .invoice-wrapper { border: none !important; box-shadow: none !important; padding: 0 !important; width: 100% !important; max-width: 100% !important; }
+      .component-invoice-toolbar { display: none !important; }
+      .component-invoice-wrapper { border: none !important; box-shadow: none !important; padding: 0 !important; width: 100% !important; max-width: 100% !important; }
       @page { margin: 15mm; size: auto; }
     }
   </style>
 </head>
 <body>
-  <div class="invoice-toolbar">
-    ${invoice.receiptUrl && /^https?:\/\//i.test(invoice.receiptUrl) ? `<a href="${escapeHtml(invoice.receiptUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">${escapeHtml(i18n.t('settings.purchases.invoice_view_receipt'))}</a>` : ''}
-    <button type="button" class="btn btn-primary" onclick="window.print()">${escapeHtml(i18n.t('settings.purchases.invoice_print'))}</button>
-    <button type="button" class="btn btn-secondary" onclick="window.close()">${escapeHtml(i18n.t('settings.purchases.invoice_close'))}</button>
+  <div class="component-invoice-toolbar">
+    ${invoice.receiptUrl && /^https?:\/\//i.test(invoice.receiptUrl) ? `<a href="${escapeHtml(invoice.receiptUrl)}" target="_blank" rel="noopener noreferrer" class="component-invoice-btn component-invoice-btn--secondary">${escapeHtml(i18n.t('settings.purchases.invoice_view_receipt'))}</a>` : ''}
+    <button type="button" class="component-invoice-btn component-invoice-btn--primary" onclick="window.print()">${escapeHtml(i18n.t('settings.purchases.invoice_print'))}</button>
+    <button type="button" class="component-invoice-btn component-invoice-btn--secondary" onclick="window.close()">${escapeHtml(i18n.t('settings.purchases.invoice_close'))}</button>
   </div>
-  <div class="invoice-wrapper">
-    <div class="header">
+  <div class="component-invoice-wrapper">
+    <div class="component-invoice-header">
       <div>
-        <div class="brand-title">BoardStack</div>
-        <div class="brand-sub">boardstack.local</div>
+        <div class="component-invoice-brand">${escapeHtml(i18n.t('settings.purchases.invoice_issuer_name'))}</div>
+        <div class="component-invoice-sub">${escapeHtml(window.location.host)}</div>
       </div>
-      <div class="invoice-meta">
-        <div class="invoice-num">${escapeHtml(invoice.invoiceNumber)}</div>
-        <div class="invoice-date">${escapeHtml(i18n.t('settings.purchases.invoice_date'))}: ${escapeHtml(dateFormatted)}</div>
-        <div class="badge">${escapeHtml(statusBadgeText)}</div>
+      <div class="component-invoice-meta">
+        <div class="component-invoice-num">${escapeHtml(invoice.invoiceNumber)}</div>
+        <div class="component-invoice-date">${escapeHtml(i18n.t('settings.purchases.invoice_date'))}: ${escapeHtml(dateFormatted)}</div>
+        <div class="component-invoice-badge">${escapeHtml(statusBadgeText)}</div>
       </div>
     </div>
-    <div class="grid">
+    <div class="component-invoice-grid">
       <div>
-        <div class="col-title">${escapeHtml(i18n.t('settings.purchases.invoice_issuer'))}</div>
-        <div class="col-text"><strong>BoardStack Inc.</strong><br>billing@boardstack.local</div>
+        <div class="component-invoice-col-title">${escapeHtml(i18n.t('settings.purchases.invoice_issuer'))}</div>
+        <div class="component-invoice-col-text"><strong>${escapeHtml(i18n.t('settings.purchases.invoice_issuer_name'))}</strong><br>${escapeHtml(window.location.host)}</div>
       </div>
       <div>
-        <div class="col-title">${escapeHtml(i18n.t('settings.purchases.billed_to'))}</div>
-        <div class="col-text"><strong>${escapeHtml(invoice.customerName)}</strong><br>${escapeHtml(invoice.customerEmail)}</div>
+        <div class="component-invoice-col-title">${escapeHtml(i18n.t('settings.purchases.billed_to'))}</div>
+        <div class="component-invoice-col-text"><strong>${escapeHtml(invoice.customerName)}</strong><br>${escapeHtml(invoice.customerEmail)}</div>
       </div>
     </div>
-    <table class="table">
+    <table class="component-invoice-table">
       <thead>
         <tr>
           <th>${escapeHtml(i18n.t('settings.purchases.invoice_description'))}</th>
-          <th class="text-right">${escapeHtml(i18n.t('settings.purchases.col_amount'))}</th>
+          <th class="component-invoice-text-right">${escapeHtml(i18n.t('settings.purchases.col_amount'))}</th>
         </tr>
       </thead>
       <tbody>
         <tr>
           <td>
             <strong>${escapeHtml(planName)}</strong>
-            <div class="table-sub">${escapeHtml(periodName)} &bull; ${escapeHtml(i18n.t('settings.purchases.invoice_payment_method'))}: ${escapeHtml(i18n.t('settings.purchases.invoice_payment_method_stripe'))} (${escapeHtml(invoice.reference)})</div>
+            <div class="component-invoice-table-sub">${escapeHtml(periodName)} &bull; ${escapeHtml(i18n.t('settings.purchases.invoice_payment_method'))}: ${escapeHtml(i18n.t('settings.purchases.invoice_payment_method_stripe'))} (${escapeHtml(invoice.reference)})</div>
           </td>
-          <td class="text-right">$${escapeHtml(invoice.amount)} ${escapeHtml(invoice.currency)}</td>
+          <td class="component-invoice-text-right">$${escapeHtml(invoice.amount)} ${escapeHtml(invoice.currency)}</td>
         </tr>
       </tbody>
     </table>
-    <div class="totals">
-      <div class="totals-row">
+    <div class="component-invoice-totals">
+      <div class="component-invoice-totals-row">
         <span>${escapeHtml(i18n.t('settings.purchases.invoice_subtotal'))}</span>
         <span>$${escapeHtml(invoice.amount)} ${escapeHtml(invoice.currency)}</span>
       </div>
-      <div class="totals-row">
+      <div class="component-invoice-totals-row">
         <span>${escapeHtml(i18n.t('settings.purchases.invoice_tax'))}</span>
         <span>$0.00 ${escapeHtml(invoice.currency)}</span>
       </div>
-      <div class="totals-row grand-total">
+      <div class="component-invoice-totals-row component-invoice-grand-total">
         <span>${escapeHtml(i18n.t('settings.purchases.invoice_total'))}</span>
         <span>$${escapeHtml(invoice.amount)} ${escapeHtml(invoice.currency)}</span>
       </div>
     </div>
-    <div class="footer">
-      BoardStack &bull; Gracias por tu preferencia.
+    <div class="component-invoice-footer">
+      ${escapeHtml(i18n.t('settings.purchases.invoice_footer'))}
     </div>
   </div>
 </body>

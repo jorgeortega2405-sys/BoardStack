@@ -5,6 +5,7 @@ import { createAuditView } from '../views/audit.view.js';
 import { createBackupsView } from '../views/backups.view.js';
 import { createBillingView } from '../views/billing.view.js';
 import { createCanvasesView } from '../views/canvases.view.js';
+import { createDesignsView } from '../views/designs.view.js';
 import { createForgotPasswordView, createLoginView, createResetPasswordView } from '../views/auth.view.js';
 import { createOverviewView } from '../views/overview.view.js';
 import { createRolesView } from '../views/roles.view.js';
@@ -29,6 +30,7 @@ const ROUTES: Record<string, RouteConfig> = {
   '/backups': { path: '/backups', titleKey: 'seo.backups_title' },
   '/billing': { path: '/billing', titleKey: 'seo.billing_title' },
   '/canvases': { path: '/canvases', titleKey: 'seo.canvases_title' },
+  '/designs': { path: '/designs', titleKey: 'seo.designs_title' },
   '/forgot-password': { path: '/forgot-password', titleKey: 'seo.forgot_password_title' },
   '/login': { path: '/login', titleKey: 'seo.login_title' },
   '/reset-password': { path: '/reset-password', titleKey: 'seo.reset_password_title' },
@@ -490,6 +492,8 @@ class LayoutNavController {
               nextView = await createBillingView();
             } else if (targetRoute.path === '/canvases') {
               nextView = await createCanvasesView();
+            } else if (targetRoute.path === '/designs') {
+              nextView = await createDesignsView();
             } else if (targetRoute.path === '/audit') {
               nextView = await createAuditView();
             } else if (targetRoute.path === '/backups') {

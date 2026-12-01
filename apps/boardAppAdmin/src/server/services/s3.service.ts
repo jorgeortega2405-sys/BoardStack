@@ -49,9 +49,18 @@ function cleanS3Key(keyOrUrl: string): string {
   if (key.startsWith('http://') || key.startsWith('https://')) {
     try {
       const urlObj = new URL(key);
+      const publicBase = config.awsS3.publicUrl ? new URL(config.awsS3.publicUrl) : null;
+      const endpoint = config.awsS3.endpoint ? new URL(config.awsS3.endpoint) : null;
+      const isKnownHost =
+        (publicBase && urlObj.host === publicBase.host) ||
+        (endpoint && urlObj.host === endpoint.host) ||
+        urlObj.host.endsWith('.amazonaws.com');
+      if (!isKnownHost) {
+        return '';
+      }
       key = urlObj.pathname;
     } catch {
-      key = key.replace(/^https?:\/\/[^/]+/i, '');
+      return '';
     }
   }
 
@@ -125,6 +134,7 @@ async function uploadToS3(params: UploadS3Params): Promise<UploadS3Result> {
       Body: params.body,
       Bucket: bucket,
       CacheControl: params.cacheControl || 'public, max-age=31536000, immutable',
+      ContentDisposition: params.contentType === 'image/svg+xml' ? 'attachment' : undefined,
       ContentType: params.contentType,
       Key: key,
     })

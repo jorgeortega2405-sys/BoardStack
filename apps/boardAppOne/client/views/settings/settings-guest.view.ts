@@ -1,8 +1,8 @@
 import { AVAILABLE_LANGUAGES, getLanguageName } from '../../utils/languages.util.js';
 import { i18n } from '../../i18n/i18n.service.js';
+import { registerViewCleanup, setupDropdown } from '../../utils/dom.util.js';
 import { renderIcons } from '../../services/icon.service.js';
 import { setToastPreferences, toast } from '../../services/toast.service.js';
-import { registerViewCleanup, setupDropdown } from '../../utils/dom.util.js';
 import { themeService } from '../../services/theme.service.js';
 
 interface GuestPreferences {

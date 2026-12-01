@@ -589,6 +589,10 @@ INSERT IGNORE INTO app_admin_pages (app_id, module_key, label_key, icon, route_p
 SELECT a.id, 'canvases', 'seo.canvases_title', 'grid_view', '/canvases', 'admin:overview:view', 1, TRUE
 FROM apps a WHERE a.code = 'board_app_one';
 
+INSERT IGNORE INTO app_admin_pages (app_id, module_key, label_key, icon, route_path, required_permission, sort_order, is_enabled)
+SELECT a.id, 'designs', 'seo.designs_title', 'photo_library', '/designs', 'admin:overview:view', 2, TRUE
+FROM apps a WHERE a.code = 'board_app_one';
+
 CREATE DATABASE IF NOT EXISTS boardstack_app_template CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE boardstack_app_template;
 
@@ -768,9 +772,15 @@ CREATE TABLE IF NOT EXISTS canvas_placements (
   amount_cents INT UNSIGNED NOT NULL,
   currency VARCHAR(10) NOT NULL DEFAULT 'USD',
   status VARCHAR(32) NOT NULL DEFAULT 'pending',
+  is_hidden BOOLEAN NOT NULL DEFAULT FALSE,
+  hidden_at DATETIME NULL,
+  hidden_reason VARCHAR(255) NULL,
+  hidden_by_user_id INT NULL,
   hover_count INT UNSIGNED NOT NULL DEFAULT 0,
   click_count INT UNSIGNED NOT NULL DEFAULT 0,
   redirect_count INT UNSIGNED NOT NULL DEFAULT 0,
+  likes_count INT UNSIGNED NOT NULL DEFAULT 0,
+  dislikes_count INT UNSIGNED NOT NULL DEFAULT 0,
   stripe_payment_intent_id VARCHAR(255) NULL,
   pixels_json LONGTEXT NOT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -780,6 +790,7 @@ CREATE TABLE IF NOT EXISTS canvas_placements (
   UNIQUE INDEX idx_canvas_placements_uuid (uuid),
   UNIQUE INDEX idx_canvas_placements_intent (stripe_payment_intent_id),
   INDEX idx_canvas_placements_canvas_status (canvas_id, status, created_at DESC),
+  INDEX idx_canvas_placements_canvas_hidden (canvas_id, status, is_hidden),
   INDEX idx_canvas_placements_user (user_id),
   INDEX idx_canvas_placements_reserved (canvas_id, status, reserved_until),
   CONSTRAINT fk_canvas_placements_canvas FOREIGN KEY (canvas_id) REFERENCES canvases(id) ON DELETE CASCADE
@@ -798,6 +809,18 @@ CREATE TABLE IF NOT EXISTS canvas_pixels (
   INDEX idx_canvas_pixels_placement (placement_id),
   CONSTRAINT fk_canvas_pixels_canvas FOREIGN KEY (canvas_id) REFERENCES canvases(id) ON DELETE CASCADE,
   CONSTRAINT fk_canvas_pixels_placement FOREIGN KEY (placement_id) REFERENCES canvas_placements(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS canvas_placement_votes (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  placement_id INT NOT NULL,
+  user_id INT NOT NULL,
+  vote TINYINT NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE INDEX idx_placement_vote_unique (placement_id, user_id),
+  INDEX idx_placement_vote_user (user_id),
+  CONSTRAINT fk_placement_votes_placement FOREIGN KEY (placement_id) REFERENCES canvas_placements(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS moderation_logs (

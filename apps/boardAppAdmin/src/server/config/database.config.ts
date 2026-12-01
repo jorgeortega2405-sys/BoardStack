@@ -128,9 +128,61 @@ async function testDatabaseConnection(): Promise<boolean> {
   return centralOk && appTemplateOk;
 }
 
+async function silentPingPool(targetPool: Pool, timeoutMs = 2000): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    const pingTask = (async () => {
+      const conn = await targetPool.getConnection();
+      try {
+        await conn.ping();
+        return true;
+      } finally {
+        conn.release();
+      }
+    })();
+
+    const timeoutTask = new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), timeoutMs);
+      timer.unref();
+    });
+
+    return await Promise.race([pingTask, timeoutTask]);
+  } catch {
+    return false;
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+async function checkDatabaseHealth(): Promise<{ appTemplateDb: boolean; centralDb: boolean; ok: boolean }> {
+  const [centralDb, appTemplateDb] = await Promise.all([
+    silentPingPool(centralPool),
+    config.db.appTemplateName ? silentPingPool(appTemplatePool) : Promise.resolve(true),
+  ]);
+  return {
+    appTemplateDb,
+    centralDb,
+    ok: centralDb && appTemplateDb,
+  };
+}
+
+async function closeDatabasePools(): Promise<void> {
+  const dynamicPools = Array.from(appDbPools.values());
+  appDbPools.clear();
+  await Promise.allSettled([
+    centralPool.end(),
+    appTemplatePool.end(),
+    ...dynamicPools.map((p) => p.end()),
+  ]);
+}
+
 export {
   appTemplatePool,
   centralPool,
+  checkDatabaseHealth,
+  closeDatabasePools,
   getAppDatabasePool,
   pool,
   testDatabaseConnection

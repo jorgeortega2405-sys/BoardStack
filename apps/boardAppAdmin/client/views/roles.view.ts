@@ -71,7 +71,7 @@ async function createRolesView(): Promise<HTMLElement> {
             <th>${escapeHtml(i18n.t('admin.roles.col_scope'))}</th>
             <th>${escapeHtml(i18n.t('admin.roles.col_access'))}</th>
             <th>${escapeHtml(i18n.t('admin.roles.col_users'))}</th>
-            <th style="text-align:right">${escapeHtml(i18n.t('admin.roles.col_permissions'))}</th>
+            <th class="component-table__cell--right">${escapeHtml(i18n.t('admin.roles.col_permissions'))}</th>
           </tr>
         </thead>
         <tbody data-ref="roles-tbody"></tbody>
@@ -93,7 +93,7 @@ async function createRolesView(): Promise<HTMLElement> {
   const openRolePermissionsModal = (role: RoleCatalogItem) => {
     const roleLabel = formatRoleLabel(role.code, role.name);
     const itemsHtml = role.permissions.length > 0
-      ? `<div class="component-group" style="max-height:380px;overflow-y:auto;">
+      ? `<div class="component-group component-group--scroll-md">
           ${role.permissions.map((permCode) => {
             const detail = permissionMap.get(permCode);
             return `

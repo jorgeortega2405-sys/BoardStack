@@ -11,8 +11,10 @@ import type { Request, Response } from 'express';
 import type { RowDataPacket } from 'mysql2';
 import { sendError, sendSuccess } from '../utils/response.util.js';
 
+const CANVAS_CACHE_DATA_PREFIX = 'canvas:data:v1:';
 const CANVAS_CACHE_LIST_KEY = 'canvas:list:public:v1';
 const CANVAS_CACHE_META_PREFIX = 'canvas:meta:v1:';
+const CANVAS_CACHE_PREVIEW_PREFIX = 'canvas:preview:v1:';
 const CANVAS_UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DEFAULT_CANVAS_BACKGROUND = '#FFFFFF';
 const LANG_CODE_REGEX = /^[a-z]{2,5}$/i;
@@ -181,7 +183,11 @@ async function invalidateCanvasCache(canvasUuid?: string): Promise<void> {
     const redis = getRedisClient();
     const keys = [CANVAS_CACHE_LIST_KEY];
     if (canvasUuid) {
-      keys.push(`${CANVAS_CACHE_META_PREFIX}${canvasUuid}`);
+      keys.push(
+        `${CANVAS_CACHE_META_PREFIX}${canvasUuid}`,
+        `${CANVAS_CACHE_DATA_PREFIX}${canvasUuid}`,
+        `${CANVAS_CACHE_PREVIEW_PREFIX}${canvasUuid}`
+      );
     }
     await redis.del(...keys);
   } catch {}

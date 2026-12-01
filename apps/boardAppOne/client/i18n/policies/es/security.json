@@ -1,0 +1,77 @@
+{
+  "badge": "Seguridad Técnica",
+  "effectiveDate": "01 de diciembre de 2026",
+  "lastUpdated": "01 de diciembre de 2026",
+  "sections": [
+    {
+      "id": "autenticacion-sesiones",
+      "items": [
+        "Hashing de contraseñas: todas las contraseñas de usuario se almacenan mediante bcrypt con sal única por usuario; nunca se guardan contraseñas en texto plano.",
+        "Sesiones firmadas: las cookies de sesión (HttpOnly, SameSite=Lax, Secure en entornos HTTPS) se firman con HMAC-SHA256 y expiración estricta, verificándose mediante comparación en tiempo constante (crypto.timingSafeEqual).",
+        "Autenticación en dos pasos (2FA): soporte nativo para aplicaciones autenticadoras TOTP (RFC 6238), códigos de respaldo de un solo uso almacenados como hash y tickets de inicio de sesión 2FA invalidados tras un único uso en Redis.",
+        "Seguridad en Google OAuth y cambio de correo: los flujos de autorización vinculan un nonce aleatorio a cookie HttpOnly y verifican tokens efímeros de un solo uso para prevenir suplantación o repetición (replay)."
+      ],
+      "paragraphs": [
+        "BoardStack aplica controles criptográficos en todas las capas de identidad y gestión de sesiones:"
+      ],
+      "title": "1. Autenticación, Sesiones y Protección de Cuentas"
+    },
+    {
+      "id": "defensas-aplicacion",
+      "items": [
+        "Protección anti-CSRF: las peticiones que modifican estado validadas con cookies verifican coincidencia de origen mediante Origin, Referer y Sec-Fetch-Site.",
+        "Prevención de XSS e inyección SQL: todo dato renderizado en SSR y cliente se escapa adecuadamente, las cabeceras de respuesta incluyen X-Content-Type-Options: nosniff, X-Frame-Options: SAMEORIGIN y Referrer-Policy, y todas las consultas MySQL utilizan parámetros preparados.",
+        "Rate limiting distribuido y anti-bot: las rutas sensibles de acceso, carga, eventos y pagos incorporan limitadores distribuidos en Redis y verificación Cloudflare Turnstile."
+      ],
+      "paragraphs": [
+        "Nuestros servicios de backend aplican validación defensiva en cada solicitud HTTP:"
+      ],
+      "title": "2. Defensas de Aplicación Web y API"
+    },
+    {
+      "id": "archivos-y-s3",
+      "callout": {
+        "body": "Ningún archivo subido por los usuarios se ejecuta ni se guarda en el sistema de archivos local del servidor de aplicaciones. Toda imagen válida se aísla en AWS S3 tras superar inspección binaria y sintáctica.",
+        "title": "Aislamiento de Archivos Subidos",
+        "tone": "info"
+      },
+      "items": [
+        "Verificación de firmas binarias (magic bytes): comprobamos la cabecera real de archivos PNG y SVG rechazando ejecutables, scripts de shell o formatos suplantados.",
+        "Inspección completa de contenido y bloqueo SVG peligroso: escaneamos el buffer íntegro para bloquear etiquetas ejecutables (<script>, <style>, <handler>, <animate*>, <set>, <feImage>, referencias externas en <use>/<image>), eventos inline y entidades HTML codificadas.",
+        "Cabeceras seguras en AWS S3: los archivos SVG se sirven con Content-Disposition: attachment para impedir ejecución de scripts en contexto de origen, y los nombres de archivo se generan con rutas aleatorias libres de path traversal."
+      ],
+      "paragraphs": [
+        "La carga de avatares y logotipos constituye una superficie crítica tratada con sanitización multicapa:"
+      ],
+      "title": "3. Sanitización de Imágenes y Almacenamiento en AWS S3"
+    },
+    {
+      "id": "seguridad-pagos",
+      "items": [
+        "Aislamiento PCI-DSS: los datos sensibles de tarjeta nunca transitan ni se almacenan en los servidores de BoardStack; se procesan íntegramente mediante Stripe Elements y Stripe API.",
+        "Verificación de webhooks y locks distribuidos: los webhooks de Stripe exigen firma criptográfica válida verificada con el cuerpo crudo HTTP (express.raw) y usan bloqueos distribuidos en Redis para impedir procesamiento duplicado concurrente.",
+        "Validación estricta en servidor: antes de confirmar cualquier suscripción o colocación de píxeles se comprueba en Stripe que el PaymentIntent esté en estado succeeded, en moneda USD, con el importe exacto y los metadatos coincidentes con el usuario autenticado."
+      ],
+      "paragraphs": [
+        "Toda operación económica se verifica del lado del servidor contra Stripe antes de otorgar píxeles o suscripciones:"
+      ],
+      "title": "4. Integridad y Seguridad en Pagos"
+    },
+    {
+      "id": "operacion-respaldos-reporte",
+      "items": [
+        "Control de acceso administrativo (RBAC): las operaciones administrativas requieren roles y permisos acotados por aplicación, registro detallado en bitácora de auditoría e invalidación inmediata de cachés ante revocación.",
+        "Respaldos cifrados: las copias de seguridad de bases de datos gestionadas desde administración se cifran mediante AES-256-GCM y se almacenan en un bucket privado independiente de AWS S3.",
+        "Monitoreo de salud y disponibilidad: la plataforma expone sondas independientes de disponibilidad (/api/health) y preparación real contra MySQL y Redis (/api/ready), además de cierre ordenado de conexiones ante apagado."
+      ],
+      "paragraphs": [
+        "Si identificas una vulnerabilidad de seguridad en BoardStack, te solicitamos actuar bajo divulgación responsable evitando cualquier acceso destructivo, exfiltración de datos de terceros o interrupción de servicio, y reportando los detalles técnicos reproducibles al equipo administrador de la Plataforma."
+      ],
+      "title": "5. Infraestructura, Respaldos Cifrados y Divulgación Responsable"
+    }
+  ],
+  "subtitle": "Arquitectura defensiva, cifrado, validación de pagos y controles de sanitización implementados en BoardStack.",
+  "summary": "BoardStack implementa hashing bcrypt, sesiones HMAC-SHA256, 2FA, mitigación CSRF/XSS, sanitización binaria de PNG/SVG previa a AWS S3, verificación estricta de webhooks Stripe y respaldos cifrados con AES-256-GCM.",
+  "title": "Política y Prácticas de Seguridad",
+  "version": "v2.0 · Vigente"
+}

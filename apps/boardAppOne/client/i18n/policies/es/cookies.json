@@ -1,0 +1,117 @@
+{
+  "badge": "Cookies y Almacenamiento",
+  "effectiveDate": "01 de diciembre de 2026",
+  "lastUpdated": "01 de diciembre de 2026",
+  "sections": [
+    {
+      "id": "principio-uso",
+      "callout": {
+        "body": "BoardStack no utiliza cookies de publicidad comportamental, redes sociales, perfilado comercial ni analítica de rastreo de terceros.",
+        "title": "Cero Cookies Publicitarias",
+        "tone": "info"
+      },
+      "paragraphs": [
+        "Esta Política de Cookies explica qué cookies HTTP y mecanismos de almacenamiento local del navegador (localStorage) utiliza BoardStack, con qué finalidad técnica exacta se emplean y cuánto tiempo permanecen almacenados.",
+        "Únicamente utilizamos cookies técnicas estrictamente necesarias para garantizar la autenticación segura, la integridad frente a ataques CSRF, la verificación anti-bots y la carga segura de la pasarela de pago Stripe."
+      ],
+      "title": "1. Política de Uso Mínimo y Estricto"
+    },
+    {
+      "id": "cookies-http",
+      "paragraphs": [
+        "A continuación se detallan las cookies HTTP reales emitidas por BoardStack y por sus componentes esenciales de seguridad y pago:"
+      ],
+      "table": {
+        "headers": [
+          "Nombre de cookie",
+          "Origen y tipo",
+          "Finalidad técnica",
+          "Duración y atributos"
+        ],
+        "rows": [
+          [
+            "boardstack_app_one_session (o nombre configurado por entorno)",
+            "Propia · Estrictamente necesaria",
+            "Mantiene la sesión autenticada y la lista de hasta 3 cuentas vinculadas firmadas con HMAC-SHA256.",
+            "7 días · HttpOnly, SameSite=Lax, Secure en HTTPS"
+          ],
+          [
+            "boardstack_oauth_nonce",
+            "Propia · Seguridad OAuth",
+            "Vincula de forma criptográfica el parámetro state del flujo Google OAuth con el navegador que inició la petición para prevenir ataques CSRF.",
+            "15 minutos (se elimina al completar callback) · HttpOnly, SameSite=Lax"
+          ],
+          [
+            "Cookies técnicas de Stripe Elements",
+            "Tercero (Stripe) · Pago seguro",
+            "Prevención de fraude, detección de riesgo y tokenización segura de métodos de pago en el modal de checkout.",
+            "Según ciclo de sesión de Stripe durante el checkout"
+          ],
+          [
+            "Cookies técnicas de Cloudflare Turnstile",
+            "Tercero (Cloudflare) · Seguridad anti-bot",
+            "Validación de desafío interactivo o silencioso contra tráfico automatizado en registro, acceso y recuperación.",
+            "Estrictamente temporal durante el desafío de seguridad"
+          ]
+        ]
+      },
+      "title": "2. Inventario de Cookies HTTP Utilizadas"
+    },
+    {
+      "id": "almacenamiento-local",
+      "paragraphs": [
+        "Además de las cookies HTTP técnicas, la aplicación web guarda preferencias exclusivamente en el navegador mediante localStorage sin enviar datos publicitarios a terceros:"
+      ],
+      "table": {
+        "headers": [
+          "Clave en localStorage",
+          "Finalidad",
+          "Persistencia"
+        ],
+        "rows": [
+          [
+            "theme",
+            "Recordar la preferencia visual elegida por el usuario (tema claro, oscuro o del sistema).",
+            "Persistente hasta que el usuario la cambie o limpie su navegador"
+          ],
+          [
+            "app_language",
+            "Recordar el idioma de interfaz seleccionado.",
+            "Persistente en el navegador"
+          ],
+          [
+            "boardstack_guest_prefs",
+            "Almacenar preferencias locales de accesibilidad o notificaciones en modo invitado.",
+            "Persistente en el navegador"
+          ],
+          [
+            "boardstack_app_one_cached_session",
+            "Caché visual ligera para evitar parpadeos en la barra lateral durante la carga inicial.",
+            "Se actualiza o borra al cerrar sesión"
+          ],
+          [
+            "boardstack_google_verify_result",
+            "Comunicación temporal entre la ventana emergente de verificación con Google y la pestaña principal de configuración.",
+            "Temporal durante el flujo de verificación"
+          ]
+        ]
+      },
+      "title": "3. Uso de Almacenamiento Local (localStorage)"
+    },
+    {
+      "id": "gestion-y-bloqueo",
+      "items": [
+        "Cookies estrictamente necesarias: al ser indispensables para mantener tu sesión HttpOnly y procesar pagos de forma segura con Stripe, no requieren consentimiento previo publicitario, pero su bloqueo en el navegador impedirá iniciar sesión, usar OAuth o completar pagos.",
+        "Configuración desde el navegador: puedes consultar, restringir o eliminar cookies y datos de sitios en cualquier momento desde los ajustes de privacidad de Chrome, Firefox, Safari, Edge o Brave."
+      ],
+      "paragraphs": [
+        "El usuario conserva en todo momento el control técnico sobre su navegador."
+      ],
+      "title": "4. Cómo Gestionar o Eliminar Cookies y Datos Locales"
+    }
+  ],
+  "subtitle": "Detalle técnico exacto de las cookies HttpOnly y entradas de localStorage empleadas por BoardStack.",
+  "summary": "Solo utilizamos cookies técnicas esenciales de sesión, seguridad OAuth, Stripe y Cloudflare Turnstile, además de almacenamiento local para tus preferencias de tema, idioma y accesibilidad.",
+  "title": "Política de Cookies y Almacenamiento Local",
+  "version": "v2.0 · Vigente"
+}

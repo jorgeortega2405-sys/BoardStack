@@ -12,8 +12,8 @@ import {
   createEmailChangeTicket,
   createSecurityActionTicket,
   verifyAndConsumeEmailChangeCode,
+  verifyAndConsumeEmailChangeTicket,
   verifyAndConsumeSecurityActionTicket,
-  verifyEmailChangeTicket,
   verifySecurityActionTicket,
 } from '../services/verification.service.js';
 import { deleteFromS3, sanitizeAndUploadToS3 } from '../services/s3.service.js';
@@ -205,7 +205,7 @@ async function handleUpdateEmail(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    const isTicketValid = verifyEmailChangeTicket(ticket, user.id);
+    const isTicketValid = await verifyAndConsumeEmailChangeTicket(ticket, user.id);
     if (!isTicketValid || !isTicketValid.valid) {
       res.status(403).json({ error: 'Security ticket is expired or invalid. Please verify again.', ok: false });
       return;

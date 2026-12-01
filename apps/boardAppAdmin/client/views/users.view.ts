@@ -135,7 +135,7 @@ async function createUsersView(): Promise<HTMLElement> {
             <th>${escapeHtml(i18n.t('admin.users.col_apps'))}</th>
             <th>${escapeHtml(i18n.t('admin.users.col_roles'))}</th>
             <th>${escapeHtml(i18n.t('admin.users.col_status'))}</th>
-            ${(canManageUsers || canAssignRoles) ? `<th style="text-align:right">${escapeHtml(i18n.t('admin.users.col_actions'))}</th>` : ''}
+            ${(canManageUsers || canAssignRoles) ? `<th class="component-table__cell--right">${escapeHtml(i18n.t('admin.users.col_actions'))}</th>` : ''}
           </tr>
         </thead>
         <tbody data-ref="users-tbody"></tbody>
@@ -250,7 +250,7 @@ async function createUsersView(): Promise<HTMLElement> {
       return `
         <tr data-ref="user-row-${u.id}">
           <td>
-            <div style="display:flex;align-items:center;gap:10px;">
+            <div class="component-inline-row component-inline-row--md">
               <div class="component-avatar component-avatar--sm">
                 <img class="component-avatar__img" src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(u.username)}" referrerpolicy="no-referrer" />
               </div>

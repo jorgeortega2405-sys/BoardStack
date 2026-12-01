@@ -159,16 +159,31 @@ function detectFileSignature(buffer: Buffer): DetectedSignature | null {
   return null;
 }
 
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&#x([0-9a-f]+);?/gi, (_m, hex) => {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&#(\d+);?/g, (_m, dec) => {
+      const code = Number.parseInt(dec, 10);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+    });
+}
+
 function scanSvgForDangerousElements(buffer: Buffer): void {
   const svgText = buffer.toString('utf-8');
+  const decodedSvgText = decodeHtmlEntities(svgText);
   const dangerousSvgPatterns: RegExp[] = [
-    /<\s*(foreignObject|iframe|object|embed|applet|meta|link)\b/i,
+    /<\s*(script|foreignObject|iframe|object|embed|applet|meta|link|style|handler|animate|animateTransform|animateMotion|set|feImage)\b/i,
     /\bon[a-z]+\s*=/i,
     /(?:xlink:)?href\s*=\s*["']\s*(?:javascript:|vbscript:|data\s*:\s*text\/html|https?:|\/\/)/i,
+    /<\s*use\b[^>]*\b(?:xlink:)?href\s*=\s*["']\s*(?!#)/i,
+    /<\s*image\b[^>]*\b(?:xlink:)?href\s*=\s*["']\s*(?:https?:|\/\/|javascript:|vbscript:|data\s*:\s*text\/html)/i,
   ];
 
   for (const pattern of dangerousSvgPatterns) {
-    if (pattern.test(svgText)) {
+    if (pattern.test(svgText) || pattern.test(decodedSvgText)) {
       throw new FileSanitizationError(
         'SVG file contains prohibited active or external elements.',
         'MALICIOUS_SVG_DETECTED'
@@ -177,7 +192,7 @@ function scanSvgForDangerousElements(buffer: Buffer): void {
   }
 }
 
-function scanForMaliciousPayloads(buffer: Buffer, category: FileCategory): void {
+function scanForMaliciousPayloads(buffer: Buffer, category: FileCategory, mimeType?: string): void {
   for (const item of DANGEROUS_BINARY_SIGNATURES) {
     if (matchesSignature(buffer, item.sig, item.offset)) {
       throw new FileSanitizationError(
@@ -187,11 +202,13 @@ function scanForMaliciousPayloads(buffer: Buffer, category: FileCategory): void 
     }
   }
 
-  const sampleSize = Math.min(buffer.length, 512 * 1024);
+  const isSvg = mimeType === 'image/svg+xml' || isSafeSvgStructure(buffer);
+  const sampleSize = isSvg ? buffer.length : Math.min(buffer.length, 512 * 1024);
   const sampleString = buffer.subarray(0, sampleSize).toString('utf-8', 0, sampleSize);
+  const decodedSample = isSvg ? decodeHtmlEntities(sampleString) : sampleString;
 
   for (const pattern of MALICIOUS_SCRIPT_PATTERNS) {
-    if (pattern.test(sampleString)) {
+    if (pattern.test(sampleString) || (isSvg && pattern.test(decodedSample))) {
       throw new FileSanitizationError(
         'Malicious or suspicious script signature detected in file content.',
         'MALICIOUS_SCRIPT_DETECTED'
@@ -280,7 +297,7 @@ function sanitizeUploadedFile(
     }
   }
 
-  scanForMaliciousPayloads(buffer, detected.category);
+  scanForMaliciousPayloads(buffer, detected.category, detected.mimeType);
 
   if (detected.mimeType === 'image/svg+xml') {
     scanSvgForDangerousElements(buffer);

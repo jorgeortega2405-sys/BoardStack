@@ -554,7 +554,7 @@ async function createCheckoutView(navigate: (path: string) => void): Promise<HTM
         return;
       }
 
-      if (paymentIntent && (paymentIntent.status === 'succeeded' || paymentIntent.status === 'processing')) {
+      if (paymentIntent && paymentIntent.status === 'succeeded') {
         const confirmRes = await confirmSubscriptionPaymentApi(paymentIntent.id);
 
         if (!confirmRes.success) {
@@ -583,6 +583,9 @@ async function createCheckoutView(navigate: (path: string) => void): Promise<HTM
         setTimeout(() => {
           navigate('/');
         }, 1200);
+      } else if (paymentIntent && paymentIntent.status === 'processing') {
+        showToast(i18n.t('checkout.payment_processing_wait'), 'info');
+        navigate('/');
       } else {
         showToast(i18n.t('common.loading'), 'info');
         navigate('/');

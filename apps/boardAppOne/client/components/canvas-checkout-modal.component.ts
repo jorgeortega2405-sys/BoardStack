@@ -163,7 +163,7 @@ async function openCanvasCheckoutModal(params: CanvasCheckoutModalParams): Promi
           return false;
         }
 
-        if (paymentIntent && (paymentIntent.status === 'succeeded' || paymentIntent.status === 'processing')) {
+        if (paymentIntent && paymentIntent.status === 'succeeded') {
           const confirmRes = await postApi<CanvasPlacementConfirmResponse>(
             `/api/canvases/${encodeURIComponent(params.canvasUuid)}/placements/confirm`,
             {
@@ -173,7 +173,7 @@ async function openCanvasCheckoutModal(params: CanvasCheckoutModalParams): Promi
           );
 
           if (!confirmRes.ok) {
-            modal.showError(confirmRes.error || i18n.t('common.error'));
+            modal.showError(mapCheckoutIntentError(confirmRes.code, confirmRes.error));
             isSubmitting = false;
             modal.setConfirmLoading(false);
             return false;
@@ -182,6 +182,12 @@ async function openCanvasCheckoutModal(params: CanvasCheckoutModalParams): Promi
           paymentSucceeded = true;
           params.onSuccess(confirmRes.pixels || params.pixels, confirmRes.placement);
           showToast(i18n.t('canvas.purchase_success'), 'success');
+          return true;
+        }
+
+        if (paymentIntent && paymentIntent.status === 'processing') {
+          paymentSucceeded = true;
+          showToast(i18n.t('checkout.payment_processing_wait'), 'info');
           return true;
         }
 
@@ -227,6 +233,8 @@ async function openCanvasCheckoutModal(params: CanvasCheckoutModalParams): Promi
         return i18n.t('canvas.pixel_limit_error', { max: '100,000' });
       case 'CANVAS_CLOSED':
         return i18n.t('canvas.closed_error');
+      case 'CANVAS_CLOSED_REFUNDED':
+        return i18n.t('canvas.closed_refunded_error');
       default:
         return fallback || i18n.t('common.error');
     }

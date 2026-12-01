@@ -45,6 +45,16 @@ function parseVerifiedState(state: unknown): GoogleAuthStatePayload | null {
   }
 }
 
+function isSecureOAuthCookie(): boolean {
+  return (
+    config.nodeEnv === 'production' &&
+    !config.appUrl.startsWith('http://localhost') &&
+    !config.appUrl.startsWith('http://127.0.0.1')
+  );
+}
+
+const OAUTH_NONCE_COOKIE = 'boardstack_oauth_nonce';
+
 async function initiateGoogleAuth(req: Request, res: Response): Promise<void> {
   try {
     const redirect = isValidRedirect(req.query.redirect) ? req.query.redirect : '/';
@@ -56,6 +66,14 @@ async function initiateGoogleAuth(req: Request, res: Response): Promise<void> {
     const serialized = Buffer.from(JSON.stringify(statePayload)).toString('base64url');
     const signature = crypto.createHmac('sha256', config.sessionSecret).update(serialized).digest('hex');
     const state = `${serialized}.${signature}`;
+
+    res.cookie(OAUTH_NONCE_COOKIE, statePayload.nonce, {
+      httpOnly: true,
+      maxAge: 15 * 60 * 1000,
+      path: '/',
+      sameSite: 'lax',
+      secure: isSecureOAuthCookie(),
+    });
 
     const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
     authUrl.searchParams.set('client_id', config.googleOAuth.clientId);
@@ -75,6 +93,14 @@ async function initiateGoogleAuth(req: Request, res: Response): Promise<void> {
 async function handleGoogleCallback(req: Request, res: Response): Promise<void> {
   try {
     const { code, state } = req.query;
+    const cookieNonce = typeof req.cookies?.[OAUTH_NONCE_COOKIE] === 'string' ? req.cookies[OAUTH_NONCE_COOKIE] : '';
+    res.clearCookie(OAUTH_NONCE_COOKIE, {
+      httpOnly: true,
+      path: '/',
+      sameSite: 'lax',
+      secure: isSecureOAuthCookie(),
+    });
+
     const statePayload = parseVerifiedState(state);
 
     if (req.query.error) {
@@ -82,7 +108,13 @@ async function handleGoogleCallback(req: Request, res: Response): Promise<void> 
       return;
     }
 
-    if (!statePayload || !code || typeof code !== 'string') {
+    const hasValidNonce =
+      Boolean(statePayload?.nonce) &&
+      cookieNonce.length > 0 &&
+      cookieNonce.length === statePayload!.nonce.length &&
+      crypto.timingSafeEqual(Buffer.from(cookieNonce), Buffer.from(statePayload!.nonce));
+
+    if (!statePayload || !hasValidNonce || !code || typeof code !== 'string') {
       res.redirect('/login?error=invalid_oauth');
       return;
     }

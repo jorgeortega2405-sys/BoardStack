@@ -6,6 +6,7 @@ import {
   deleteUserCanvasDesigns,
   generateUserDesignsAnalyticsPdf,
   getCanvasWithPixelsByUuid,
+  getUserPlacementVotesMap,
   isValidCanvasUuid,
   listPublicCanvases,
   listUserCanvasDesigns,
@@ -13,19 +14,51 @@ import {
   renderCanvasPreviewPngByUuid,
   renderPlacementPreviewPngByUuid,
   updateUserCanvasDesignMetadata,
+  voteCanvasPlacement,
 } from '../services/canvas.service.js';
 import type { CanvasPlacementEventType } from '../types/canvas.types.js';
 import { ContentModerationError } from '../services/moderation.service.js';
+import crypto from 'crypto';
 import { FileSanitizationError } from '../utils/sanitizer.util.js';
 import { getClientIp } from '../utils/ip.util.js';
-import { getCurrentUser } from '../middlewares/auth.middleware.js';
+import { getCurrentUser, getValidatedCurrentUser } from '../middlewares/auth.middleware.js';
 import { logger } from '../utils/logger.js';
 import type { Request, Response } from 'express';
 import { sendError, sendSuccess } from '../utils/response.util.js';
 
+function normalizeEtagValue(tag: string): string {
+  return tag.trim().replace(/^W\//i, '');
+}
+
+function isEtagMatch(ifNoneMatchHeader: string | string[] | undefined, etag: string): boolean {
+  if (!ifNoneMatchHeader || !etag) {
+    return false;
+  }
+  const raw = Array.isArray(ifNoneMatchHeader) ? ifNoneMatchHeader.join(',') : ifNoneMatchHeader;
+  const target = normalizeEtagValue(etag);
+  return raw
+    .split(',')
+    .map((part) => part.trim())
+    .some((candidate) => candidate === '*' || normalizeEtagValue(candidate) === target);
+}
+
 async function listCanvasesHandler(req: Request, res: Response): Promise<void> {
   const lang = typeof req.query.lang === 'string' ? req.query.lang.trim().toLowerCase() : undefined;
   const canvases = await listPublicCanvases(lang);
+  const digest = crypto
+    .createHash('sha256')
+    .update(canvases.map((c) => `${c.uuid}:${c.updated_at}:${c.is_closed}`).join('|') + `|${lang || 'es'}`)
+    .digest('hex')
+    .slice(0, 16);
+  const etag = `W/"list-${digest}"`;
+
+  res.setHeader('ETag', etag);
+  res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+  if (isEtagMatch(req.headers['if-none-match'], etag)) {
+    res.status(304).end();
+    return;
+  }
+
   sendSuccess(res, { canvases });
 }
 
@@ -43,8 +76,52 @@ async function getCanvasByUuidHandler(req: Request, res: Response): Promise<void
     return;
   }
 
+  const user = await getValidatedCurrentUser(req);
+  if (user && result.placements.length > 0) {
+    const votesMap = await getUserPlacementVotesMap(
+      user.id,
+      result.placements.map((pl) => pl.id)
+    );
+    const placements = result.placements.map((pl) => ({
+      ...pl,
+      user_vote: votesMap.get(pl.id) || null,
+    }));
+    const voteSignature = placements
+      .map((pl) => `${pl.id}:${pl.user_vote || 'none'}`)
+      .join('|');
+    const userDigest = crypto
+      .createHash('sha256')
+      .update(`${result.etag}:${user.id}:${voteSignature}`)
+      .digest('hex')
+      .slice(0, 12);
+    const userEtag = `W/"u-${userDigest}"`;
+
+    res.setHeader('ETag', userEtag);
+    res.setHeader('Cache-Control', 'private, no-cache');
+    if (isEtagMatch(req.headers['if-none-match'], userEtag)) {
+      res.status(304).end();
+      return;
+    }
+
+    sendSuccess(res, {
+      canvas: result.canvas,
+      occupiedHiddenCoords: result.occupiedHiddenCoords,
+      placements,
+      pixels: result.pixels,
+    });
+    return;
+  }
+
+  res.setHeader('ETag', result.etag);
+  res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+  if (isEtagMatch(req.headers['if-none-match'], result.etag)) {
+    res.status(304).end();
+    return;
+  }
+
   sendSuccess(res, {
     canvas: result.canvas,
+    occupiedHiddenCoords: result.occupiedHiddenCoords,
     placements: result.placements,
     pixels: result.pixels,
   });
@@ -63,8 +140,14 @@ async function getCanvasPreviewHandler(req: Request, res: Response): Promise<voi
     return;
   }
 
+  res.setHeader('ETag', preview.etag);
   res.setHeader('Content-Type', 'image/png');
   res.setHeader('Cache-Control', 'public, max-age=15, must-revalidate');
+  if (isEtagMatch(req.headers['if-none-match'], preview.etag)) {
+    res.status(304).end();
+    return;
+  }
+
   res.status(200).send(preview.png);
 }
 
@@ -332,6 +415,38 @@ async function exportMyDesignsPdfHandler(req: Request, res: Response): Promise<v
   }
 }
 
+async function voteCanvasPlacementHandler(req: Request, res: Response): Promise<void> {
+  const user = getCurrentUser(req);
+  if (!user) {
+    sendError(res, 'Authentication required.', 401, { code: 'AUTH_REQUIRED' });
+    return;
+  }
+
+  const placementUuid = String(req.params.placementUuid || '').trim();
+  const vote = String(req.body?.vote || '').trim();
+
+  if (vote !== 'like' && vote !== 'dislike') {
+    sendError(res, 'Invalid vote value.', 400, { code: 'INVALID_VOTE' });
+    return;
+  }
+
+  try {
+    const result = await voteCanvasPlacement({
+      placementUuid,
+      userId: user.id,
+      vote,
+    });
+    sendSuccess(res, result);
+  } catch (err: any) {
+    if (err instanceof CanvasPlacementError) {
+      sendError(res, err.message, err.statusCode, { code: err.code });
+      return;
+    }
+    logger.app.error('[Canvas] Error recording placement vote:', err);
+    sendError(res, 'Failed to record design vote.', 500, { code: 'VOTE_ERROR' });
+  }
+}
+
 export {
   cancelCanvasPlacementHandler,
   confirmCanvasPlacementHandler,
@@ -344,5 +459,6 @@ export {
   listCanvasesHandler,
   listMyDesignsHandler,
   recordCanvasPlacementEventHandler,
-  updateMyDesignMetadataHandler
+  updateMyDesignMetadataHandler,
+  voteCanvasPlacementHandler
 };

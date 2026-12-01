@@ -9,9 +9,10 @@ import {
 } from '../services/auth.service.js';
 import { config } from '../config/env.config.js';
 import {
-  consume2FALoginTicket,
   create2FALoginTicket,
+  is2FALoginTicketConsumed,
   verify2FALoginTicket,
+  verifyAndConsume2FALoginTicket,
   verifyTotpCode,
 } from '../services/two-factor.service.js';
 import {
@@ -333,8 +334,9 @@ async function login(req: Request, res: Response): Promise<void> {
     const { email, password, tempToken, twoFactorCode } = req.body || {};
 
     if (tempToken && twoFactorCode) {
-      const userId = verify2FALoginTicket(String(tempToken));
-      if (!userId) {
+      const ticketStr = String(tempToken);
+      const userId = verify2FALoginTicket(ticketStr);
+      if (!userId || await is2FALoginTicketConsumed(ticketStr)) {
         logger.auth.warn(`[Login2FA] Invalid or expired 2FA login ticket from IP ${clientIp}`);
         res.status(401).json({ error: 'Two-factor session expired. Please log in again.' });
         return;
@@ -373,7 +375,12 @@ async function login(req: Request, res: Response): Promise<void> {
         return;
       }
 
-      await consume2FALoginTicket(String(tempToken));
+      const consumedUserId = await verifyAndConsume2FALoginTicket(ticketStr);
+      if (!consumedUserId || consumedUserId !== userRow.id) {
+        logger.auth.warn(`[Login2FA] 2FA ticket replay attempt for user ID ${userRow.id} from IP ${clientIp}`);
+        res.status(401).json({ error: 'Two-factor session expired. Please log in again.' });
+        return;
+      }
 
       const enrollment = await ensureUserAppEnrollment(userRow.id, getConfiguredAppCode(), 'auto_sso');
       if (!enrollment.allowed) {
@@ -678,6 +685,12 @@ async function switchAccount(req: Request, res: Response): Promise<void> {
 
     if (!targetUserId || isNaN(targetUserId)) {
       res.status(400).json({ error: 'Invalid user identifier.' });
+      return;
+    }
+
+    const targetRow = await findUserById(targetUserId);
+    if (!targetRow || targetRow.status !== 'active') {
+      res.status(403).json({ error: 'This account has been suspended or disabled.' });
       return;
     }
 

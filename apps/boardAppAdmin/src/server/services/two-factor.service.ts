@@ -205,19 +205,61 @@ function verify2FALoginTicket(ticket: string): number | null {
   }
 }
 
+async function is2FALoginTicketConsumed(ticket: string): Promise<boolean> {
+  try {
+    const parts = ticket.split('.');
+    if (parts.length !== 2) return true;
+    const [, sig] = parts;
+    if (!sig) return true;
+    const hash = crypto.createHash('sha256').update(sig).digest('hex');
+    const redis = getRedisClient();
+    const existing = await redis.get(`ticket:used:${hash}`);
+    return Boolean(existing);
+  } catch {
+    return false;
+  }
+}
+
+async function consume2FALoginTicket(ticket: string): Promise<void> {
+  try {
+    const parts = ticket.split('.');
+    if (parts.length !== 2) return;
+    const [, sig] = parts;
+    const hash = crypto.createHash('sha256').update(sig).digest('hex');
+    const redis = getRedisClient();
+    await redis.set(`ticket:used:${hash}`, '1', 'EX', 300);
+  } catch {}
+}
+
+async function verifyAndConsume2FALoginTicket(ticket: string): Promise<number | null> {
+  const userId = verify2FALoginTicket(ticket);
+  if (!userId) return null;
+  const parts = ticket.split('.');
+  const hash = crypto.createHash('sha256').update(parts[1]).digest('hex');
+  try {
+    const redis = getRedisClient();
+    const result = await redis.set(`ticket:used:${hash}`, '1', 'EX', 300, 'NX');
+    if (result !== 'OK') return null;
+  } catch {}
+  return userId;
+}
+
 export {
   base32Decode,
   base32Encode,
   calculateTotpCode,
   clearPending2FASetup,
+  consume2FALoginTicket,
   create2FALoginTicket,
   generateBackupCodes,
   generateTotpSecret,
   getOtpAuthUrl,
   getPending2FASetup,
   hashBackupCode,
+  is2FALoginTicketConsumed,
   savePending2FASetup,
   verify2FALoginTicket,
+  verifyAndConsume2FALoginTicket,
   verifyTotpCode
 };
 

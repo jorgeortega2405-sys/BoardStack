@@ -65,7 +65,7 @@ async function createAppsView(): Promise<HTMLElement> {
             <th>${escapeHtml(i18n.t('admin.apps.col_module'))}</th>
             <th>${escapeHtml(i18n.t('admin.apps.col_route'))}</th>
             <th>${escapeHtml(i18n.t('admin.apps.col_permission'))}</th>
-            <th style="text-align:right">${escapeHtml(i18n.t('admin.apps.col_status'))}</th>
+            <th class="component-table__cell--right">${escapeHtml(i18n.t('admin.apps.col_status'))}</th>
           </tr>
         </thead>
         <tbody data-ref="apps-pages-tbody"></tbody>
@@ -138,14 +138,14 @@ async function createAppsView(): Promise<HTMLElement> {
         <tr data-ref="app-page-row-${p.id}">
           <td><span class="component-table__primary">${escapeHtml(appDisplay)}</span></td>
           <td>
-            <div style="display:flex;align-items:center;gap:8px;">
-              <svg class="component-icon" style="width:16px;height:16px;" aria-hidden="true"><use href="/icons.svg#${escapeHtml(p.icon || 'apps')}"></use></svg>
+            <div class="component-inline-row">
+              <svg class="component-icon component-icon--sm" aria-hidden="true"><use href="/icons.svg#${escapeHtml(p.icon || 'apps')}"></use></svg>
               <span>${escapeHtml(i18n.t(p.labelKey))}</span>
             </div>
           </td>
           <td><span class="component-table__subtext">${escapeHtml(p.routePath)}</span></td>
           <td><span class="component-badge component-badge--pill component-badge--neutral">${escapeHtml(p.requiredPermission)}</span></td>
-          <td style="text-align:right">${statusControl}</td>
+          <td class="component-table__cell--right">${statusControl}</td>
         </tr>
       `;
     }).join('');

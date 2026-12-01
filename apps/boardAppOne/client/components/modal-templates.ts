@@ -158,7 +158,7 @@ function renderTwoFactorModalContent(): string {
 
             <div class="modal-split__actions" data-ref="stage-1-actions">
               <button type="button" class="component-button component-button--h44 component-button--black component-button--w-full" data-ref="btn-continue-2fa">${i18n.t('common.confirm')}</button>
-              <div class="banner banner--danger is-hidden" data-ref="modal-2fa-error" style="color: var(--color-danger, #ef4444); font-size: 13px; margin-top: 6px;"></div>
+              <div class="component-banner component-banner--danger component-banner--mt-sm is-hidden" data-ref="modal-2fa-error"></div>
             </div>
           </div>
 
@@ -188,7 +188,7 @@ function renderTwoFactorModalContent(): string {
           </div>
 
           <div class="modal-split__visual-stage is-hidden" data-ref="visual-stage-2">
-            <img class="modal-split__illustration" data-ref="two-factor-shield-img" src="/images/modals/two-factor-backup-banner.svg" alt="BoardStack 2FA" />
+            <img class="modal-split__illustration" data-ref="two-factor-shield-img" src="/images/modals/two-factor-backup-banner.svg" alt="${i18n.t('settings.security.two_factor_alt')}" />
           </div>
         </div>
       </div>

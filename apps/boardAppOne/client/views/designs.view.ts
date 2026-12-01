@@ -177,6 +177,9 @@ async function createDesignsView(navigate?: (path: string) => void): Promise<HTM
       .map((d) => {
         const isSelected = selectedUuids.has(d.uuid);
         const titleText = d.title ? escapeHtml(d.title) : escapeHtml(i18n.t('designs.no_title'));
+        const hiddenBadgeHtml = d.is_hidden
+          ? ` <span class="component-badge component-badge--warning component-badge--pill" data-ref="design-hidden-badge">${escapeHtml(i18n.t('designs.status_hidden'))}</span>`
+          : '';
         const urlHtml = d.link_url
           ? `<a class="component-table__link" href="${escapeHtml(d.link_url)}" target="_blank" rel="noopener noreferrer" data-ref="design-row-link">${escapeHtml(formatShortUrl(d.link_url))}</a>`
           : escapeHtml(i18n.t('designs.no_url'));
@@ -199,7 +202,7 @@ async function createDesignsView(navigate?: (path: string) => void): Promise<HTM
                 </div>
               </div>
             </td>
-            <td>${titleText}</td>
+            <td>${titleText}${hiddenBadgeHtml}</td>
             <td class="component-table__cell--url">${urlHtml}</td>
             <td class="component-table__cell--num" data-ref="design-stat-hovers">${renderStatCell(d.hover_count)}</td>
             <td class="component-table__cell--num" data-ref="design-stat-clicks">${renderStatCell(d.click_count)}</td>

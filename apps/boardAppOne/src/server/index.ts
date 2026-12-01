@@ -1,6 +1,23 @@
 ﻿import { asyncHandler } from './middlewares/async.middleware.js';
 import authRoutes from './routes/auth.routes.js';
 import canvasRoutes from './routes/canvas.routes.js';
+import {
+  checkDatabaseHealth,
+  closeDatabasePools,
+  pool,
+  testDatabaseConnection,
+} from './config/database.config.js';
+import {
+  checkRedisHealth,
+  closeRedisConnection,
+  testRedisConnection,
+} from './config/redis.config.js';
+import {
+  cleanupExpiredPendingPlacements,
+  getCanvasSummaryByUuid,
+  isValidCanvasUuid,
+  listPublicCanvases,
+} from './services/canvas.service.js';
 import compression from 'compression';
 import { config } from './config/env.config.js';
 import cookieParser from 'cookie-parser';
@@ -14,15 +31,14 @@ import http from 'http';
 import { initS3Bucket } from './services/s3.service.js';
 import { logger } from './utils/logger.js';
 import path from 'path';
-import { pool, testDatabaseConnection } from './config/database.config.js';
 import settingsRoutes from './routes/settings.routes.js';
 import { stripeWebhookHandler } from './controllers/stripe-webhook.controller.js';
 import subscriptionRoutes from './routes/subscription.routes.js';
-import { testRedisConnection } from './config/redis.config.js';
 
 const app = express();
 const PORT = config.port;
 const HOST = config.host;
+let isShuttingDown = false;
 
 if (config.trustProxy) {
   app.set('trust proxy', config.trustProxy);
@@ -55,11 +71,23 @@ async function runDatabaseHousekeeping(): Promise<void> {
   } catch (error) {
     logger.system.error('[Housekeeping] Error cleaning expired tokens:', error);
   }
+
+  try {
+    const cleanupResult = await cleanupExpiredPendingPlacements();
+    if (cleanupResult.cleanedCount > 0 || cleanupResult.purgedOldRows > 0) {
+      logger.system.info(
+        `[Housekeeping] Cleaned ${cleanupResult.cleanedCount} expired/abandoned placements and purged ${cleanupResult.purgedOldRows} stale rows.`
+      );
+    }
+  } catch (error) {
+    logger.system.error('[Housekeeping] Error cleaning expired canvas placements:', error);
+  }
 }
 
-setInterval(() => {
+const housekeepingInterval = setInterval(() => {
   void runDatabaseHousekeeping();
-}, 3600000).unref();
+}, 900000);
+housekeepingInterval.unref();
 
 app.use('/api', authRoutes);
 app.use('/api', canvasRoutes);
@@ -67,12 +95,121 @@ app.use('/api', settingsRoutes);
 app.use('/api', subscriptionRoutes);
 
 app.get('/api/health', (_req: Request, res: Response) => {
-  res.json({
+  if (isShuttingDown) {
+    res.status(503).json({
+      app: 'BoardStack',
+      ok: false,
+      status: 'shutting_down',
+      timestamp: new Date().toISOString(),
+      uptime: process.uptime(),
+    });
+    return;
+  }
+
+  res.status(200).json({
     app: 'BoardStack',
+    ok: true,
     status: 'ok',
     timestamp: new Date().toISOString(),
     uptime: process.uptime(),
   });
+});
+
+app.get('/api/ready', async (_req: Request, res: Response) => {
+  if (isShuttingDown) {
+    res.status(503).json({
+      app: 'BoardStack',
+      ok: false,
+      status: 'shutting_down',
+      timestamp: new Date().toISOString(),
+      uptime: process.uptime(),
+    });
+    return;
+  }
+
+  const [database, redis] = await Promise.all([
+    checkDatabaseHealth(),
+    checkRedisHealth(),
+  ]);
+  const ready = database.ok && redis;
+
+  res.status(ready ? 200 : 503).json({
+    app: 'BoardStack',
+    checks: {
+      database,
+      redis,
+    },
+    ok: ready,
+    status: ready ? 'ready' : 'degraded',
+    timestamp: new Date().toISOString(),
+    uptime: process.uptime(),
+  });
+});
+
+app.get('/robots.txt', (req: Request, res: Response) => {
+  const baseUrl = (config.appUrl || '').replace(/\/+$/, '') || `${req.protocol}://${req.get('host') || 'localhost'}`;
+  const lines = [
+    'User-agent: *',
+    'Allow: /',
+    'Disallow: /api/',
+    'Disallow: /*/settings',
+    'Disallow: /*/checkout',
+    'Disallow: /*/designs',
+    'Disallow: /*/login',
+    'Disallow: /*/register',
+    'Disallow: /*/forgot-password',
+    'Disallow: /*/reset-password',
+    `Sitemap: ${baseUrl}/sitemap.xml`,
+  ];
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.type('text/plain; charset=utf-8').send(`${lines.join('\n')}\n`);
+});
+
+app.get('/sitemap.xml', async (req: Request, res: Response) => {
+  const baseUrl = (config.appUrl || '').replace(/\/+$/, '') || `${req.protocol}://${req.get('host') || 'localhost'}`;
+  const staticRoutes = [
+    `/${DEFAULT_LANG}`,
+    `/${DEFAULT_LANG}/pricing`,
+    `/${DEFAULT_LANG}/help/faq`,
+    `/${DEFAULT_LANG}/help/terms`,
+    `/${DEFAULT_LANG}/help/privacy`,
+    `/${DEFAULT_LANG}/help/cookies`,
+    `/${DEFAULT_LANG}/help/refunds`,
+    `/${DEFAULT_LANG}/help/security`,
+  ];
+
+  const entries: Array<{ lastmod?: string; loc: string; priority: string }> = staticRoutes.map((routePath, idx) => ({
+    loc: `${baseUrl}${routePath}`,
+    priority: idx === 0 ? '1.0' : '0.6',
+  }));
+
+  try {
+    const canvases = await listPublicCanvases(DEFAULT_LANG);
+    for (const canvas of canvases) {
+      const updatedDate = canvas.updated_at ? new Date(canvas.updated_at) : null;
+      const lastmod = updatedDate && !Number.isNaN(updatedDate.getTime())
+        ? updatedDate.toISOString()
+        : undefined;
+      entries.push({
+        lastmod,
+        loc: `${baseUrl}/${DEFAULT_LANG}/c/${encodeURIComponent(canvas.uuid)}`,
+        priority: '0.8',
+      });
+    }
+  } catch (err) {
+    logger.system.warn('[Sitemap] Failed loading public canvases for sitemap:', err);
+  }
+
+  const urlsXml = entries
+    .map((entry) => {
+      const lastmodTag = entry.lastmod ? `<lastmod>${escapeHtml(entry.lastmod)}</lastmod>` : '';
+      return `<url><loc>${escapeHtml(entry.loc)}</loc>${lastmodTag}<priority>${entry.priority}</priority></url>`;
+    })
+    .join('');
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urlsXml}</urlset>`;
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  res.type('application/xml; charset=utf-8').send(xml);
 });
 
 const appRoot = fs.existsSync(path.resolve(process.cwd(), 'apps/boardAppOne/public'))
@@ -127,9 +264,17 @@ const ROUTE_SEO: Record<string, RouteSeo> = {
     description: 'Información sobre el uso de cookies y tecnologías similares en BoardStack.',
     title: 'Política de Cookies - BoardStack',
   },
+  '/help/faq': {
+    description: 'Respuestas a las preguntas frecuentes sobre lienzos interactivos, compra de píxeles, BoardStack Pro, moderación, pagos y seguridad.',
+    title: 'Preguntas Frecuentes - BoardStack',
+  },
   '/help/privacy': {
     description: 'Conoce cómo recopilamos, usamos y protegemos tu información personal.',
     title: 'Política de Privacidad - BoardStack',
+  },
+  '/help/refunds': {
+    description: 'Consulta la política de reembolsos, cancelaciones, excepciones legales y disputas de BoardStack.',
+    title: 'Política de Reembolsos - BoardStack',
   },
   '/help/security': {
     description: 'Conoce nuestras medidas y protocolos de seguridad en BoardStack.',
@@ -267,8 +412,25 @@ app.get('*', async (req: Request, res: Response) => {
   try {
     let html = indexData.content;
     const seo = ROUTE_SEO[normRoute] || (normRoute.startsWith('/c/') ? ROUTE_SEO['/c'] : ROUTE_SEO['/']);
-    const appBaseUrl = config.appUrl.replace(/\/+$/, '');
+    const appBaseUrl = config.appUrl.replace(/\/+$/, '') || `${req.protocol}://${req.get('host') || 'localhost'}`;
     const localizedUrl = `${appBaseUrl}/${lang}${normRoute === '/' ? '' : normRoute}`;
+
+    let seoTitle = seo.title;
+    let seoDescription = seo.description;
+    let ogImageUrl = `${appBaseUrl}/logo.svg`;
+
+    const canvasMatch = normRoute.match(/^\/c\/([0-9a-f-]{36})$/i);
+    if (canvasMatch && isValidCanvasUuid(canvasMatch[1])) {
+      try {
+        const canvasMeta = await getCanvasSummaryByUuid(canvasMatch[1], lang);
+        if (canvasMeta) {
+          seoTitle = `${canvasMeta.name} - BoardStack`;
+          seoDescription = canvasMeta.description || ROUTE_SEO['/c'].description;
+          const previewVersion = encodeURIComponent(String(canvasMeta.updated_at || ''));
+          ogImageUrl = `${appBaseUrl}/api/canvases/${encodeURIComponent(canvasMeta.uuid)}/preview${previewVersion ? `?v=${previewVersion}` : ''}`;
+        }
+      } catch {}
+    }
 
     const user = await getValidatedCurrentUser(req, res);
     const accounts = user ? getLinkedAccounts(req) : [];
@@ -287,21 +449,35 @@ app.get('*', async (req: Request, res: Response) => {
     const classAttr = htmlClasses.length > 0 ? ` class="${htmlClasses.join(' ')}"` : '';
     html = html.replace(/<html[^>]*>/i, `<html lang="${lang}"${classAttr} data-theme="light">`);
 
-    html = html.replace(/<title>.*?<\/title>/i, `<title>${seo.title}</title>`);
-    html = html.replace(/<meta\s+name="description"\s+content="[^"]*"/i, `<meta name="description" content="${seo.description}"`);
-    html = html.replace(/<link\s+rel="canonical"\s+href="[^"]*"/i, `<link rel="canonical" href="${localizedUrl}"`);
+    const safeLocalizedUrl = escapeHtml(encodeURI(localizedUrl));
+    const safeSeoTitle = escapeHtml(seoTitle);
+    const safeSeoDesc = escapeHtml(seoDescription);
+    const safeOgImageUrl = escapeHtml(ogImageUrl);
 
-    html = html.replace(/<meta\s+property="og:url"\s+content="[^"]*"/i, `<meta property="og:url" content="${localizedUrl}"`);
-    html = html.replace(/<meta\s+property="og:title"\s+content="[^"]*"/i, `<meta property="og:title" content="${seo.title}"`);
-    html = html.replace(/<meta\s+property="og:description"\s+content="[^"]*"/i, `<meta property="og:description" content="${seo.description}"`);
+    html = html.replace(/<title>.*?<\/title>/i, `<title>${safeSeoTitle}</title>`);
+    html = html.replace(/<meta\s+name="description"\s+content="[^"]*"/i, `<meta name="description" content="${safeSeoDesc}"`);
+    html = html.replace(/<link\s+rel="canonical"\s+href="[^"]*"/i, `<link rel="canonical" href="${safeLocalizedUrl}"`);
+    html = html.replace(/<link\s+rel="alternate"\s+hreflang="es"\s+href="[^"]*"/i, `<link rel="alternate" hreflang="es" href="${safeLocalizedUrl}"`);
+    html = html.replace(/<link\s+rel="alternate"\s+hreflang="x-default"\s+href="[^"]*"/i, `<link rel="alternate" hreflang="x-default" href="${safeLocalizedUrl}"`);
+
+    html = html.replace(/<meta\s+property="og:url"\s+content="[^"]*"/i, `<meta property="og:url" content="${safeLocalizedUrl}"`);
+    html = html.replace(/<meta\s+property="og:title"\s+content="[^"]*"/i, `<meta property="og:title" content="${safeSeoTitle}"`);
+    html = html.replace(/<meta\s+property="og:description"\s+content="[^"]*"/i, `<meta property="og:description" content="${safeSeoDesc}"`);
+    html = html.replace(/<meta\s+property="og:image"\s+content="[^"]*"/i, `<meta property="og:image" content="${safeOgImageUrl}"`);
     html = html.replace(/<meta\s+property="og:locale"\s+content="[^"]*"/i, `<meta property="og:locale" content="${lang === 'es' ? 'es_ES' : `${lang}_${lang.toUpperCase()}`}"`);
 
-    html = html.replace(/<meta\s+name="twitter:url"\s+content="[^"]*"/i, `<meta name="twitter:url" content="${localizedUrl}"`);
-    html = html.replace(/<meta\s+name="twitter:title"\s+content="[^"]*"/i, `<meta name="twitter:title" content="${seo.title}"`);
-    html = html.replace(/<meta\s+name="twitter:description"\s+content="[^"]*"/i, `<meta name="twitter:description" content="${seo.description}"`);
+    html = html.replace(/<meta\s+name="twitter:url"\s+content="[^"]*"/i, `<meta name="twitter:url" content="${safeLocalizedUrl}"`);
+    html = html.replace(/<meta\s+name="twitter:title"\s+content="[^"]*"/i, `<meta name="twitter:title" content="${safeSeoTitle}"`);
+    html = html.replace(/<meta\s+name="twitter:description"\s+content="[^"]*"/i, `<meta name="twitter:description" content="${safeSeoDesc}"`);
+    html = html.replace(/<meta\s+name="twitter:image"\s+content="[^"]*"/i, `<meta name="twitter:image" content="${safeOgImageUrl}"`);
 
     const sessionPayload = user ? { accounts, user } : null;
-    const sessionScript = `<script>window.__INITIAL_SESSION__ = ${JSON.stringify(sessionPayload).replace(/</g, '\\u003c')};</script>\n</head>`;
+    const serializedSession = JSON.stringify(sessionPayload)
+      .replace(/</g, '\\u003c')
+      .replace(/>/g, '\\u003e')
+      .replace(/\u2028/g, '\\u2028')
+      .replace(/\u2029/g, '\\u2029');
+    const sessionScript = `<script>window.__INITIAL_SESSION__ = ${serializedSession};</script>\n</head>`;
     html = html.replace('</head>', sessionScript);
 
     if (isAuth) {
@@ -353,22 +529,53 @@ server.listen(PORT, HOST, async () => {
   void runDatabaseHousekeeping();
 });
 
-const gracefulShutdown = (signal: string) => {
-  logger.system.info(`[BoardStack] Signal ${signal} received. Closing HTTP server...`);
-  server.close(() => {
-    logger.system.info('[BoardStack] HTTP server closed gracefully.');
-    process.exit(0);
-  });
+const gracefulShutdown = async (signal: string, exitCode = 0): Promise<void> => {
+  if (isShuttingDown) {
+    return;
+  }
+  isShuttingDown = true;
+  logger.system.info(`[BoardStack] Signal ${signal} received. Starting graceful shutdown...`);
+  clearInterval(housekeepingInterval);
+
+  const forceExitTimer = setTimeout(() => {
+    logger.system.error('[BoardStack] Graceful shutdown timed out. Forcing exit.');
+    process.exit(1);
+  }, 10000);
+  forceExitTimer.unref();
+
+  try {
+    await new Promise<void>((resolve) => {
+      server.close(() => {
+        logger.system.info('[BoardStack] HTTP server closed.');
+        resolve();
+      });
+      if (typeof (server as any).closeIdleConnections === 'function') {
+        (server as any).closeIdleConnections();
+      }
+    });
+  } catch (err) {
+    logger.system.error('[BoardStack] Error closing HTTP server:', err);
+  }
+
+  await Promise.allSettled([closeDatabasePools(), closeRedisConnection()]);
+  clearTimeout(forceExitTimer);
+  logger.system.info('[BoardStack] Database pools and Redis closed. Exiting.');
+  process.exit(exitCode);
 };
 
-process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
-process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+process.on('SIGTERM', () => {
+  void gracefulShutdown('SIGTERM', 0);
+});
+process.on('SIGINT', () => {
+  void gracefulShutdown('SIGINT', 0);
+});
 
 process.on('uncaughtException', (err: Error) => {
   logger.error(`[Process] Uncaught Exception: ${err.message}`, {
     name: err.name,
     stack: err.stack,
   });
+  void gracefulShutdown('uncaughtException', 1);
 });
 
 process.on('unhandledRejection', (reason: any) => {

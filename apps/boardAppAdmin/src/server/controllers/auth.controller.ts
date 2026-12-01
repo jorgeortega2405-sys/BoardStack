@@ -10,7 +10,9 @@ import { centralPool } from '../config/database.config.js';
 import { config } from '../config/env.config.js';
 import {
   create2FALoginTicket,
+  is2FALoginTicketConsumed,
   verify2FALoginTicket,
+  verifyAndConsume2FALoginTicket,
   verifyTotpCode,
 } from '../services/two-factor.service.js';
 import {
@@ -58,8 +60,9 @@ async function login(req: Request, res: Response): Promise<void> {
     const { email, password, tempToken, twoFactorCode } = req.body || {};
 
     if (tempToken && twoFactorCode) {
-      const userId = verify2FALoginTicket(String(tempToken));
-      if (!userId) {
+      const ticketStr = String(tempToken);
+      const userId = verify2FALoginTicket(ticketStr);
+      if (!userId || await is2FALoginTicketConsumed(ticketStr)) {
         logger.auth.warn(`[AdminLogin2FA] Invalid or expired 2FA ticket from IP ${clientIp}`);
         res.status(401).json({ error: 'Two-factor session expired. Please log in again.', ok: false });
         return;
@@ -96,6 +99,13 @@ async function login(req: Request, res: Response): Promise<void> {
       if (!is2faValid) {
         logger.auth.warn(`[AdminLogin2FA] Invalid 2FA code for user ID ${userRow.id} from IP ${clientIp}`);
         res.status(401).json({ error: 'Invalid two-factor authentication code or backup code.', ok: false });
+        return;
+      }
+
+      const consumedUserId = await verifyAndConsume2FALoginTicket(ticketStr);
+      if (!consumedUserId || consumedUserId !== userRow.id) {
+        logger.auth.warn(`[AdminLogin2FA] 2FA ticket replay attempt for user ID ${userRow.id} from IP ${clientIp}`);
+        res.status(401).json({ error: 'Two-factor session expired. Please log in again.', ok: false });
         return;
       }
 

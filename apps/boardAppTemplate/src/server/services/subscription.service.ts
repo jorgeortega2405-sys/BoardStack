@@ -125,6 +125,13 @@ async function createSubscriptionPaymentIntent(
     throw new Error('User not found.');
   }
 
+  const validPeriods = params.billingType === 'recurring'
+    ? ['monthly', 'yearly']
+    : ['1_month', '6_months', '12_months'];
+  if (!validPeriods.includes(params.billingPeriod)) {
+    throw new Error('Invalid billing period for selected billing type.');
+  }
+
   const customerId = await getOrCreateStripeCustomer(userId, email);
   const amount = getPriceAmount(params.billingType, params.billingPeriod);
   const amountInCents = Math.round(amount * 100);
@@ -139,6 +146,7 @@ async function createSubscriptionPaymentIntent(
       billingPeriod: params.billingPeriod,
       billingType: params.billingType,
       planId: params.planId,
+      type: 'subscription',
       userId: String(userId),
     },
   });
@@ -180,45 +188,90 @@ async function createSubscriptionPaymentIntent(
 
 async function confirmSubscriptionPayment(
   userId: number,
-  paymentIntentId: string
+  paymentIntentId: string,
+  verifiedIntent?: Stripe.PaymentIntent
 ): Promise<{ ok: boolean; periodEnd: Date; status: string; tier: string }> {
-  const intent = await stripe.paymentIntents.retrieve(paymentIntentId);
+  const intent = verifiedIntent || await stripe.paymentIntents.retrieve(paymentIntentId);
 
-  if (intent.metadata?.userId && intent.metadata.userId !== String(userId)) {
+  if (!intent.metadata?.userId || intent.metadata.userId !== String(userId)) {
     throw new Error('Payment intent does not belong to this user.');
   }
 
-  if (intent.status !== 'succeeded' && intent.status !== 'processing') {
-    throw new Error(`Payment has not yet succeeded (Current status: ${intent.status}).`);
+  if (
+    intent.metadata?.type === 'canvas_placement' ||
+    (intent.metadata?.type && intent.metadata.type !== 'subscription') ||
+    intent.metadata?.planId !== 'pro'
+  ) {
+    throw new Error('Payment intent metadata mismatch.');
   }
 
-  const billingType = (intent.metadata.billingType as 'one_time' | 'recurring') || 'recurring';
-  const billingPeriod = (intent.metadata.billingPeriod as any) || 'monthly';
-  const planId = (intent.metadata.planId as 'pro') || 'pro';
+  if (String(intent.currency || '').toLowerCase() !== 'usd') {
+    throw new Error('Unsupported payment currency.');
+  }
 
-  const now = new Date();
-  const periodEnd = calculatePeriodEnd(now, billingType, billingPeriod);
-
-  const [existingPurchases] = await appPool.query<RowDataPacket[]>(
-    'SELECT id, created_at FROM purchases WHERE stripe_payment_intent_id = ? LIMIT 1',
-    [paymentIntentId]
-  );
-
-  if (existingPurchases && existingPurchases.length > 0) {
-    await invalidateUserCache(userId);
-    return {
-      ok: true,
-      periodEnd,
-      status: 'active',
-      tier: planId,
-    };
+  if (intent.status !== 'succeeded') {
+    throw new Error(`Payment has not yet succeeded (Current status: ${intent.status}).`);
   }
 
   await ensureUserAppProfile(userId);
 
   const conn = await appPool.getConnection();
+  let rollbackHandled = false;
   try {
     await conn.beginTransaction();
+
+    const [subRows] = await conn.query<RowDataPacket[]>(
+      `SELECT id, plan_id, billing_type, billing_period, amount, status, current_period_end
+       FROM subscriptions
+       WHERE stripe_payment_intent_id = ? AND user_id = ?
+       LIMIT 1
+       FOR UPDATE`,
+      [paymentIntentId, userId]
+    );
+
+    if (!subRows || subRows.length === 0) {
+      await conn.rollback();
+      rollbackHandled = true;
+      throw new Error('Subscription payment record not found.');
+    }
+
+    const subRow = subRows[0];
+    if (subRow.status === 'refunded') {
+      await conn.rollback();
+      rollbackHandled = true;
+      throw new Error('Payment has been refunded.');
+    }
+
+    const expectedCents = Math.round(Number(subRow.amount || 0) * 100);
+    if (!Number.isFinite(expectedCents) || expectedCents <= 0 || Number(intent.amount || 0) < expectedCents) {
+      await conn.rollback();
+      rollbackHandled = true;
+      throw new Error('Payment amount mismatch.');
+    }
+
+    const billingType = subRow.billing_type === 'one_time' ? 'one_time' : 'recurring';
+    const billingPeriod = String(subRow.billing_period || 'monthly') as any;
+    const planId = subRow.plan_id === 'pro' ? 'pro' : 'pro';
+
+    const [existingPurchases] = await conn.query<RowDataPacket[]>(
+      'SELECT id FROM purchases WHERE stripe_payment_intent_id = ? LIMIT 1 FOR UPDATE',
+      [paymentIntentId]
+    );
+
+    if ((existingPurchases && existingPurchases.length > 0) || subRow.status === 'active') {
+      const existingEnd = subRow.current_period_end ? new Date(subRow.current_period_end) : calculatePeriodEnd(new Date(), billingType, billingPeriod);
+      await conn.commit();
+      await invalidateUserCache(userId);
+      return {
+        ok: true,
+        periodEnd: existingEnd,
+        status: 'active',
+        tier: planId,
+      };
+    }
+
+    const now = new Date();
+    const periodEnd = calculatePeriodEnd(now, billingType, billingPeriod);
 
     await conn.query(
       `UPDATE user_app_profiles
@@ -230,11 +283,11 @@ async function confirmSubscriptionPayment(
     await conn.query(
       `UPDATE subscriptions
        SET status = 'active', current_period_start = ?, current_period_end = ?
-       WHERE stripe_payment_intent_id = ? AND user_id = ?`,
-      [now, periodEnd, paymentIntentId, userId]
+       WHERE id = ? AND user_id = ?`,
+      [now, periodEnd, Number(subRow.id), userId]
     );
 
-    const amountTotal = (intent.amount || 0) / 100;
+    const amountTotal = Number(subRow.amount || 0);
     await conn.query(
       `INSERT INTO purchases (user_id, plan_id, billing_type, billing_period, amount_total, currency, status, stripe_payment_intent_id, stripe_customer_id, created_at)
        VALUES (?, ?, ?, ?, ?, 'USD', 'completed', ?, ?, ?)
@@ -252,7 +305,11 @@ async function confirmSubscriptionPayment(
       tier: planId,
     };
   } catch (err) {
-    await conn.rollback();
+    if (!rollbackHandled) {
+      try {
+        await conn.rollback();
+      } catch {}
+    }
     throw err;
   } finally {
     conn.release();
@@ -295,7 +352,9 @@ async function getBillingDetails(userId: number): Promise<any> {
   const latestSub = subRows[0] || null;
 
   const isPro = profile.subscription_tier === 'pro';
-  const isActive = isPro && (profile.subscription_status === 'active' || profile.subscription_status === 'trialing');
+  const resolvedPeriodEnd = profile.subscription_period_end || latestSub?.current_period_end || null;
+  const isNotExpired = !resolvedPeriodEnd || new Date(resolvedPeriodEnd).getTime() > Date.now();
+  const isActive = isPro && (profile.subscription_status === 'active' || profile.subscription_status === 'trialing') && isNotExpired;
 
   const billingType = latestSub?.billing_type || (profile.stripe_subscription_id ? 'recurring' : 'one_time');
   const billingPeriod = latestSub?.billing_period || 'monthly';
@@ -303,11 +362,11 @@ async function getBillingDetails(userId: number): Promise<any> {
   const cancelAtPeriodEnd = Boolean(profile.cancel_at_period_end || latestSub?.cancel_at_period_end);
 
   return {
-    amount: latestSub ? Number(latestSub.amount) : (isPro ? 9.99 : 0),
+    amount: latestSub ? Number(latestSub.amount) : (isActive ? 9.99 : 0),
     billing_period: billingPeriod,
     billing_type: billingType,
     cancel_at_period_end: cancelAtPeriodEnd,
-    current_period_end: profile.subscription_period_end || latestSub?.current_period_end || null,
+    current_period_end: resolvedPeriodEnd,
     currency: latestSub?.currency || 'USD',
     hasSubscription: isActive,
     is_one_time: isOneTime,
@@ -315,7 +374,7 @@ async function getBillingDetails(userId: number): Promise<any> {
     status: isActive ? 'active' : 'inactive',
     stripe_subscription_id: profile.stripe_subscription_id || null,
     success: true,
-    tier: isPro ? 'pro' : 'free',
+    tier: isActive ? 'pro' : 'free',
   };
 }
 

@@ -338,6 +338,7 @@ function createEmailChangeTicket(userId: number, currentEmail: string): string {
   const payload = {
     email: currentEmail.toLowerCase().trim(),
     exp: Date.now() + 600000,
+    nonce: crypto.randomBytes(8).toString('hex'),
     type: 'email_change',
     userId,
   };
@@ -363,6 +364,23 @@ function verifyEmailChangeTicket(ticket: string, userId: number): { email: strin
   } catch {
     return { email: '', valid: false };
   }
+}
+
+async function verifyAndConsumeEmailChangeTicket(ticket: string, userId: number): Promise<{ email: string; valid: boolean }> {
+  const verified = verifyEmailChangeTicket(ticket, userId);
+  if (!verified.valid) {
+    return verified;
+  }
+  try {
+    const parts = ticket.split('.');
+    const hash = crypto.createHash('sha256').update(parts[1]).digest('hex');
+    const redis = getRedisClient();
+    const result = await redis.set(`ticket:used:${hash}`, '1', 'EX', 600, 'NX');
+    if (result !== 'OK') {
+      return { email: '', valid: false };
+    }
+  } catch {}
+  return verified;
 }
 
 function createSecurityActionTicket(userId: number, ttlMs = 600000): string {
@@ -449,6 +467,7 @@ export {
   getPendingRegistration,
   savePendingRegistration,
   verifyAndConsumeEmailChangeCode,
+  verifyAndConsumeEmailChangeTicket,
   verifyAndConsumePasswordResetToken,
   verifyAndConsumeRegistrationCode,
   verifyAndConsumeSecurityActionTicket,
