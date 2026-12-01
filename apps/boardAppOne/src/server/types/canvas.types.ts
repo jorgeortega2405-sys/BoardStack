@@ -1,0 +1,137 @@
+interface CanvasPixel {
+  color: string;
+  placement_id?: number | null;
+  x: number;
+  y: number;
+}
+
+interface CanvasPlacementRect {
+  height: number;
+  width: number;
+  x: number;
+  y: number;
+}
+
+interface CanvasPlacementPublic {
+  height: number;
+  id: number;
+  link_url: string | null;
+  title: string | null;
+  uuid: string;
+  width: number;
+  x: number;
+  y: number;
+}
+
+interface CanvasSummary {
+  background_color: string;
+  created_at: string;
+  description: string | null;
+  height: number;
+  name: string;
+  price_per_pixel_cents: number;
+  updated_at: string;
+  uuid: string;
+  width: number;
+}
+
+interface CanvasRecord extends CanvasSummary {
+  id: number;
+  is_active: boolean;
+  is_public: boolean;
+  owner_user_id: number | null;
+}
+
+interface CanvasPricingSummary {
+  amountCents: number;
+  discountCents: number;
+  discountPercent: number;
+  effectivePricePerPixelCents: number;
+  pixelCount: number;
+  pricePerPixelCents: number;
+  subtotalCents: number;
+}
+
+type CanvasPlacementEventType = 'click' | 'hover' | 'redirect';
+
+interface UserCanvasDesignItem {
+  amount_cents: number;
+  canvas_name: string;
+  canvas_uuid: string;
+  click_count: number | null;
+  completed_at: string | null;
+  created_at: string;
+  discount_percent: number;
+  height: number;
+  hover_count: number | null;
+  link_url: string | null;
+  pixel_count: number;
+  redirect_count: number | null;
+  title: string | null;
+  uuid: string;
+  width: number;
+  x: number;
+  y: number;
+}
+
+interface UserCanvasDesignsResult {
+  designs: UserCanvasDesignItem[];
+  isPro: boolean;
+}
+
+interface DeleteUserCanvasDesignsResult {
+  deletedCount: number;
+  deletedUuids: string[];
+  ok: boolean;
+}
+
+interface UpdateUserCanvasDesignResult {
+  design: {
+    link_url: string | null;
+    title: string | null;
+    uuid: string;
+  };
+  ok: boolean;
+}
+
+interface CanvasPlacementIntentResult {
+  amountCents: number;
+  canvasUuid: string;
+  clientSecret: string;
+  currency: string;
+  discountCents: number;
+  discountPercent: number;
+  effectivePricePerPixelCents: number;
+  paymentIntentId: string;
+  pixelCount: number;
+  placementUuid: string;
+  pricePerPixelCents: number;
+  publishableKey: string;
+  s3Url: string;
+  subtotalCents: number;
+}
+
+interface CanvasPlacementConfirmResult {
+  ok: boolean;
+  pixelCount: number;
+  pixels: CanvasPixel[];
+  placement: CanvasPlacementPublic;
+  placementUuid: string;
+  s3Url: string;
+}
+
+export type {
+  CanvasPixel,
+  CanvasPlacementConfirmResult,
+  CanvasPlacementEventType,
+  CanvasPlacementIntentResult,
+  CanvasPlacementPublic,
+  CanvasPlacementRect,
+  CanvasPricingSummary,
+  CanvasRecord,
+  CanvasSummary,
+  DeleteUserCanvasDesignsResult,
+  UpdateUserCanvasDesignResult,
+  UserCanvasDesignItem,
+  UserCanvasDesignsResult
+};

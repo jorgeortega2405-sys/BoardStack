@@ -1,0 +1,95 @@
+import { asyncHandler } from '../middlewares/async.middleware.js';
+import { canvasEventRateLimiter, canvasPaymentRateLimiter, canvasReadRateLimiter } from '../middlewares/rate-limit.middleware.js';
+import {
+  cancelCanvasPlacementHandler,
+  confirmCanvasPlacementHandler,
+  createCanvasPlacementIntentHandler,
+  deleteMyDesignsHandler,
+  exportMyDesignsPdfHandler,
+  getCanvasByUuidHandler,
+  getCanvasPreviewHandler,
+  getMyDesignPreviewHandler,
+  listCanvasesHandler,
+  listMyDesignsHandler,
+  recordCanvasPlacementEventHandler,
+  updateMyDesignMetadataHandler,
+} from '../controllers/canvas.controller.js';
+import multer from 'multer';
+import { requireAuth } from '../middlewares/auth.middleware.js';
+import { Router, type NextFunction, type Request, type Response } from 'express';
+
+const router = Router();
+
+const uploadLogo = multer({
+  fileFilter: (_req, file, cb) => {
+    const allowed = ['image/png', 'image/svg+xml'];
+    if (allowed.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Unsupported logo format. Please upload a PNG or SVG file.'));
+    }
+  },
+  limits: {
+    fieldSize: 8 * 1024 * 1024,
+    fileSize: 5 * 1024 * 1024,
+  },
+  storage: multer.memoryStorage(),
+});
+
+function handleCanvasLogoUpload(req: Request, res: Response, next: NextFunction): void {
+  uploadLogo.single('logo')(req, res, (err: any) => {
+    if (err) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        res.status(413).json({
+          code: 'LIMIT_FILE_SIZE',
+          error: 'Logo file size exceeds the allowed 5MB limit.',
+          message: 'Logo file size exceeds the allowed 5MB limit.',
+          ok: false,
+          success: false,
+        });
+        return;
+      }
+      res.status(400).json({
+        code: err.code || 'INVALID_FILE_UPLOAD',
+        error: err.message || 'Invalid logo file upload.',
+        message: err.message || 'Invalid logo file upload.',
+        ok: false,
+        success: false,
+      });
+      return;
+    }
+    next();
+  });
+}
+
+router.get('/canvases/my-designs', canvasReadRateLimiter, requireAuth, asyncHandler(listMyDesignsHandler));
+router.post('/canvases/my-designs/report-pdf', canvasReadRateLimiter, requireAuth, asyncHandler(exportMyDesignsPdfHandler));
+router.get('/canvases/my-designs/:placementUuid/preview', canvasReadRateLimiter, requireAuth, asyncHandler(getMyDesignPreviewHandler));
+router.patch('/canvases/my-designs/:placementUuid', canvasPaymentRateLimiter, requireAuth, asyncHandler(updateMyDesignMetadataHandler));
+router.delete('/canvases/my-designs', canvasPaymentRateLimiter, requireAuth, asyncHandler(deleteMyDesignsHandler));
+router.post('/canvases/placements/:placementUuid/event', canvasEventRateLimiter, asyncHandler(recordCanvasPlacementEventHandler));
+
+router.get('/canvases', canvasReadRateLimiter, asyncHandler(listCanvasesHandler));
+router.get('/canvases/:uuid', canvasReadRateLimiter, asyncHandler(getCanvasByUuidHandler));
+router.get('/canvases/:uuid/preview', canvasReadRateLimiter, asyncHandler(getCanvasPreviewHandler));
+router.post(
+  '/canvases/:uuid/placements/create-intent',
+  canvasPaymentRateLimiter,
+  requireAuth,
+  handleCanvasLogoUpload,
+  asyncHandler(createCanvasPlacementIntentHandler)
+);
+router.post(
+  '/canvases/:uuid/placements/confirm',
+  canvasPaymentRateLimiter,
+  requireAuth,
+  asyncHandler(confirmCanvasPlacementHandler)
+);
+router.post(
+  '/canvases/:uuid/placements/:placementUuid/cancel',
+  canvasPaymentRateLimiter,
+  requireAuth,
+  asyncHandler(cancelCanvasPlacementHandler)
+);
+
+export default router;

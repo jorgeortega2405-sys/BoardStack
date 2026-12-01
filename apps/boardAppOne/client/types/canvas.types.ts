@@ -1,0 +1,164 @@
+interface CanvasPixel {
+  color: string;
+  placement_id?: number | null;
+  x: number;
+  y: number;
+}
+
+interface CanvasPlacementPublic {
+  height: number;
+  id: number;
+  link_url: string | null;
+  title: string | null;
+  uuid: string;
+  width: number;
+  x: number;
+  y: number;
+}
+
+interface CanvasSummary {
+  background_color: string;
+  created_at: string;
+  description: string | null;
+  height: number;
+  name: string;
+  price_per_pixel_cents: number;
+  updated_at: string;
+  uuid: string;
+  width: number;
+}
+
+interface CanvasListResponse {
+  canvases?: CanvasSummary[];
+  error?: string;
+  ok: boolean;
+}
+
+interface CanvasDetailResponse {
+  canvas?: CanvasSummary;
+  error?: string;
+  ok: boolean;
+  placements?: CanvasPlacementPublic[];
+  pixels?: CanvasPixel[];
+}
+
+interface CanvasPlacementIntentResponse {
+  amountCents?: number;
+  canvasUuid?: string;
+  clientSecret?: string;
+  code?: string;
+  currency?: string;
+  discountCents?: number;
+  discountPercent?: number;
+  effectivePricePerPixelCents?: number;
+  error?: string;
+  ok: boolean;
+  paymentIntentId?: string;
+  pixelCount?: number;
+  placementUuid?: string;
+  pricePerPixelCents?: number;
+  publishableKey?: string;
+  s3Url?: string;
+  subtotalCents?: number;
+}
+
+interface CanvasPlacementConfirmResponse {
+  code?: string;
+  error?: string;
+  ok: boolean;
+  pixelCount?: number;
+  pixels?: CanvasPixel[];
+  placement?: CanvasPlacementPublic;
+  placementUuid?: string;
+  s3Url?: string;
+}
+
+interface CanvasDrawerState {
+  amountCents: number;
+  canBuy: boolean;
+  discountCents: number;
+  discountPercent: number;
+  effectivePricePerPixelCents: number;
+  fileName: string;
+  height: number;
+  isAuthenticated: boolean;
+  isInvalidLink: boolean;
+  isOutOfBounds: boolean;
+  linkUrl: string;
+  overlapCount: number;
+  pixelCount: number;
+  pricePerPixelCents: number;
+  subtotalCents: number;
+  title: string;
+  width: number;
+  x: number;
+  y: number;
+}
+
+interface CanvasDrawerHandlers {
+  onBuySpace: () => void;
+  onClearPlacement: () => void;
+  onFileSelected: (file: File) => void;
+  onMetadataChange: (meta: { linkUrl: string; title: string }) => void;
+}
+
+interface UserCanvasDesignItem {
+  amount_cents: number;
+  canvas_name: string;
+  canvas_uuid: string;
+  click_count: number | null;
+  completed_at: string | null;
+  created_at: string;
+  discount_percent: number;
+  height: number;
+  hover_count: number | null;
+  link_url: string | null;
+  pixel_count: number;
+  redirect_count: number | null;
+  title: string | null;
+  uuid: string;
+  width: number;
+  x: number;
+  y: number;
+}
+
+interface UserCanvasDesignsResponse {
+  designs?: UserCanvasDesignItem[];
+  error?: string;
+  isPro?: boolean;
+  ok: boolean;
+}
+
+interface DeleteUserCanvasDesignsResponse {
+  deletedCount?: number;
+  deletedUuids?: string[];
+  error?: string;
+  ok: boolean;
+}
+
+interface UpdateUserCanvasDesignResponse {
+  code?: string;
+  design?: {
+    link_url: string | null;
+    title: string | null;
+    uuid: string;
+  };
+  error?: string;
+  ok: boolean;
+}
+
+export type {
+  CanvasDetailResponse,
+  CanvasDrawerHandlers,
+  CanvasDrawerState,
+  CanvasListResponse,
+  CanvasPixel,
+  CanvasPlacementConfirmResponse,
+  CanvasPlacementIntentResponse,
+  CanvasPlacementPublic,
+  CanvasSummary,
+  DeleteUserCanvasDesignsResponse,
+  UpdateUserCanvasDesignResponse,
+  UserCanvasDesignItem,
+  UserCanvasDesignsResponse
+};

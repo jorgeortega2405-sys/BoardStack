@@ -1,0 +1,1284 @@
+import { appPool, centralPool } from '../config/database.config.js';
+import {
+  buildDesignsAnalyticsPdf,
+  type DesignsAnalyticsPdfLabels,
+  type DesignsAnalyticsPdfRow,
+} from '../utils/pdf.util.js';
+import type {
+  CanvasPixel,
+  CanvasPlacementConfirmResult,
+  CanvasPlacementEventType,
+  CanvasPlacementIntentResult,
+  CanvasPlacementPublic,
+  CanvasPlacementRect,
+  CanvasPricingSummary,
+  CanvasSummary,
+  DeleteUserCanvasDesignsResult,
+  UpdateUserCanvasDesignResult,
+  UserCanvasDesignItem,
+  UserCanvasDesignsResult,
+} from '../types/canvas.types.js';
+import { config } from '../config/env.config.js';
+import crypto from 'crypto';
+import { deleteFromS3, sanitizeAndUploadToS3 } from './s3.service.js';
+import { encodeRgbPng, parseHexColorToRgb } from '../utils/png.util.js';
+import { getRedisClient, isRedisReady } from '../config/redis.config.js';
+import { getUserSubscriptionInfo } from './subscription.service.js';
+import { logger } from '../utils/logger.js';
+import type { RowDataPacket } from 'mysql2';
+import Stripe from 'stripe';
+
+const CANVAS_LOCK_TTL_MS = 12000;
+const CANVAS_UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DEFAULT_PRICE_PER_PIXEL_CENTS = 50;
+const HEX_COLOR_REGEX = /^#[0-9a-f]{6}$/i;
+const MAX_PLACEMENT_PIXELS = 25000;
+const MAX_STRIPE_CENTS = 99999900;
+const MIN_STRIPE_CENTS = 50;
+const RESERVATION_TTL_MINUTES = 10;
+
+const stripe = new Stripe(config.stripe.secretKey || '', {
+  apiVersion: '2025-02-24.acacia' as any,
+});
+
+class CanvasPlacementError extends Error {
+  public readonly code: string;
+  public readonly statusCode: number;
+
+  constructor(message: string, code: string, statusCode = 400) {
+    super(message);
+    this.name = 'CanvasPlacementError';
+    this.code = code;
+    this.statusCode = statusCode;
+  }
+}
+
+function isValidCanvasUuid(uuid: string): boolean {
+  return CANVAS_UUID_REGEX.test(uuid);
+}
+
+function getCanvasVolumeDiscountPercent(pixelCount: number): number {
+  if (pixelCount >= 5000) return 75;
+  if (pixelCount >= 2000) return 60;
+  if (pixelCount >= 500) return 40;
+  if (pixelCount >= 100) return 20;
+  return 0;
+}
+
+function calculateCanvasPlacementPricing(
+  pixelCount: number,
+  basePricePerPixelCents: number
+): CanvasPricingSummary {
+  const safePixelCount = Math.max(0, Math.floor(pixelCount));
+  const pricePerPixelCents = Math.max(1, Math.floor(basePricePerPixelCents || DEFAULT_PRICE_PER_PIXEL_CENTS));
+  const subtotalCents = safePixelCount * pricePerPixelCents;
+  const discountPercent = getCanvasVolumeDiscountPercent(safePixelCount);
+  const discountedCents = Math.round((subtotalCents * (100 - discountPercent)) / 100);
+  const amountCents = safePixelCount > 0 ? Math.max(MIN_STRIPE_CENTS, discountedCents) : 0;
+  const discountCents = Math.max(0, subtotalCents - amountCents);
+  const effectivePricePerPixelCents = safePixelCount > 0
+    ? Number((amountCents / safePixelCount).toFixed(2))
+    : pricePerPixelCents;
+
+  return {
+    amountCents,
+    discountCents,
+    discountPercent,
+    effectivePricePerPixelCents,
+    pixelCount: safePixelCount,
+    pricePerPixelCents,
+    subtotalCents,
+  };
+}
+
+function normalizePlacementTitle(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.replace(/[\0\r\n\t]+/g, ' ').trim();
+  if (!cleaned) return null;
+  return cleaned.slice(0, 120);
+}
+
+function normalizePlacementLinkUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  const candidate = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) ? trimmed : `https://${trimmed}`;
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    throw new CanvasPlacementError('Invalid website URL. Please provide a valid http or https link.', 'INVALID_LINK_URL', 400);
+  }
+
+  const isHttp = parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  const hasValidHost = Boolean(parsed.hostname) && (parsed.hostname.includes('.') || parsed.hostname === 'localhost');
+  if (!isHttp || !hasValidHost || parsed.href.length > 512) {
+    throw new CanvasPlacementError('Invalid website URL. Please provide a valid http or https link.', 'INVALID_LINK_URL', 400);
+  }
+
+  return parsed.href;
+}
+
+async function listPublicCanvases(): Promise<CanvasSummary[]> {
+  const [rows] = await appPool.execute<RowDataPacket[]>(
+    'SELECT uuid, name, description, width, height, background_color, price_per_pixel_cents, created_at, updated_at FROM canvases WHERE is_public = TRUE AND is_active = TRUE ORDER BY created_at ASC, id ASC'
+  );
+  return rows.map((row) => ({
+    background_color: String(row.background_color || '#FFFFFF'),
+    created_at: String(row.created_at),
+    description: row.description ? String(row.description) : null,
+    height: Number(row.height),
+    name: String(row.name),
+    price_per_pixel_cents: Number(row.price_per_pixel_cents) || DEFAULT_PRICE_PER_PIXEL_CENTS,
+    updated_at: String(row.updated_at),
+    uuid: String(row.uuid),
+    width: Number(row.width),
+  }));
+}
+
+async function getCanvasWithPixelsByUuid(
+  uuid: string
+): Promise<{ canvas: CanvasSummary; placements: CanvasPlacementPublic[]; pixels: CanvasPixel[] } | null> {
+  const [canvasRows] = await appPool.execute<RowDataPacket[]>(
+    'SELECT id, uuid, name, description, width, height, background_color, price_per_pixel_cents, created_at, updated_at FROM canvases WHERE uuid = ? AND is_active = TRUE LIMIT 1',
+    [uuid]
+  );
+
+  if (canvasRows.length === 0) {
+    return null;
+  }
+
+  const row = canvasRows[0];
+  const canvasId = Number(row.id);
+
+  const [[pixelRows], [placementRows]] = await Promise.all([
+    appPool.execute<RowDataPacket[]>(
+      'SELECT x, y, color, placement_id FROM canvas_pixels WHERE canvas_id = ?',
+      [canvasId]
+    ),
+    appPool.execute<RowDataPacket[]>(
+      'SELECT id, uuid, title, link_url, x, y, width, height FROM canvas_placements WHERE canvas_id = ? AND status = ? ORDER BY id ASC',
+      [canvasId, 'completed']
+    ),
+  ]);
+
+  const canvas: CanvasSummary = {
+    background_color: String(row.background_color || '#FFFFFF'),
+    created_at: String(row.created_at),
+    description: row.description ? String(row.description) : null,
+    height: Number(row.height),
+    name: String(row.name),
+    price_per_pixel_cents: Number(row.price_per_pixel_cents) || DEFAULT_PRICE_PER_PIXEL_CENTS,
+    updated_at: String(row.updated_at),
+    uuid: String(row.uuid),
+    width: Number(row.width),
+  };
+
+  const placements: CanvasPlacementPublic[] = placementRows.map((pl) => ({
+    height: Number(pl.height),
+    id: Number(pl.id),
+    link_url: pl.link_url ? String(pl.link_url) : null,
+    title: pl.title ? String(pl.title) : null,
+    uuid: String(pl.uuid),
+    width: Number(pl.width),
+    x: Number(pl.x),
+    y: Number(pl.y),
+  }));
+
+  const pixels: CanvasPixel[] = pixelRows.map((p) => ({
+    color: String(p.color),
+    placement_id: p.placement_id ? Number(p.placement_id) : null,
+    x: Number(p.x),
+    y: Number(p.y),
+  }));
+
+  return { canvas, placements, pixels };
+}
+
+async function renderCanvasPreviewPngByUuid(
+  uuid: string
+): Promise<{ png: Buffer; updatedAt: string } | null> {
+  const data = await getCanvasWithPixelsByUuid(uuid);
+  if (!data) {
+    return null;
+  }
+
+  const width = Math.max(1, data.canvas.width);
+  const height = Math.max(1, data.canvas.height);
+  const [bgR, bgG, bgB] = parseHexColorToRgb(data.canvas.background_color);
+  const rgbBuffer = new Uint8Array(width * height * 3);
+
+  for (let i = 0; i < width * height; i += 1) {
+    const offset = i * 3;
+    rgbBuffer[offset] = bgR;
+    rgbBuffer[offset + 1] = bgG;
+    rgbBuffer[offset + 2] = bgB;
+  }
+
+  for (const pixel of data.pixels) {
+    if (pixel.x < 0 || pixel.x >= width || pixel.y < 0 || pixel.y >= height) {
+      continue;
+    }
+    const [r, g, b] = parseHexColorToRgb(pixel.color);
+    const offset = (pixel.y * width + pixel.x) * 3;
+    rgbBuffer[offset] = r;
+    rgbBuffer[offset + 1] = g;
+    rgbBuffer[offset + 2] = b;
+  }
+
+  return {
+    png: encodeRgbPng(width, height, rgbBuffer),
+    updatedAt: data.canvas.updated_at,
+  };
+}
+
+function validatePlacementPixels(
+  rawPixels: unknown,
+  rect: CanvasPlacementRect,
+  boardWidth: number,
+  boardHeight: number
+): CanvasPixel[] {
+  if (
+    !Number.isInteger(rect.x) ||
+    !Number.isInteger(rect.y) ||
+    !Number.isInteger(rect.width) ||
+    !Number.isInteger(rect.height) ||
+    rect.width < 1 ||
+    rect.height < 1 ||
+    rect.x < 0 ||
+    rect.y < 0 ||
+    rect.x + rect.width > boardWidth ||
+    rect.y + rect.height > boardHeight
+  ) {
+    throw new CanvasPlacementError('Placement bounds are outside the canvas dimensions.', 'INVALID_BOUNDS', 400);
+  }
+
+  if (!Array.isArray(rawPixels) || rawPixels.length === 0) {
+    throw new CanvasPlacementError('At least one visible pixel is required.', 'EMPTY_PIXELS', 400);
+  }
+
+  if (rawPixels.length > rect.width * rect.height || rawPixels.length > MAX_PLACEMENT_PIXELS) {
+    throw new CanvasPlacementError('Pixel count exceeds the allowed placement bounds.', 'PIXEL_LIMIT_EXCEEDED', 400);
+  }
+
+  const maxRectX = rect.x + rect.width - 1;
+  const maxRectY = rect.y + rect.height - 1;
+  const seen = new Set<string>();
+  const normalized: CanvasPixel[] = [];
+
+  for (const item of rawPixels) {
+    if (!item || typeof item !== 'object') {
+      throw new CanvasPlacementError('Invalid pixel entry.', 'INVALID_PIXEL', 400);
+    }
+
+    const px = Number((item as any).x);
+    const py = Number((item as any).y);
+    const rawColor = typeof (item as any).color === 'string' ? (item as any).color.trim() : '';
+
+    if (
+      !Number.isInteger(px) ||
+      !Number.isInteger(py) ||
+      px < rect.x ||
+      px > maxRectX ||
+      py < rect.y ||
+      py > maxRectY
+    ) {
+      throw new CanvasPlacementError('Pixel coordinates fall outside the selected rectangle.', 'PIXEL_OUT_OF_BOUNDS', 400);
+    }
+
+    if (!HEX_COLOR_REGEX.test(rawColor)) {
+      throw new CanvasPlacementError('Invalid pixel color format.', 'INVALID_COLOR', 400);
+    }
+
+    const key = `${px},${py}`;
+    if (seen.has(key)) {
+      throw new CanvasPlacementError('Duplicate pixel coordinates detected.', 'DUPLICATE_PIXEL', 400);
+    }
+    seen.add(key);
+
+    normalized.push({
+      color: rawColor.toUpperCase(),
+      x: px,
+      y: py,
+    });
+  }
+
+  return normalized;
+}
+
+async function withCanvasLock<T>(canvasUuid: string, fn: () => Promise<T>): Promise<T> {
+  if (!isRedisReady()) {
+    return fn();
+  }
+
+  const redis = getRedisClient();
+  const lockKey = `canvas:lock:${canvasUuid}`;
+  const lockToken = crypto.randomUUID();
+  const deadline = Date.now() + 3000;
+  let acquired = false;
+
+  while (Date.now() < deadline) {
+    try {
+      const res = await redis.set(lockKey, lockToken, 'PX', CANVAS_LOCK_TTL_MS, 'NX');
+      if (res === 'OK') {
+        acquired = true;
+        break;
+      }
+    } catch {
+      return fn();
+    }
+    await new Promise((resolve) => setTimeout(resolve, 60));
+  }
+
+  if (!acquired) {
+    throw new CanvasPlacementError(
+      'Another placement operation is currently processing on this canvas. Please try again in a moment.',
+      'CANVAS_BUSY',
+      429
+    );
+  }
+
+  try {
+    return await fn();
+  } finally {
+    try {
+      await redis.eval(
+        "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+        1,
+        lockKey,
+        lockToken
+      );
+    } catch {}
+  }
+}
+
+async function createCanvasPlacementIntent(params: {
+  canvasUuid: string;
+  fileBuffer: Buffer;
+  linkUrl?: unknown;
+  originalName: string;
+  pixels: unknown;
+  rect: CanvasPlacementRect;
+  title?: unknown;
+  userEmail: string;
+  userId: number;
+}): Promise<CanvasPlacementIntentResult> {
+  const normalizedTitle = normalizePlacementTitle(params.title);
+  const normalizedLinkUrl = normalizePlacementLinkUrl(params.linkUrl);
+
+  return withCanvasLock(params.canvasUuid, async () => {
+    const conn = await appPool.getConnection();
+    let rollbackHandled = false;
+    let uploadedS3Key = '';
+    let createdPaymentIntentId = '';
+    const supersededItems: Array<{ paymentIntentId: string | null; s3Key: string | null }> = [];
+
+    try {
+      await conn.beginTransaction();
+
+      const [canvasRows] = await conn.query<RowDataPacket[]>(
+        'SELECT id, uuid, name, width, height, price_per_pixel_cents FROM canvases WHERE uuid = ? AND is_active = TRUE LIMIT 1 FOR UPDATE',
+        [params.canvasUuid]
+      );
+
+      if (canvasRows.length === 0) {
+        await conn.rollback();
+        rollbackHandled = true;
+        throw new CanvasPlacementError('Canvas not found.', 'CANVAS_NOT_FOUND', 404);
+      }
+
+      const canvas = canvasRows[0];
+      const canvasId = Number(canvas.id);
+      const boardWidth = Number(canvas.width);
+      const boardHeight = Number(canvas.height);
+
+      const normalizedPixels = validatePlacementPixels(params.pixels, params.rect, boardWidth, boardHeight);
+      const pixelKeySet = new Set(normalizedPixels.map((px) => `${px.x},${px.y}`));
+
+      await conn.query(
+        'UPDATE canvas_placements SET status = ? WHERE canvas_id = ? AND status = ? AND reserved_until IS NOT NULL AND reserved_until <= NOW()',
+        ['expired', canvasId, 'pending']
+      );
+
+      const maxX = params.rect.x + params.rect.width - 1;
+      const maxY = params.rect.y + params.rect.height - 1;
+
+      const [existingRows] = await conn.query<RowDataPacket[]>(
+        'SELECT x, y FROM canvas_pixels WHERE canvas_id = ? AND x BETWEEN ? AND ? AND y BETWEEN ? AND ? FOR UPDATE',
+        [canvasId, params.rect.x, maxX, params.rect.y, maxY]
+      );
+
+      if (existingRows.length > 0) {
+        for (const row of existingRows) {
+          if (pixelKeySet.has(`${Number(row.x)},${Number(row.y)}`)) {
+            await conn.rollback();
+            rollbackHandled = true;
+            throw new CanvasPlacementError('Selected area overlaps already occupied pixels.', 'PIXEL_OVERLAP', 409);
+          }
+        }
+      }
+
+      const [pendingRows] = await conn.query<RowDataPacket[]>(
+        `SELECT id, user_id, pixels_json, stripe_payment_intent_id, s3_key
+         FROM canvas_placements
+         WHERE canvas_id = ?
+           AND status = ?
+           AND (reserved_until IS NULL OR reserved_until > NOW())
+           AND x <= ?
+           AND (x + width - 1) >= ?
+           AND y <= ?
+           AND (y + height - 1) >= ?
+         FOR UPDATE`,
+        [canvasId, 'pending', maxX, params.rect.x, maxY, params.rect.y]
+      );
+
+      for (const pending of pendingRows) {
+        let pendingPixels: CanvasPixel[] = [];
+        try {
+          const parsed = JSON.parse(String(pending.pixels_json || '[]'));
+          if (Array.isArray(parsed)) {
+            pendingPixels = parsed;
+          }
+        } catch {}
+
+        let intersects = false;
+        for (const px of pendingPixels) {
+          if (pixelKeySet.has(`${Number(px.x)},${Number(px.y)}`)) {
+            intersects = true;
+            break;
+          }
+        }
+
+        if (!intersects) {
+          continue;
+        }
+
+        if (Number(pending.user_id) !== params.userId) {
+          await conn.rollback();
+          rollbackHandled = true;
+          throw new CanvasPlacementError(
+            'Selected pixels are currently reserved by another checkout in progress. Please try again in a few minutes or choose another area.',
+            'PIXELS_RESERVED',
+            409
+          );
+        }
+
+        await conn.query(
+          'UPDATE canvas_placements SET status = ?, reserved_until = NULL WHERE id = ?',
+          ['cancelled', Number(pending.id)]
+        );
+        supersededItems.push({
+          paymentIntentId: pending.stripe_payment_intent_id ? String(pending.stripe_payment_intent_id) : null,
+          s3Key: pending.s3_key ? String(pending.s3_key) : null,
+        });
+      }
+
+      const basePricePerPixelCents = Number(canvas.price_per_pixel_cents) || DEFAULT_PRICE_PER_PIXEL_CENTS;
+      const pricing = calculateCanvasPlacementPricing(normalizedPixels.length, basePricePerPixelCents);
+
+      if (pricing.amountCents < MIN_STRIPE_CENTS || pricing.amountCents > MAX_STRIPE_CENTS) {
+        await conn.rollback();
+        rollbackHandled = true;
+        throw new CanvasPlacementError('Calculated payment amount is outside supported limits.', 'INVALID_AMOUNT', 400);
+      }
+
+      const uploadResult = await sanitizeAndUploadToS3({
+        allowedCategories: ['image'],
+        allowedMimeTypes: ['image/png', 'image/svg+xml'],
+        body: params.fileBuffer,
+        folder: `canvases/${String(canvas.uuid)}/logos`,
+        maxSizeBytes: 5 * 1024 * 1024,
+        originalName: params.originalName,
+        prefix: 'logo',
+      });
+      uploadedS3Key = uploadResult.key;
+
+      const placementUuid = crypto.randomUUID();
+      const paymentIntent = await stripe.paymentIntents.create(
+        {
+          amount: pricing.amountCents,
+          automatic_payment_methods: { enabled: true },
+          currency: 'usd',
+          description: `BoardStack Canvas "${String(canvas.name)}" - ${normalizedPixels.length} pixels`,
+          metadata: {
+            canvasId: String(canvasId),
+            canvasUuid: String(canvas.uuid),
+            discountPercent: String(pricing.discountPercent),
+            pixelCount: String(normalizedPixels.length),
+            placementUuid,
+            subtotalCents: String(pricing.subtotalCents),
+            type: 'canvas_placement',
+            userId: String(params.userId),
+          },
+          receipt_email: params.userEmail || undefined,
+        },
+        {
+          idempotencyKey: `canvas_pi_${placementUuid}`,
+        }
+      );
+      createdPaymentIntentId = paymentIntent.id;
+
+      if (!paymentIntent.client_secret) {
+        throw new CanvasPlacementError('Unable to initialize payment intent.', 'STRIPE_INIT_FAILED', 500);
+      }
+
+      await conn.query(
+        `INSERT INTO canvas_placements
+         (uuid, canvas_id, user_id, title, link_url, original_filename, mime_type, s3_key, s3_url, file_size_bytes, x, y, width, height, pixel_count, price_per_pixel_cents, subtotal_cents, discount_percent, amount_cents, currency, status, stripe_payment_intent_id, pixels_json, reserved_until)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'USD', 'pending', ?, ?, DATE_ADD(NOW(), INTERVAL ? MINUTE))`,
+        [
+          placementUuid,
+          canvasId,
+          params.userId,
+          normalizedTitle,
+          normalizedLinkUrl,
+          uploadResult.sanitized.originalName,
+          uploadResult.sanitized.detectedMimeType,
+          uploadResult.key,
+          uploadResult.url,
+          uploadResult.sanitized.size,
+          params.rect.x,
+          params.rect.y,
+          params.rect.width,
+          params.rect.height,
+          normalizedPixels.length,
+          pricing.pricePerPixelCents,
+          pricing.subtotalCents,
+          pricing.discountPercent,
+          pricing.amountCents,
+          paymentIntent.id,
+          JSON.stringify(normalizedPixels),
+          RESERVATION_TTL_MINUTES,
+        ]
+      );
+
+      await conn.commit();
+
+      if (supersededItems.length > 0) {
+        await Promise.allSettled(
+          supersededItems.flatMap((item) => {
+            const jobs: Promise<any>[] = [];
+            if (item.paymentIntentId) {
+              jobs.push(stripe.paymentIntents.cancel(item.paymentIntentId).catch(() => {}));
+            }
+            if (item.s3Key) {
+              jobs.push(deleteFromS3(item.s3Key));
+            }
+            return jobs;
+          })
+        );
+      }
+
+      return {
+        amountCents: pricing.amountCents,
+        canvasUuid: String(canvas.uuid),
+        clientSecret: paymentIntent.client_secret,
+        currency: 'USD',
+        discountCents: pricing.discountCents,
+        discountPercent: pricing.discountPercent,
+        effectivePricePerPixelCents: pricing.effectivePricePerPixelCents,
+        paymentIntentId: paymentIntent.id,
+        pixelCount: normalizedPixels.length,
+        placementUuid,
+        pricePerPixelCents: pricing.pricePerPixelCents,
+        publishableKey: config.stripe.publishableKey,
+        s3Url: uploadResult.url,
+        subtotalCents: pricing.subtotalCents,
+      };
+    } catch (err) {
+      if (!rollbackHandled) {
+        try {
+          await conn.rollback();
+        } catch {}
+      }
+      if (createdPaymentIntentId) {
+        await stripe.paymentIntents.cancel(createdPaymentIntentId).catch(() => {});
+      }
+      if (uploadedS3Key) {
+        await deleteFromS3(uploadedS3Key).catch(() => {});
+      }
+      throw err;
+    } finally {
+      conn.release();
+    }
+  });
+}
+
+async function cancelCanvasPlacementIntent(params: {
+  canvasUuid: string;
+  placementUuid: string;
+  userId: number;
+}): Promise<{ cancelled: boolean; ok: boolean }> {
+  if (!isValidCanvasUuid(params.canvasUuid) || !isValidCanvasUuid(params.placementUuid)) {
+    throw new CanvasPlacementError('Invalid placement or canvas identifier.', 'INVALID_UUID', 400);
+  }
+
+  const [rows] = await appPool.execute<RowDataPacket[]>(
+    `SELECT p.id, p.status, p.s3_key, p.stripe_payment_intent_id
+     FROM canvas_placements p
+     INNER JOIN canvases c ON c.id = p.canvas_id
+     WHERE p.uuid = ? AND c.uuid = ? AND p.user_id = ?
+     LIMIT 1`,
+    [params.placementUuid, params.canvasUuid, params.userId]
+  );
+
+  if (rows.length === 0) {
+    return { cancelled: false, ok: true };
+  }
+
+  const row = rows[0];
+  if (row.status !== 'pending') {
+    return { cancelled: false, ok: true };
+  }
+
+  await appPool.execute(
+    'UPDATE canvas_placements SET status = ?, reserved_until = NULL WHERE id = ? AND status = ?',
+    ['cancelled', Number(row.id), 'pending']
+  );
+
+  if (row.stripe_payment_intent_id) {
+    await stripe.paymentIntents.cancel(String(row.stripe_payment_intent_id)).catch(() => {});
+  }
+  if (row.s3_key) {
+    await deleteFromS3(String(row.s3_key)).catch(() => {});
+  }
+
+  return { cancelled: true, ok: true };
+}
+
+async function confirmCanvasPlacementPayment(params: {
+  canvasUuid: string;
+  paymentIntentId: string;
+  placementUuid: string;
+  userId: number;
+}): Promise<CanvasPlacementConfirmResult> {
+  const intent = await stripe.paymentIntents.retrieve(params.paymentIntentId);
+
+  if (intent.status !== 'succeeded' && intent.status !== 'processing') {
+    throw new CanvasPlacementError(
+      `Payment has not succeeded yet (status: ${intent.status}).`,
+      'PAYMENT_NOT_SUCCEEDED',
+      400
+    );
+  }
+
+  if (
+    intent.metadata?.type !== 'canvas_placement' ||
+    intent.metadata?.canvasUuid !== params.canvasUuid ||
+    intent.metadata?.placementUuid !== params.placementUuid ||
+    intent.metadata?.userId !== String(params.userId)
+  ) {
+    throw new CanvasPlacementError('Payment intent metadata mismatch.', 'PAYMENT_METADATA_MISMATCH', 403);
+  }
+
+  return withCanvasLock(params.canvasUuid, async () => {
+    const conn = await appPool.getConnection();
+    let rollbackHandled = false;
+
+    try {
+      await conn.beginTransaction();
+
+      const [canvasLockRows] = await conn.query<RowDataPacket[]>(
+        'SELECT id FROM canvases WHERE uuid = ? LIMIT 1 FOR UPDATE',
+        [params.canvasUuid]
+      );
+
+      if (canvasLockRows.length === 0) {
+        await conn.rollback();
+        rollbackHandled = true;
+        throw new CanvasPlacementError('Canvas not found.', 'CANVAS_NOT_FOUND', 404);
+      }
+
+      const [placementRows] = await conn.query<RowDataPacket[]>(
+        `SELECT p.id, p.uuid, p.canvas_id, p.user_id, p.title, p.link_url, p.x, p.y, p.width, p.height, p.status, p.s3_key, p.s3_url, p.amount_cents, p.currency, p.stripe_payment_intent_id, p.pixels_json
+         FROM canvas_placements p
+         INNER JOIN canvases c ON c.id = p.canvas_id
+         WHERE p.uuid = ? AND c.uuid = ?
+         LIMIT 1
+         FOR UPDATE`,
+        [params.placementUuid, params.canvasUuid]
+      );
+
+      if (placementRows.length === 0) {
+        await conn.rollback();
+        rollbackHandled = true;
+        throw new CanvasPlacementError('Placement record not found.', 'PLACEMENT_NOT_FOUND', 404);
+      }
+
+      const placement = placementRows[0];
+      if (Number(placement.user_id) !== params.userId) {
+        await conn.rollback();
+        rollbackHandled = true;
+        throw new CanvasPlacementError('Placement does not belong to the authenticated user.', 'PLACEMENT_FORBIDDEN', 403);
+      }
+
+      if (placement.stripe_payment_intent_id !== params.paymentIntentId) {
+        await conn.rollback();
+        rollbackHandled = true;
+        throw new CanvasPlacementError('Payment intent does not match placement.', 'PAYMENT_MISMATCH', 403);
+      }
+
+      if (placement.status === 'refunded') {
+        await conn.rollback();
+        rollbackHandled = true;
+        throw new CanvasPlacementError(
+          'Selected pixels were claimed by another user. Payment has been refunded.',
+          'PIXEL_OVERLAP_REFUNDED',
+          409
+        );
+      }
+
+      const placementId = Number(placement.id);
+      const parsedPixels = (JSON.parse(String(placement.pixels_json || '[]')) as CanvasPixel[]).map((px) => ({
+        ...px,
+        placement_id: placementId,
+      }));
+
+      const publicPlacement: CanvasPlacementPublic = {
+        height: Number(placement.height),
+        id: placementId,
+        link_url: placement.link_url ? String(placement.link_url) : null,
+        title: placement.title ? String(placement.title) : null,
+        uuid: String(placement.uuid),
+        width: Number(placement.width),
+        x: Number(placement.x),
+        y: Number(placement.y),
+      };
+
+      const amountDollars = (Number(placement.amount_cents || 0) / 100).toFixed(2);
+      const currency = String(placement.currency || 'USD').toUpperCase();
+      const billingPeriod = `pixels:${parsedPixels.length}`;
+
+      if (placement.status === 'completed') {
+        await conn.query(
+          `INSERT IGNORE INTO purchases
+           (user_id, plan_id, billing_type, billing_period, amount_total, currency, status, stripe_payment_intent_id)
+           VALUES (?, 'canvas_space', 'one_time', ?, ?, ?, 'completed', ?)`,
+          [params.userId, billingPeriod, amountDollars, currency, params.paymentIntentId]
+        );
+        await conn.commit();
+        return {
+          ok: true,
+          pixelCount: parsedPixels.length,
+          pixels: parsedPixels,
+          placement: publicPlacement,
+          placementUuid: String(placement.uuid),
+          s3Url: String(placement.s3_url),
+        };
+      }
+
+      const canvasId = Number(placement.canvas_id);
+      const rectX = Number(placement.x);
+      const rectY = Number(placement.y);
+      const rectW = Number(placement.width);
+      const rectH = Number(placement.height);
+
+      const [existingRows] = await conn.query<RowDataPacket[]>(
+        'SELECT x, y FROM canvas_pixels WHERE canvas_id = ? AND x BETWEEN ? AND ? AND y BETWEEN ? AND ? FOR UPDATE',
+        [canvasId, rectX, rectX + rectW - 1, rectY, rectY + rectH - 1]
+      );
+
+      let hasOverlap = false;
+      if (existingRows.length > 0) {
+        const occupied = new Set<string>();
+        for (const row of existingRows) {
+          occupied.add(`${Number(row.x)},${Number(row.y)}`);
+        }
+        for (const pixel of parsedPixels) {
+          if (occupied.has(`${pixel.x},${pixel.y}`)) {
+            hasOverlap = true;
+            break;
+          }
+        }
+      }
+
+      const handleOverlapRefund = async (): Promise<never> => {
+        await conn.rollback();
+        rollbackHandled = true;
+
+        await appPool.execute(
+          'UPDATE canvas_placements SET status = ?, reserved_until = NULL WHERE id = ?',
+          ['refunded', placementId]
+        );
+
+        try {
+          await stripe.refunds.create(
+            {
+              payment_intent: params.paymentIntentId,
+              reason: 'duplicate',
+            },
+            {
+              idempotencyKey: `canvas_overlap_refund_${params.paymentIntentId}`,
+            }
+          );
+        } catch (refundErr) {
+          logger.app.error('[Canvas] Automatic refund failed after overlap:', refundErr);
+        }
+
+        await appPool.execute(
+          `INSERT INTO purchases
+           (user_id, plan_id, billing_type, billing_period, amount_total, currency, status, stripe_payment_intent_id)
+           VALUES (?, 'canvas_space', 'one_time', ?, ?, ?, 'refunded', ?)
+           ON DUPLICATE KEY UPDATE status = VALUES(status)`,
+          [params.userId, billingPeriod, amountDollars, currency, params.paymentIntentId]
+        );
+
+        if (placement.s3_key) {
+          await deleteFromS3(String(placement.s3_key)).catch(() => {});
+        }
+
+        throw new CanvasPlacementError(
+          'Selected pixels were claimed by another user. Payment has been refunded.',
+          'PIXEL_OVERLAP_REFUNDED',
+          409
+        );
+      };
+
+      if (hasOverlap) {
+        return await handleOverlapRefund();
+      }
+
+      const chunkSize = 500;
+      const ownerId = placement.user_id ? Number(placement.user_id) : null;
+
+      try {
+        for (let i = 0; i < parsedPixels.length; i += chunkSize) {
+          const chunk = parsedPixels.slice(i, i + chunkSize);
+          const placeholders = chunk.map(() => '(?, ?, ?, ?, ?, ?)').join(', ');
+          const values: any[] = [];
+          for (const px of chunk) {
+            values.push(canvasId, px.x, px.y, px.color, ownerId, placementId);
+          }
+          await conn.query(
+            `INSERT INTO canvas_pixels (canvas_id, x, y, color, user_id, placement_id) VALUES ${placeholders}`,
+            values
+          );
+        }
+      } catch (insertErr: any) {
+        if (insertErr?.code === 'ER_DUP_ENTRY' || insertErr?.errno === 1062) {
+          return await handleOverlapRefund();
+        }
+        throw insertErr;
+      }
+
+      await conn.query(
+        'UPDATE canvas_placements SET status = ?, completed_at = CURRENT_TIMESTAMP, reserved_until = NULL WHERE id = ?',
+        ['completed', placementId]
+      );
+
+      await conn.query(
+        'UPDATE canvases SET updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+        [canvasId]
+      );
+
+      await conn.query(
+        `INSERT INTO purchases
+         (user_id, plan_id, billing_type, billing_period, amount_total, currency, status, stripe_payment_intent_id)
+         VALUES (?, 'canvas_space', 'one_time', ?, ?, ?, 'completed', ?)
+         ON DUPLICATE KEY UPDATE status = VALUES(status)`,
+        [params.userId, billingPeriod, amountDollars, currency, params.paymentIntentId]
+      );
+
+      await conn.commit();
+
+      return {
+        ok: true,
+        pixelCount: parsedPixels.length,
+        pixels: parsedPixels,
+        placement: publicPlacement,
+        placementUuid: String(placement.uuid),
+        s3Url: String(placement.s3_url),
+      };
+    } catch (err) {
+      if (!rollbackHandled) {
+        try {
+          await conn.rollback();
+        } catch {}
+      }
+      throw err;
+    } finally {
+      conn.release();
+    }
+  });
+}
+
+async function recordCanvasPlacementEvent(
+  placementUuid: string,
+  eventType: CanvasPlacementEventType
+): Promise<boolean> {
+  if (!isValidCanvasUuid(placementUuid)) {
+    return false;
+  }
+
+  let column = '';
+  if (eventType === 'hover') {
+    column = 'hover_count';
+  } else if (eventType === 'click') {
+    column = 'click_count';
+  } else if (eventType === 'redirect') {
+    column = 'redirect_count';
+  } else {
+    return false;
+  }
+
+  await appPool.execute(
+    `UPDATE canvas_placements SET ${column} = ${column} + 1 WHERE uuid = ? AND status = ?`,
+    [placementUuid, 'completed']
+  );
+
+  return true;
+}
+
+async function listUserCanvasDesigns(userId: number): Promise<UserCanvasDesignsResult> {
+  const subInfo = await getUserSubscriptionInfo(userId);
+  const isPro = Boolean(subInfo.is_active && subInfo.tier === 'pro');
+
+  const [rows] = await appPool.execute<RowDataPacket[]>(
+    `SELECT
+       p.uuid,
+       p.title,
+       p.link_url,
+       p.x,
+       p.y,
+       p.width,
+       p.height,
+       p.pixel_count,
+       p.discount_percent,
+       p.amount_cents,
+       p.hover_count,
+       p.click_count,
+       p.redirect_count,
+       p.created_at,
+       p.completed_at,
+       c.uuid AS canvas_uuid,
+       c.name AS canvas_name
+     FROM canvas_placements p
+     INNER JOIN canvases c ON c.id = p.canvas_id
+     WHERE p.user_id = ? AND p.status = ?
+     ORDER BY COALESCE(p.completed_at, p.created_at) DESC, p.id DESC`,
+    [userId, 'completed']
+  );
+
+  const designs: UserCanvasDesignItem[] = rows.map((row) => ({
+    amount_cents: Number(row.amount_cents) || 0,
+    canvas_name: String(row.canvas_name || ''),
+    canvas_uuid: String(row.canvas_uuid || ''),
+    click_count: isPro ? Number(row.click_count) || 0 : null,
+    completed_at: row.completed_at ? String(row.completed_at) : null,
+    created_at: String(row.created_at || ''),
+    discount_percent: Number(row.discount_percent) || 0,
+    height: Number(row.height) || 1,
+    hover_count: isPro ? Number(row.hover_count) || 0 : null,
+    link_url: row.link_url ? String(row.link_url) : null,
+    pixel_count: Number(row.pixel_count) || 0,
+    redirect_count: isPro ? Number(row.redirect_count) || 0 : null,
+    title: row.title ? String(row.title) : null,
+    uuid: String(row.uuid || ''),
+    width: Number(row.width) || 1,
+    x: Number(row.x) || 0,
+    y: Number(row.y) || 0,
+  }));
+
+  return { designs, isPro };
+}
+
+async function renderPlacementPreviewPngByUuid(
+  placementUuid: string,
+  userId: number
+): Promise<Buffer | null> {
+  if (!isValidCanvasUuid(placementUuid)) {
+    return null;
+  }
+
+  const [rows] = await appPool.execute<RowDataPacket[]>(
+    `SELECT p.x, p.y, p.width, p.height, p.pixels_json, c.background_color
+     FROM canvas_placements p
+     INNER JOIN canvases c ON c.id = p.canvas_id
+     WHERE p.uuid = ? AND p.user_id = ? AND p.status = ?
+     LIMIT 1`,
+    [placementUuid, userId, 'completed']
+  );
+
+  if (rows.length === 0) {
+    return null;
+  }
+
+  const row = rows[0];
+  const rectX = Number(row.x) || 0;
+  const rectY = Number(row.y) || 0;
+  const width = Math.max(1, Number(row.width) || 1);
+  const height = Math.max(1, Number(row.height) || 1);
+  const [bgR, bgG, bgB] = parseHexColorToRgb(String(row.background_color || '#FFFFFF'));
+  const rgbBuffer = new Uint8Array(width * height * 3);
+
+  for (let i = 0; i < width * height; i += 1) {
+    const offset = i * 3;
+    rgbBuffer[offset] = bgR;
+    rgbBuffer[offset + 1] = bgG;
+    rgbBuffer[offset + 2] = bgB;
+  }
+
+  let parsedPixels: CanvasPixel[] = [];
+  try {
+    const raw = JSON.parse(String(row.pixels_json || '[]'));
+    if (Array.isArray(raw)) {
+      parsedPixels = raw;
+    }
+  } catch {}
+
+  for (const px of parsedPixels) {
+    const lx = Number(px.x) - rectX;
+    const ly = Number(px.y) - rectY;
+    if (lx < 0 || lx >= width || ly < 0 || ly >= height) {
+      continue;
+    }
+    const [r, g, b] = parseHexColorToRgb(String(px.color || '#000000'));
+    const offset = (ly * width + lx) * 3;
+    rgbBuffer[offset] = r;
+    rgbBuffer[offset + 1] = g;
+    rgbBuffer[offset + 2] = b;
+  }
+
+  return encodeRgbPng(width, height, rgbBuffer);
+}
+
+async function deleteUserCanvasDesigns(
+  userId: number,
+  rawUuids: unknown
+): Promise<DeleteUserCanvasDesignsResult> {
+  if (!Array.isArray(rawUuids)) {
+    throw new CanvasPlacementError('At least one valid design identifier is required.', 'INVALID_DESIGN_UUIDS', 400);
+  }
+
+  const uniqueUuids = Array.from(
+    new Set(
+      rawUuids
+        .filter((val): val is string => typeof val === 'string')
+        .map((val) => val.trim())
+        .filter((val) => isValidCanvasUuid(val))
+    )
+  ).slice(0, 50);
+
+  if (uniqueUuids.length === 0) {
+    throw new CanvasPlacementError('At least one valid design identifier is required.', 'INVALID_DESIGN_UUIDS', 400);
+  }
+
+  const conn = await appPool.getConnection();
+  let rollbackHandled = false;
+  const s3Keys: string[] = [];
+  const deletedUuids: string[] = [];
+
+  try {
+    await conn.beginTransaction();
+
+    const uuidPlaceholders = uniqueUuids.map(() => '?').join(', ');
+    const [targetRows] = await conn.query<RowDataPacket[]>(
+      `SELECT id, uuid, canvas_id, s3_key
+       FROM canvas_placements
+       WHERE user_id = ? AND status = ? AND uuid IN (${uuidPlaceholders})
+       FOR UPDATE`,
+      [userId, 'completed', ...uniqueUuids]
+    );
+
+    if (targetRows.length === 0) {
+      await conn.rollback();
+      rollbackHandled = true;
+      throw new CanvasPlacementError('No matching designs found.', 'DESIGN_NOT_FOUND', 404);
+    }
+
+    const placementIds: number[] = [];
+    const canvasIdsSet = new Set<number>();
+
+    for (const row of targetRows) {
+      placementIds.push(Number(row.id));
+      deletedUuids.push(String(row.uuid));
+      canvasIdsSet.add(Number(row.canvas_id));
+      if (row.s3_key) {
+        s3Keys.push(String(row.s3_key));
+      }
+    }
+
+    const idPlaceholders = placementIds.map(() => '?').join(', ');
+    await conn.query(
+      `DELETE FROM canvas_pixels WHERE placement_id IN (${idPlaceholders})`,
+      placementIds
+    );
+    await conn.query(
+      `DELETE FROM canvas_placements WHERE id IN (${idPlaceholders})`,
+      placementIds
+    );
+
+    const canvasIds = Array.from(canvasIdsSet);
+    if (canvasIds.length > 0) {
+      const canvasPlaceholders = canvasIds.map(() => '?').join(', ');
+      await conn.query(
+        `UPDATE canvases SET updated_at = CURRENT_TIMESTAMP WHERE id IN (${canvasPlaceholders})`,
+        canvasIds
+      );
+    }
+
+    await conn.commit();
+  } catch (err) {
+    if (!rollbackHandled) {
+      try {
+        await conn.rollback();
+      } catch {}
+    }
+    throw err;
+  } finally {
+    conn.release();
+  }
+
+  if (s3Keys.length > 0) {
+    await Promise.allSettled(s3Keys.map((key) => deleteFromS3(key)));
+  }
+
+  return {
+    deletedCount: deletedUuids.length,
+    deletedUuids,
+    ok: true,
+  };
+}
+
+async function updateUserCanvasDesignMetadata(params: {
+  linkUrl?: unknown;
+  placementUuid: string;
+  title?: unknown;
+  userId: number;
+}): Promise<UpdateUserCanvasDesignResult> {
+  if (!isValidCanvasUuid(params.placementUuid)) {
+    throw new CanvasPlacementError('Invalid design identifier.', 'INVALID_DESIGN_UUID', 400);
+  }
+
+  const subInfo = await getUserSubscriptionInfo(params.userId);
+  const isPro = Boolean(subInfo.is_active && subInfo.tier === 'pro');
+  if (!isPro) {
+    throw new CanvasPlacementError('An active BoardStack Pro subscription is required to edit design details.', 'PRO_REQUIRED', 403);
+  }
+
+  const normalizedTitle = normalizePlacementTitle(params.title);
+  const normalizedLinkUrl = normalizePlacementLinkUrl(params.linkUrl);
+
+  const [rows] = await appPool.execute<RowDataPacket[]>(
+    'SELECT id, uuid FROM canvas_placements WHERE uuid = ? AND user_id = ? AND status = ? LIMIT 1',
+    [params.placementUuid, params.userId, 'completed']
+  );
+
+  if (rows.length === 0) {
+    throw new CanvasPlacementError('Design not found.', 'DESIGN_NOT_FOUND', 404);
+  }
+
+  await appPool.execute(
+    'UPDATE canvas_placements SET title = ?, link_url = ? WHERE id = ?',
+    [normalizedTitle, normalizedLinkUrl, Number(rows[0].id)]
+  );
+
+  return {
+    design: {
+      link_url: normalizedLinkUrl,
+      title: normalizedTitle,
+      uuid: String(rows[0].uuid),
+    },
+    ok: true,
+  };
+}
+
+async function generateUserDesignsAnalyticsPdf(params: {
+  labels?: Partial<DesignsAnalyticsPdfLabels>;
+  placementUuids: unknown;
+  userId: number;
+}): Promise<Buffer> {
+  const subInfo = await getUserSubscriptionInfo(params.userId);
+  const isPro = Boolean(subInfo.is_active && subInfo.tier === 'pro');
+  if (!isPro) {
+    throw new CanvasPlacementError(
+      'An active BoardStack Pro subscription is required to export analytics PDF reports.',
+      'PRO_REQUIRED',
+      403
+    );
+  }
+
+  if (!Array.isArray(params.placementUuids)) {
+    throw new CanvasPlacementError('At least one valid design identifier is required.', 'INVALID_DESIGN_UUIDS', 400);
+  }
+
+  const uniqueUuids = Array.from(
+    new Set(
+      params.placementUuids
+        .filter((val): val is string => typeof val === 'string')
+        .map((val) => val.trim())
+        .filter((val) => isValidCanvasUuid(val))
+    )
+  ).slice(0, 50);
+
+  if (uniqueUuids.length === 0) {
+    throw new CanvasPlacementError('At least one valid design identifier is required.', 'INVALID_DESIGN_UUIDS', 400);
+  }
+
+  const placeholders = uniqueUuids.map(() => '?').join(', ');
+  const [rows] = await appPool.execute<RowDataPacket[]>(
+    `SELECT
+       p.title,
+       p.link_url,
+       p.width,
+       p.height,
+       p.hover_count,
+       p.click_count,
+       p.redirect_count,
+       c.name AS canvas_name
+     FROM canvas_placements p
+     INNER JOIN canvases c ON c.id = p.canvas_id
+     WHERE p.user_id = ? AND p.status = ? AND p.uuid IN (${placeholders})
+     ORDER BY COALESCE(p.completed_at, p.created_at) DESC, p.id DESC`,
+    [params.userId, 'completed', ...uniqueUuids]
+  );
+
+  if (rows.length === 0) {
+    throw new CanvasPlacementError('No matching designs found.', 'DESIGN_NOT_FOUND', 404);
+  }
+
+  const [userRows] = await centralPool.execute<RowDataPacket[]>(
+    'SELECT username, email FROM users WHERE id = ? LIMIT 1',
+    [params.userId]
+  );
+  const userInfo = userRows[0] || {};
+
+  const pdfRows: DesignsAnalyticsPdfRow[] = rows.map((row) => ({
+    canvasName: String(row.canvas_name || ''),
+    clicks: Number(row.click_count) || 0,
+    dimensionsLabel: `${Number(row.width) || 1}x${Number(row.height) || 1} px`,
+    impressions: Number(row.hover_count) || 0,
+    linkUrl: row.link_url ? String(row.link_url) : null,
+    title: row.title ? String(row.title) : '',
+    visits: Number(row.redirect_count) || 0,
+  }));
+
+  return buildDesignsAnalyticsPdf({
+    customerEmail: String(userInfo.email || ''),
+    customerName: String(userInfo.username || 'BoardStack User'),
+    generatedAtIso: new Date().toISOString(),
+    labels: params.labels,
+    rows: pdfRows,
+  });
+}
+
+export {
+  CanvasPlacementError,
+  calculateCanvasPlacementPricing,
+  cancelCanvasPlacementIntent,
+  confirmCanvasPlacementPayment,
+  createCanvasPlacementIntent,
+  deleteUserCanvasDesigns,
+  generateUserDesignsAnalyticsPdf,
+  getCanvasVolumeDiscountPercent,
+  getCanvasWithPixelsByUuid,
+  isValidCanvasUuid,
+  listPublicCanvases,
+  listUserCanvasDesigns,
+  recordCanvasPlacementEvent,
+  renderCanvasPreviewPngByUuid,
+  renderPlacementPreviewPngByUuid,
+  updateUserCanvasDesignMetadata,
+  validatePlacementPixels
+};
