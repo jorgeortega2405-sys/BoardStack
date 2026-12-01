@@ -1,5 +1,8 @@
 import { config } from '../config/env.config.js';
 import crypto from 'crypto';
+import { decodePngToRgb } from '../utils/png.util.js';
+import { deleteFromS3, sanitizeAndUploadToS3, uploadToS3 } from '../services/s3.service.js';
+import { FileSanitizationError } from '../utils/sanitizer.util.js';
 import { getAppByCode, recordAdminAuditLog, type AppRow } from '../services/admin-rbac.service.js';
 import { getAppDatabasePool } from '../config/database.config.js';
 import { getClientIp } from '../utils/ip.util.js';
@@ -10,11 +13,16 @@ import type { Pool } from 'mysql2/promise';
 import type { Request, Response } from 'express';
 import type { RowDataPacket } from 'mysql2';
 import { sendError, sendSuccess } from '../utils/response.util.js';
+import zlib from 'zlib';
 
 const CANVAS_CACHE_DATA_PREFIX = 'canvas:data:v1:';
+const CANVAS_CACHE_DATA_V2_PREFIX = 'canvas:data:v2:';
+const CANVAS_CACHE_GRID_PREFIX = 'canvas:grid:v1:';
 const CANVAS_CACHE_LIST_KEY = 'canvas:list:public:v1';
 const CANVAS_CACHE_META_PREFIX = 'canvas:meta:v1:';
+const CANVAS_CACHE_METAPL_PREFIX = 'canvas:metapl:v1:';
 const CANVAS_CACHE_PREVIEW_PREFIX = 'canvas:preview:v1:';
+const CANVAS_CACHE_SECRET_RGB_PREFIX = 'canvas:secret-rgb:v1:';
 const CANVAS_UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DEFAULT_CANVAS_BACKGROUND = '#FFFFFF';
 const LANG_CODE_REGEX = /^[a-z]{2,5}$/i;
@@ -32,6 +40,7 @@ type CanvasTranslationsMap = Record<string, CanvasTranslationEntry>;
 
 interface CanvasRow extends RowDataPacket {
   background_color: string;
+  canvas_type: string;
   closed_at: string | null;
   created_at: string;
   description: string | null;
@@ -45,6 +54,8 @@ interface CanvasRow extends RowDataPacket {
   placed_pixels: number;
   price_per_pixel_cents: number;
   revenue_cents: number;
+  secret_image_s3_key?: string | null;
+  secret_rgb_s3_key?: string | null;
   translations_json: unknown;
   updated_at: string;
   uuid: string;
@@ -175,6 +186,15 @@ function parseStoredTranslations(
   return parseTranslationsPayload(parsed, fallbackName, fallbackDescription);
 }
 
+function parseCanvasType(raw: unknown): 'logo' | 'secret' | null {
+  if (raw === undefined || raw === null || raw === '') return 'logo';
+  const norm = String(raw).trim().toLowerCase();
+  if (norm === 'logo' || norm === 'secret') {
+    return norm;
+  }
+  return null;
+}
+
 async function invalidateCanvasCache(canvasUuid?: string): Promise<void> {
   if (!isRedisReady()) {
     return;
@@ -185,8 +205,12 @@ async function invalidateCanvasCache(canvasUuid?: string): Promise<void> {
     if (canvasUuid) {
       keys.push(
         `${CANVAS_CACHE_META_PREFIX}${canvasUuid}`,
+        `${CANVAS_CACHE_METAPL_PREFIX}${canvasUuid}`,
         `${CANVAS_CACHE_DATA_PREFIX}${canvasUuid}`,
-        `${CANVAS_CACHE_PREVIEW_PREFIX}${canvasUuid}`
+        `${CANVAS_CACHE_DATA_V2_PREFIX}${canvasUuid}`,
+        `${CANVAS_CACHE_GRID_PREFIX}${canvasUuid}`,
+        `${CANVAS_CACHE_PREVIEW_PREFIX}${canvasUuid}`,
+        `${CANVAS_CACHE_SECRET_RGB_PREFIX}${canvasUuid}`
       );
     }
     await redis.del(...keys);
@@ -198,9 +222,11 @@ function mapCanvasRow(row: CanvasRow) {
   const baseDesc = row.description ? String(row.description) : null;
   return {
     background_color: DEFAULT_CANVAS_BACKGROUND,
+    canvas_type: String(row.canvas_type || '').toLowerCase() === 'secret' ? 'secret' : 'logo',
     closed_at: row.closed_at ? String(row.closed_at) : null,
     created_at: String(row.created_at || ''),
     description: baseDesc,
+    has_secret_image: Boolean(row.secret_rgb_s3_key),
     height: Number(row.height) || 100,
     id: Number(row.id),
     is_active: Boolean(row.is_active),
@@ -230,6 +256,7 @@ async function listAdminCanvasesHandler(req: Request, res: Response): Promise<vo
       `SELECT
          c.id,
          c.uuid,
+         c.canvas_type,
          c.name,
          c.description,
          c.translations_json,
@@ -237,6 +264,7 @@ async function listAdminCanvasesHandler(req: Request, res: Response): Promise<vo
          c.height,
          c.background_color,
          c.price_per_pixel_cents,
+         c.secret_rgb_s3_key,
          c.is_public,
          c.is_active,
          c.is_closed,
@@ -299,6 +327,12 @@ async function createAdminCanvasHandler(req: Request, res: Response): Promise<vo
       return;
     }
 
+    const canvasType = parseCanvasType(req.body?.canvasType);
+    if (!canvasType) {
+      sendError(res, 'Invalid canvas type. Expected "logo" or "secret".', 400);
+      return;
+    }
+
     const description = parseCanvasDescription(req.body?.description);
     const width = parseDimension(req.body?.width);
     const height = parseDimension(req.body?.height);
@@ -309,7 +343,8 @@ async function createAdminCanvasHandler(req: Request, res: Response): Promise<vo
 
     const backgroundColor = DEFAULT_CANVAS_BACKGROUND;
 
-    const pricePerPixelCents = parsePriceCents(req.body?.pricePerPixelCents ?? 50);
+    const defaultPriceCents = canvasType === 'secret' ? 100 : 50;
+    const pricePerPixelCents = parsePriceCents(req.body?.pricePerPixelCents ?? defaultPriceCents);
     if (pricePerPixelCents === null) {
       sendError(res, 'Price per pixel must be between 1 and 100000 cents.', 400);
       return;
@@ -325,10 +360,11 @@ async function createAdminCanvasHandler(req: Request, res: Response): Promise<vo
 
     await resolved.dbPool.execute(
       `INSERT INTO canvases
-       (uuid, name, description, translations_json, width, height, background_color, price_per_pixel_cents, owner_user_id, is_public, is_active, is_closed, closed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${isClosed ? 'NOW()' : 'NULL'})`,
+       (uuid, canvas_type, name, description, translations_json, width, height, background_color, price_per_pixel_cents, owner_user_id, is_public, is_active, is_closed, closed_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${isClosed ? 'NOW()' : 'NULL'})`,
       [
         uuid,
+        canvasType,
         canonicalName,
         canonicalDescription,
         JSON.stringify(translations),
@@ -349,6 +385,7 @@ async function createAdminCanvasHandler(req: Request, res: Response): Promise<vo
       `SELECT
          c.id,
          c.uuid,
+         c.canvas_type,
          c.name,
          c.description,
          c.translations_json,
@@ -356,6 +393,7 @@ async function createAdminCanvasHandler(req: Request, res: Response): Promise<vo
          c.height,
          c.background_color,
          c.price_per_pixel_cents,
+         c.secret_rgb_s3_key,
          c.is_public,
          c.is_active,
          c.is_closed,
@@ -425,6 +463,26 @@ async function updateAdminCanvasHandler(req: Request, res: Response): Promise<vo
     }
 
     const existing = existingRows[0];
+    const existingCanvasType = String(existing.canvas_type || '').toLowerCase() === 'secret' ? 'secret' : 'logo';
+    const nextCanvasType = req.body?.canvasType !== undefined ? parseCanvasType(req.body.canvasType) : existingCanvasType;
+    if (!nextCanvasType) {
+      sendError(res, 'Invalid canvas type. Expected "logo" or "secret".', 400);
+      return;
+    }
+
+    if (nextCanvasType !== existingCanvasType) {
+      const [pixelCountRows] = await resolved.dbPool.execute<RowDataPacket[]>(
+        'SELECT COUNT(*) AS cnt FROM canvas_pixels WHERE canvas_id = ?',
+        [Number(existing.id)]
+      );
+      if (Number(pixelCountRows[0]?.cnt || 0) > 0) {
+        sendError(res, 'Cannot change canvas type after pixels have been placed.', 409, {
+          code: 'CANVAS_TYPE_LOCKED',
+        });
+        return;
+      }
+    }
+
     const name = req.body?.name !== undefined ? parseCanvasName(req.body.name) : String(existing.name);
     if (!name) {
       sendError(res, 'Canvas name must be between 2 and 120 characters.', 400);
@@ -485,9 +543,10 @@ async function updateAdminCanvasHandler(req: Request, res: Response): Promise<vo
     const closedAtSql = isClosed ? 'COALESCE(closed_at, NOW())' : 'NULL';
     await resolved.dbPool.execute(
       `UPDATE canvases
-       SET name = ?, description = ?, translations_json = ?, width = ?, height = ?, background_color = ?, price_per_pixel_cents = ?, is_public = ?, is_active = ?, is_closed = ?, closed_at = ${closedAtSql}
+       SET canvas_type = ?, name = ?, description = ?, translations_json = ?, width = ?, height = ?, background_color = ?, price_per_pixel_cents = ?, is_public = ?, is_active = ?, is_closed = ?, closed_at = ${closedAtSql}
        WHERE id = ?`,
       [
+        nextCanvasType,
         translations.es.name,
         translations.es.description,
         JSON.stringify(translations),
@@ -511,12 +570,11 @@ async function updateAdminCanvasHandler(req: Request, res: Response): Promise<vo
 
     await invalidateCanvasCache(uuid);
 
-    await invalidateCanvasCache(uuid);
-
     const [updatedRows] = await resolved.dbPool.execute<CanvasRow[]>(
       `SELECT
          c.id,
          c.uuid,
+         c.canvas_type,
          c.name,
          c.description,
          c.translations_json,
@@ -524,6 +582,7 @@ async function updateAdminCanvasHandler(req: Request, res: Response): Promise<vo
          c.height,
          c.background_color,
          c.price_per_pixel_cents,
+         c.secret_rgb_s3_key,
          c.is_public,
          c.is_active,
          c.is_closed,
@@ -851,11 +910,137 @@ async function translateAdminCanvasHandler(req: Request, res: Response): Promise
   }
 }
 
+async function uploadAdminCanvasSecretImageHandler(req: Request, res: Response): Promise<void> {
+  try {
+    const resolved = await resolveCanvasAppScope(req, res);
+    if (!resolved) return;
+
+    const uuid = String(req.params.uuid || '').trim();
+    if (!CANVAS_UUID_REGEX.test(uuid)) {
+      sendError(res, 'Invalid canvas UUID.', 400);
+      return;
+    }
+
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+      sendError(res, 'PNG image body is required.', 400);
+      return;
+    }
+
+    const [existingRows] = await resolved.dbPool.execute<CanvasRow[]>(
+      'SELECT id, uuid, name, canvas_type, width, height, secret_image_s3_key, secret_rgb_s3_key FROM canvases WHERE uuid = ? LIMIT 1',
+      [uuid]
+    );
+
+    if (existingRows.length === 0) {
+      sendError(res, 'Canvas not found.', 404);
+      return;
+    }
+
+    const existing = existingRows[0];
+    if (String(existing.canvas_type || '').toLowerCase() !== 'secret') {
+      sendError(res, 'Hidden images can only be uploaded for secret canvases.', 400, {
+        code: 'INVALID_CANVAS_TYPE',
+      });
+      return;
+    }
+
+    const canvasWidth = Number(existing.width);
+    const canvasHeight = Number(existing.height);
+
+    const pngUpload = await sanitizeAndUploadToS3({
+      allowedCategories: ['image'],
+      allowedMimeTypes: ['image/png'],
+      body: req.body,
+      folder: `secret-canvases/${uuid}`,
+      maxSizeBytes: 15 * 1024 * 1024,
+      originalName: 'secret-image.png',
+    });
+
+    let decoded: { height: number; rgb: Uint8Array; width: number };
+    try {
+      decoded = decodePngToRgb(pngUpload.sanitized.buffer);
+    } catch (decodeErr: any) {
+      await deleteFromS3(pngUpload.key).catch(() => {});
+      sendError(res, decodeErr?.message || 'Failed to decode uploaded PNG image.', 400);
+      return;
+    }
+
+    if (decoded.width !== canvasWidth || decoded.height !== canvasHeight) {
+      await deleteFromS3(pngUpload.key).catch(() => {});
+      sendError(
+        res,
+        `Uploaded image dimensions (${decoded.width}x${decoded.height}) do not match canvas dimensions (${canvasWidth}x${canvasHeight}).`,
+        400,
+        { code: 'DIMENSIONS_MISMATCH' }
+      );
+      return;
+    }
+
+    const rgbGzipped = zlib.gzipSync(Buffer.from(decoded.rgb), { level: 6 });
+    const rgbS3Key = `secret-canvases/${uuid}/${crypto.randomUUID()}.rgb.gz`;
+    await uploadToS3({
+      body: rgbGzipped,
+      cacheControl: 'private, no-store',
+      contentType: 'application/gzip',
+      key: rgbS3Key,
+    });
+
+    const oldImageKey = existing.secret_image_s3_key ? String(existing.secret_image_s3_key) : '';
+    const oldRgbKey = existing.secret_rgb_s3_key ? String(existing.secret_rgb_s3_key) : '';
+
+    await resolved.dbPool.execute(
+      'UPDATE canvases SET secret_image_s3_key = ?, secret_rgb_s3_key = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+      [pngUpload.key, rgbS3Key, Number(existing.id)]
+    );
+
+    if (oldImageKey && oldImageKey !== pngUpload.key) {
+      await deleteFromS3(oldImageKey).catch(() => {});
+    }
+    if (oldRgbKey && oldRgbKey !== rgbS3Key) {
+      await deleteFromS3(oldRgbKey).catch(() => {});
+    }
+
+    await invalidateCanvasCache(uuid);
+
+    const session = getAdminSession(req);
+    await recordAdminAuditLog({
+      action: 'canvas.secret_image_upload',
+      actorUserId: session.user.id,
+      appId: resolved.app.id,
+      details: {
+        height: canvasHeight,
+        name: String(existing.name || ''),
+        rgbBytes: rgbGzipped.length,
+        uuid,
+        width: canvasWidth,
+      },
+      ipAddress: getClientIp(req),
+      resourceId: uuid,
+      resourceType: 'canvas',
+    });
+
+    sendSuccess(res, {
+      hasSecretImage: true,
+      height: canvasHeight,
+      uuid,
+      width: canvasWidth,
+    });
+  } catch (error: any) {
+    if (error instanceof FileSanitizationError) {
+      sendError(res, error.message, 400, { code: error.code });
+      return;
+    }
+    logger.app.error('[AdminCanvases] Error uploading secret image:', error);
+    sendError(res, 'Failed to upload secret canvas image.', 500);
+  }
+}
+
 export {
   createAdminCanvasHandler,
   listAdminCanvasesHandler,
   toggleAdminCanvasClosedHandler,
   toggleAdminCanvasStatusHandler,
   translateAdminCanvasHandler,
-  updateAdminCanvasHandler
+  updateAdminCanvasHandler,
+  uploadAdminCanvasSecretImageHandler
 };

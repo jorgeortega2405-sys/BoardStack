@@ -20,6 +20,7 @@ import {
   toggleAdminCanvasStatusHandler,
   translateAdminCanvasHandler,
   updateAdminCanvasHandler,
+  uploadAdminCanvasSecretImageHandler,
 } from '../controllers/admin-canvases.controller.js';
 import {
   createBackupHandler,
@@ -38,8 +39,8 @@ import {
   listAdminDesignsHandler,
   toggleAdminDesignVisibilityHandler,
 } from '../controllers/admin-designs.controller.js';
+import express, { Router } from 'express';
 import { requireAdminAuth, requireScopedPermission } from '../middlewares/auth.middleware.js';
-import { Router } from 'express';
 
 const router = Router();
 
@@ -86,6 +87,13 @@ router.post('/admin/canvases/translate', adminActionLimiter, requireScopedPermis
 router.patch('/admin/canvases/:uuid', adminActionLimiter, requireScopedPermission('operations:manage'), asyncHandler(updateAdminCanvasHandler));
 router.patch('/admin/canvases/:uuid/closed', adminActionLimiter, requireScopedPermission('operations:manage'), asyncHandler(toggleAdminCanvasClosedHandler));
 router.patch('/admin/canvases/:uuid/status', adminActionLimiter, requireScopedPermission('operations:manage'), asyncHandler(toggleAdminCanvasStatusHandler));
+router.post(
+  '/admin/canvases/:uuid/secret-image',
+  adminActionLimiter,
+  requireScopedPermission('operations:manage'),
+  express.raw({ limit: '15mb', type: 'image/png' }),
+  asyncHandler(uploadAdminCanvasSecretImageHandler)
+);
 
 router.get('/admin/designs', requireScopedPermission('admin:overview:view'), asyncHandler(listAdminDesignsHandler));
 router.get('/admin/designs/:uuid/preview', requireScopedPermission('admin:overview:view'), asyncHandler(getAdminDesignPreviewHandler));

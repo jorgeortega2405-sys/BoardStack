@@ -6,11 +6,14 @@ interface CanvasPixel {
 }
 
 type CanvasPlacementVoteValue = 'dislike' | 'like' | null;
+type CanvasType = 'logo' | 'secret';
 
 interface CanvasPlacementPublic {
+  author_name?: string | null;
   dislikes_count: number;
   height: number;
   id: number;
+  is_anonymous?: boolean;
   likes_count: number;
   link_url: string | null;
   title: string | null;
@@ -30,9 +33,11 @@ type CanvasTranslationsMap = Record<string, CanvasTranslationEntry>;
 
 interface CanvasSummary {
   background_color: string;
+  canvas_type?: CanvasType;
   closed_at?: string | null;
   created_at: string;
   description: string | null;
+  has_secret_image?: boolean;
   height: number;
   is_closed?: boolean;
   name: string;
@@ -120,6 +125,26 @@ interface CanvasDrawerHandlers {
   onMetadataChange: (meta: { linkUrl: string; title: string }) => void;
 }
 
+interface SecretPixelDrawerState {
+  amountCents: number;
+  authorName: string;
+  canBuy: boolean;
+  hasSecretImage: boolean;
+  isAnonymous: boolean;
+  isAuthenticated: boolean;
+  isOccupied: boolean;
+  message: string;
+  pricePerPixelCents: number;
+  x: number;
+  y: number;
+}
+
+interface SecretPixelDrawerHandlers {
+  onBuySecretPixel: () => void;
+  onClearSelection: () => void;
+  onSecretFormChange: (data: { authorName: string; isAnonymous: boolean; message: string }) => void;
+}
+
 interface UserCanvasDesignItem {
   amount_cents: number;
   canvas_name: string;
@@ -191,7 +216,10 @@ export type {
   CanvasSummary,
   CanvasTranslationEntry,
   CanvasTranslationsMap,
+  CanvasType,
   DeleteUserCanvasDesignsResponse,
+  SecretPixelDrawerHandlers,
+  SecretPixelDrawerState,
   UpdateUserCanvasDesignResponse,
   UserCanvasDesignItem,
   UserCanvasDesignsResponse

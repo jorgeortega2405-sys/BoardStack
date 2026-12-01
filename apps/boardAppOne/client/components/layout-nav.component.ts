@@ -1,4 +1,10 @@
-import type { CanvasDrawerHandlers, CanvasDrawerState } from '../types/canvas.types.js';
+import type {
+  CanvasDrawerHandlers,
+  CanvasDrawerState,
+  CanvasType,
+  SecretPixelDrawerHandlers,
+  SecretPixelDrawerState,
+} from '../types/canvas.types.js';
 import { createCanvasView } from '../views/canvas.view.js';
 import { createCheckoutView } from '../views/checkout.view.js';
 import { createDesignsView } from '../views/designs.view.js';
@@ -62,6 +68,7 @@ class LayoutNavController {
   private appLayoutEl: HTMLElement | null = null;
   private canvasDrawerHandlers: CanvasDrawerHandlers | null = null;
   private canvasDrawerState: CanvasDrawerState | null = null;
+  private canvasMode: CanvasType = 'logo';
   private collapseBtn: HTMLElement | null = null;
   private currentDrawerMode: 'canvas' | 'general' | 'help' | 'settings' = 'general';
   private currentPath: string = '';
@@ -75,6 +82,8 @@ class LayoutNavController {
   private loadingPath: string = '';
   private mainWrapper: HTMLElement | null = null;
   private navigationSeq = 0;
+  private secretDrawerHandlers: SecretPixelDrawerHandlers | null = null;
+  private secretDrawerState: SecretPixelDrawerState | null = null;
   private sidebarEl: HTMLElement | null = null;
   private toggleBtn: HTMLElement | null = null;
   private viewContainerEl: HTMLElement | null = null;
@@ -507,12 +516,26 @@ class LayoutNavController {
     this.canvasDrawerHandlers = handlers;
   }
 
+  public setSecretDrawerHandlers(handlers: SecretPixelDrawerHandlers | null): void {
+    this.secretDrawerHandlers = handlers;
+  }
+
+  public setCanvasMode(mode: CanvasType): void {
+    this.canvasMode = mode;
+    if (!this.drawerBodyEl || this.currentDrawerMode !== 'canvas') return;
+    const uploadBtn = this.drawerBodyEl.querySelector<HTMLButtonElement>('[data-ref="btn-canvas-upload-file"]');
+    if (uploadBtn) {
+      uploadBtn.classList.toggle('is-hidden', this.isCanvasClosed || this.canvasMode === 'secret');
+    }
+    this.syncCanvasDrawerPanel();
+  }
+
   public setCanvasClosed(closed: boolean): void {
     this.isCanvasClosed = closed;
     if (!this.drawerBodyEl || this.currentDrawerMode !== 'canvas') return;
     const uploadBtn = this.drawerBodyEl.querySelector<HTMLButtonElement>('[data-ref="btn-canvas-upload-file"]');
     if (uploadBtn) {
-      uploadBtn.classList.toggle('is-hidden', this.isCanvasClosed);
+      uploadBtn.classList.toggle('is-hidden', this.isCanvasClosed || this.canvasMode === 'secret');
     }
     this.syncCanvasDrawerPanel();
   }
@@ -522,10 +545,167 @@ class LayoutNavController {
     this.syncCanvasDrawerPanel();
   }
 
+  public updateSecretDrawerState(state: SecretPixelDrawerState | null): void {
+    this.secretDrawerState = state;
+    this.syncCanvasDrawerPanel();
+  }
+
+  private syncSecretDrawerPanel(panelEl: HTMLElement): void {
+    const state = this.secretDrawerState;
+    if (!state) {
+      if (this.isCanvasClosed) {
+        panelEl.innerHTML = `<p class="component-drawer__hint" data-ref="drawer-canvas-closed-notice">${escapeHtml(t('canvas.closed_drawer_notice'))}</p>`;
+      } else {
+        panelEl.innerHTML = `<p class="component-drawer__hint" data-ref="drawer-secret-hint">${escapeHtml(t('canvas.secret_pick_hint'))}</p>`;
+      }
+      return;
+    }
+
+    let warningText = '';
+    if (!state.hasSecretImage) {
+      warningText = t('canvas.secret_no_image_error');
+    } else if (state.isOccupied) {
+      warningText = t('canvas.secret_pixel_occupied');
+    } else if (!state.message.trim() || state.message.trim().length > 280) {
+      warningText = t('canvas.secret_message_required');
+    }
+
+    const hasSecretForm = Boolean(panelEl.querySelector('[data-ref="drawer-secret-meta-list"]'));
+    if (!hasSecretForm) {
+      panelEl.innerHTML = `
+        <div class="component-drawer__meta-list" data-ref="drawer-secret-meta-list">
+          <div class="component-drawer__meta-row">
+            <span class="component-drawer__meta-label">${escapeHtml(t('canvas.position_label'))}</span>
+            <span class="component-drawer__meta-value" data-ref="drawer-secret-pos-val"></span>
+          </div>
+          <div class="component-drawer__meta-row">
+            <span class="component-drawer__meta-label">${escapeHtml(t('canvas.price_label'))}</span>
+            <span class="component-drawer__meta-value" data-ref="drawer-secret-price-val"></span>
+          </div>
+        </div>
+        <div class="component-drawer__fields" data-ref="drawer-secret-fields">
+          <label class="component-drawer__field">
+            <span class="component-drawer__field-head">
+              <span class="component-drawer__field-label">${escapeHtml(t('canvas.secret_message_label'))}</span>
+              <span class="component-drawer__char-count" data-ref="secret-message-count">0 / 280</span>
+            </span>
+            <textarea class="component-drawer__textarea" data-ref="input-secret-message" maxlength="280" placeholder="${escapeHtml(t('canvas.secret_message_placeholder'))}"></textarea>
+          </label>
+          <label class="component-drawer__checkbox-row">
+            <input type="checkbox" class="component-checkbox" data-ref="input-secret-anonymous" />
+            <span>${escapeHtml(t('canvas.secret_publish_anonymous'))}</span>
+          </label>
+          <label class="component-drawer__field" data-ref="secret-author-field">
+            <span class="component-drawer__field-label">${escapeHtml(t('canvas.secret_author_label'))}</span>
+            <input type="text" class="component-drawer__input" data-ref="input-secret-author" maxlength="60" placeholder="${escapeHtml(t('canvas.secret_author_placeholder'))}" />
+          </label>
+        </div>
+        <div class="component-banner component-banner--danger is-hidden" data-ref="drawer-secret-error"></div>
+        <p class="component-drawer__hint component-drawer__hint--warn is-hidden" data-ref="drawer-secret-auth-hint">${escapeHtml(t('canvas.login_required_hint'))}</p>
+        <div class="component-drawer__actions" data-ref="drawer-secret-actions">
+          <button type="button" class="component-button component-button--h34 component-button--black component-button--w-full" data-ref="btn-secret-buy-pixel">
+            ${escapeHtml(t('canvas.secret_buy_btn'))}
+          </button>
+          <button type="button" class="component-button component-button--h34 component-button--w-full" data-ref="btn-secret-clear">
+            ${escapeHtml(t('canvas.secret_clear_selection'))}
+          </button>
+        </div>
+      `;
+
+      const messageInput = panelEl.querySelector<HTMLTextAreaElement>('[data-ref="input-secret-message"]');
+      const anonInput = panelEl.querySelector<HTMLInputElement>('[data-ref="input-secret-anonymous"]');
+      const authorInput = panelEl.querySelector<HTMLInputElement>('[data-ref="input-secret-author"]');
+      const buyBtn = panelEl.querySelector<HTMLButtonElement>('[data-ref="btn-secret-buy-pixel"]');
+      const clearBtn = panelEl.querySelector<HTMLButtonElement>('[data-ref="btn-secret-clear"]');
+
+      const emitChange = () => {
+        this.secretDrawerHandlers?.onSecretFormChange({
+          authorName: authorInput?.value || '',
+          isAnonymous: Boolean(anonInput?.checked),
+          message: messageInput?.value || '',
+        });
+      };
+
+      messageInput?.addEventListener('input', emitChange);
+      anonInput?.addEventListener('change', emitChange);
+      authorInput?.addEventListener('input', emitChange);
+
+      buyBtn?.addEventListener('click', () => {
+        if (window.innerWidth <= 768) {
+          this.setDrawerOpen(false);
+        }
+        this.secretDrawerHandlers?.onBuySecretPixel();
+      });
+
+      clearBtn?.addEventListener('click', () => {
+        this.secretDrawerHandlers?.onClearSelection();
+      });
+    }
+
+    const posEl = panelEl.querySelector<HTMLElement>('[data-ref="drawer-secret-pos-val"]');
+    const priceEl = panelEl.querySelector<HTMLElement>('[data-ref="drawer-secret-price-val"]');
+    const msgInput = panelEl.querySelector<HTMLTextAreaElement>('[data-ref="input-secret-message"]');
+    const msgCountEl = panelEl.querySelector<HTMLElement>('[data-ref="secret-message-count"]');
+    const anonInputEl = panelEl.querySelector<HTMLInputElement>('[data-ref="input-secret-anonymous"]');
+    const authorFieldEl = panelEl.querySelector<HTMLElement>('[data-ref="secret-author-field"]');
+    const authorInputEl = panelEl.querySelector<HTMLInputElement>('[data-ref="input-secret-author"]');
+    const errorEl = panelEl.querySelector<HTMLElement>('[data-ref="drawer-secret-error"]');
+    const authHintEl = panelEl.querySelector<HTMLElement>('[data-ref="drawer-secret-auth-hint"]');
+    const buyBtnEl = panelEl.querySelector<HTMLButtonElement>('[data-ref="btn-secret-buy-pixel"]');
+
+    if (posEl) {
+      posEl.textContent = `(${state.x}, ${state.y})`;
+    }
+    if (priceEl) {
+      priceEl.textContent = `USD ${formatUsdFromCents(state.amountCents)}`;
+    }
+    if (msgInput && document.activeElement !== msgInput) {
+      msgInput.value = state.message;
+    }
+    if (msgCountEl) {
+      msgCountEl.textContent = `${state.message.length} / 280`;
+    }
+    if (anonInputEl) {
+      anonInputEl.checked = state.isAnonymous;
+    }
+    if (authorFieldEl) {
+      authorFieldEl.classList.toggle('is-hidden', state.isAnonymous);
+    }
+    if (authorInputEl && document.activeElement !== authorInputEl) {
+      authorInputEl.value = state.authorName;
+    }
+    if (errorEl) {
+      if (warningText) {
+        errorEl.textContent = warningText;
+        errorEl.classList.remove('is-hidden');
+      } else {
+        errorEl.textContent = '';
+        errorEl.classList.add('is-hidden');
+      }
+    }
+    if (authHintEl) {
+      authHintEl.classList.toggle('is-hidden', state.isAuthenticated);
+    }
+    if (buyBtnEl) {
+      if (!state.isAuthenticated) {
+        buyBtnEl.textContent = t('canvas.secret_login_to_unlock');
+        buyBtnEl.disabled = false;
+      } else {
+        buyBtnEl.textContent = t('canvas.secret_buy_btn');
+        buyBtnEl.disabled = !state.canBuy;
+      }
+    }
+  }
+
   private syncCanvasDrawerPanel(): void {
     if (!this.drawerBodyEl || this.currentDrawerMode !== 'canvas') return;
     const panelEl = this.drawerBodyEl.querySelector<HTMLElement>('[data-ref="drawer-canvas-placement-panel"]');
     if (!panelEl) return;
+
+    if (this.canvasMode === 'secret') {
+      this.syncSecretDrawerPanel(panelEl);
+      return;
+    }
 
     const state = this.canvasDrawerState;
     if (!state) {
@@ -885,7 +1065,7 @@ class LayoutNavController {
       html += `<div class="component-drawer__title">${escapeHtml(t('drawer.canvas_tools'))}</div>`;
       html += `
         <input type="file" accept=".png,.svg,image/png,image/svg+xml" class="is-hidden" data-ref="input-canvas-file" />
-        <button type="button" class="component-menu__item menu-item component-menu__item--bordered menu-item--bordered${this.isCanvasClosed ? ' is-hidden' : ''}" data-ref="btn-canvas-upload-file">
+        <button type="button" class="component-menu__item menu-item component-menu__item--bordered menu-item--bordered${this.isCanvasClosed || this.canvasMode === 'secret' ? ' is-hidden' : ''}" data-ref="btn-canvas-upload-file">
           <div class="component-menu__item-icon tool-item__mini-icon">
             <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#upload_file"></use></svg>
           </div>

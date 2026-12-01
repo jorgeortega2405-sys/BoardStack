@@ -80,6 +80,7 @@ async function createHomeView(navigate?: (path: string) => void): Promise<HTMLEl
                 <div class="component-tile__body" data-ref="canvas-card-body">
                   <div class="component-tile__head" data-ref="canvas-card-head">
                     <span class="component-tile__title" data-ref="canvas-card-title">${escapeHtml(canvas.name)}</span>
+                    ${canvas.canvas_type === 'secret' ? `<span class="component-badge component-badge--info component-badge--sm" data-ref="canvas-card-secret-badge">${escapeHtml(i18n.t('canvas.secret_badge'))}</span>` : ''}
                     ${canvas.is_closed ? `<span class="component-badge component-badge--neutral component-badge--sm" data-ref="canvas-card-closed-badge">${escapeHtml(i18n.t('canvas.closed_badge'))}</span>` : ''}
                   </div>
                   ${canvas.description && canvas.description.trim() ? `<p class="component-tile__desc" data-ref="canvas-card-desc">${escapeHtml(canvas.description.trim())}</p>` : ''}

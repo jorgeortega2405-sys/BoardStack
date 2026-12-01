@@ -3,8 +3,11 @@ import {
   cancelCanvasPlacementIntent,
   confirmCanvasPlacementPayment,
   createCanvasPlacementIntent,
+  createSecretPixelIntent,
   deleteUserCanvasDesigns,
   generateUserDesignsAnalyticsPdf,
+  getCanvasBinaryGridByUuid,
+  getCanvasMetaAndPlacementsByUuid,
   getCanvasWithPixelsByUuid,
   getUserPlacementVotesMap,
   isValidCanvasUuid,
@@ -25,6 +28,7 @@ import { getCurrentUser, getValidatedCurrentUser } from '../middlewares/auth.mid
 import { logger } from '../utils/logger.js';
 import type { Request, Response } from 'express';
 import { sendError, sendSuccess } from '../utils/response.util.js';
+import zlib from 'zlib';
 
 function normalizeEtagValue(tag: string): string {
   return tag.trim().replace(/^W\//i, '');
@@ -70,6 +74,63 @@ async function getCanvasByUuidHandler(req: Request, res: Response): Promise<void
   }
 
   const lang = typeof req.query.lang === 'string' ? req.query.lang.trim().toLowerCase() : undefined;
+  const isMetaOnly = req.query.meta === '1' || req.query.meta === 'true';
+
+  if (isMetaOnly) {
+    const metaResult = await getCanvasMetaAndPlacementsByUuid(uuid, lang);
+    if (!metaResult) {
+      sendError(res, 'Canvas not found.', 404);
+      return;
+    }
+
+    const user = await getValidatedCurrentUser(req);
+    if (user && metaResult.placements.length > 0) {
+      const votesMap = await getUserPlacementVotesMap(
+        user.id,
+        metaResult.placements.map((pl) => pl.id)
+      );
+      const placements = metaResult.placements.map((pl) => ({
+        ...pl,
+        user_vote: votesMap.get(pl.id) || null,
+      }));
+      const voteSignature = placements
+        .map((pl) => `${pl.id}:${pl.user_vote || 'none'}`)
+        .join('|');
+      const userDigest = crypto
+        .createHash('sha256')
+        .update(`${metaResult.etag}:${user.id}:${voteSignature}`)
+        .digest('hex')
+        .slice(0, 12);
+      const userEtag = `W/"mu-${userDigest}"`;
+
+      res.setHeader('ETag', userEtag);
+      res.setHeader('Cache-Control', 'private, no-cache');
+      if (isEtagMatch(req.headers['if-none-match'], userEtag)) {
+        res.status(304).end();
+        return;
+      }
+
+      sendSuccess(res, {
+        canvas: metaResult.canvas,
+        placements,
+      });
+      return;
+    }
+
+    res.setHeader('ETag', metaResult.etag);
+    res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+    if (isEtagMatch(req.headers['if-none-match'], metaResult.etag)) {
+      res.status(304).end();
+      return;
+    }
+
+    sendSuccess(res, {
+      canvas: metaResult.canvas,
+      placements: metaResult.placements,
+    });
+    return;
+  }
+
   const result = await getCanvasWithPixelsByUuid(uuid, lang);
   if (!result) {
     sendError(res, 'Canvas not found.', 404);
@@ -125,6 +186,38 @@ async function getCanvasByUuidHandler(req: Request, res: Response): Promise<void
     placements: result.placements,
     pixels: result.pixels,
   });
+}
+
+async function getCanvasGridHandler(req: Request, res: Response): Promise<void> {
+  const uuid = String(req.params.uuid || '').trim();
+  if (!isValidCanvasUuid(uuid)) {
+    sendError(res, 'Invalid canvas identifier.', 400);
+    return;
+  }
+
+  const grid = await getCanvasBinaryGridByUuid(uuid);
+  if (!grid) {
+    sendError(res, 'Canvas not found.', 404);
+    return;
+  }
+
+  res.setHeader('ETag', grid.etag);
+  res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+  res.setHeader('Vary', 'Accept-Encoding');
+  res.setHeader('Content-Type', 'application/octet-stream');
+
+  if (isEtagMatch(req.headers['if-none-match'], grid.etag)) {
+    res.status(304).end();
+    return;
+  }
+
+  if (req.acceptsEncodings('gzip')) {
+    res.setHeader('Content-Encoding', 'gzip');
+    res.status(200).send(grid.gzipped);
+    return;
+  }
+
+  res.status(200).send(zlib.gunzipSync(grid.gzipped));
 }
 
 async function getCanvasPreviewHandler(req: Request, res: Response): Promise<void> {
@@ -213,6 +306,50 @@ async function createCanvasPlacementIntentHandler(req: Request, res: Response): 
     }
     logger.app.error('[Canvas] Error creating placement intent:', err);
     sendError(res, 'Failed to initialize canvas space purchase.', 500, { code: 'PLACEMENT_INTENT_ERROR' });
+  }
+}
+
+async function createSecretPixelIntentHandler(req: Request, res: Response): Promise<void> {
+  const user = getCurrentUser(req);
+  if (!user) {
+    sendError(res, 'Authentication required.', 401, { code: 'AUTH_REQUIRED' });
+    return;
+  }
+
+  const uuid = String(req.params.uuid || '').trim();
+  if (!isValidCanvasUuid(uuid)) {
+    sendError(res, 'Invalid canvas identifier.', 400, { code: 'INVALID_CANVAS_UUID' });
+    return;
+  }
+
+  const x = Number(req.body?.x);
+  const y = Number(req.body?.y);
+
+  try {
+    const result = await createSecretPixelIntent({
+      authorName: req.body?.authorName,
+      canvasUuid: uuid,
+      ipAddress: getClientIp(req),
+      isAnonymous: req.body?.isAnonymous,
+      message: req.body?.message,
+      userEmail: user.email,
+      userId: user.id,
+      x,
+      y,
+    });
+
+    sendSuccess(res, result);
+  } catch (err: any) {
+    if (err instanceof ContentModerationError) {
+      sendError(res, err.message, err.statusCode, { code: err.code });
+      return;
+    }
+    if (err instanceof CanvasPlacementError) {
+      sendError(res, err.message, err.statusCode, { code: err.code });
+      return;
+    }
+    logger.app.error('[Canvas] Error creating secret pixel intent:', err);
+    sendError(res, 'Failed to initialize secret pixel unlock.', 500, { code: 'SECRET_INTENT_ERROR' });
   }
 }
 
@@ -451,9 +588,11 @@ export {
   cancelCanvasPlacementHandler,
   confirmCanvasPlacementHandler,
   createCanvasPlacementIntentHandler,
+  createSecretPixelIntentHandler,
   deleteMyDesignsHandler,
   exportMyDesignsPdfHandler,
   getCanvasByUuidHandler,
+  getCanvasGridHandler,
   getCanvasPreviewHandler,
   getMyDesignPreviewHandler,
   listCanvasesHandler,

@@ -4043,6 +4043,88 @@ html.no-user-session [data-ref="rail-item-login"] {
   border-color: var(--border-color-focus, #f4f4f5);
 }
 
+.component-drawer__field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.component-drawer__char-count {
+  font-size: 11px;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary, #6b7280);
+}
+
+[data-theme="dark"] .component-drawer__char-count {
+  color: var(--text-secondary, #a1a1aa);
+}
+
+.component-drawer__textarea {
+  width: 100%;
+  min-height: 78px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-color, #e5e7eb);
+  background-color: var(--bg-input, #ffffff);
+  color: var(--text-primary, #111827);
+  font-family: var(--sl-font-sans);
+  font-size: 12.5px;
+  line-height: 1.45;
+  resize: vertical;
+  outline: none;
+  box-sizing: border-box;
+  transition: border-color var(--sl-transition-fast, 0.15s ease);
+}
+
+.component-drawer__textarea:focus {
+  border-color: var(--border-color-focus, #111827);
+}
+
+[data-theme="dark"] .component-drawer__textarea {
+  background-color: var(--bg-input, #121215);
+  border-color: var(--border-color, #27272a);
+  color: var(--text-primary, #f4f4f5);
+}
+
+[data-theme="dark"] .component-drawer__textarea:focus {
+  border-color: var(--border-color-focus, #f4f4f5);
+}
+
+.component-drawer__checkbox-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-primary, #111827);
+  cursor: pointer;
+  user-select: none;
+}
+
+[data-theme="dark"] .component-drawer__checkbox-row {
+  color: var(--text-primary, #f4f4f5);
+}
+
+.component-secret-message-box {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border-color, #e5e7eb);
+  background-color: var(--bg-subtle, #f9fafb);
+  color: var(--text-primary, #111827);
+  font-size: 13.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin-bottom: 10px;
+}
+
+[data-theme="dark"] .component-secret-message-box {
+  border-color: var(--border-color, #27272a);
+  background-color: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary, #f4f4f5);
+}
+
 .component-viewport-canvas.is-link-ready {
   cursor: pointer;
 }

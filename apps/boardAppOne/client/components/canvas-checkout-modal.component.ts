@@ -24,6 +24,18 @@ interface CanvasCheckoutModalParams {
   title: string;
 }
 
+interface SecretPixelCheckoutModalParams {
+  authorName: string;
+  canvasName: string;
+  canvasUuid: string;
+  isAnonymous: boolean;
+  message: string;
+  onSuccess: (pixels: CanvasPixel[], placement?: CanvasPlacementPublic) => void;
+  pricePerPixelCents: number;
+  x: number;
+  y: number;
+}
+
 async function openCanvasCheckoutModal(params: CanvasCheckoutModalParams): Promise<void> {
   const pricing = calculateCanvasPlacementPricing(params.pixels.length, Number(params.pricePerPixelCents) || 50);
   const unitPriceText = formatUnitUsdFromCents(pricing.effectivePricePerPixelCents).replace(/^\$/, '');
@@ -318,6 +330,270 @@ async function openCanvasCheckoutModal(params: CanvasCheckoutModalParams): Promi
   }
 }
 
+async function openSecretPixelCheckoutModal(params: SecretPixelCheckoutModalParams): Promise<void> {
+  const unitCents = Math.max(50, Number(params.pricePerPixelCents) || 100);
+  const pricing = calculateCanvasPlacementPricing(1, unitCents);
+  const totalAmountNumberText = formatUsdFromCents(pricing.amountCents).replace(/^\$/, '');
+  const cleanMessage = params.message.trim();
+  const cleanAuthor = params.isAnonymous || !params.authorName.trim()
+    ? i18n.t('canvas.secret_anonymous')
+    : params.authorName.trim();
+
+  const bodyHtml = `
+    <div class="component-modal-summary" data-ref="secret-checkout-summary">
+      <div class="component-modal-summary__row" data-ref="secret-checkout-row-name">
+        <span class="component-modal-summary__label">${escapeHtml(params.canvasName)}</span>
+        <span class="component-modal-summary__value">(${escapeHtml(String(params.x))}, ${escapeHtml(String(params.y))})</span>
+      </div>
+      <div class="component-modal-summary__row" data-ref="secret-checkout-row-author">
+        <span class="component-modal-summary__label">${escapeHtml(i18n.t('canvas.secret_modal_author'))}</span>
+        <span class="component-modal-summary__value">${escapeHtml(cleanAuthor)}</span>
+      </div>
+      <div class="component-modal-summary__row" data-ref="secret-checkout-row-message">
+        <span class="component-modal-summary__label">${escapeHtml(i18n.t('canvas.secret_message_label'))}</span>
+        <span class="component-modal-summary__value component-modal-summary__value--url">${escapeHtml(cleanMessage)}</span>
+      </div>
+      <div class="component-modal-summary__row component-modal-summary__row--total" data-ref="secret-checkout-row-total">
+        <span class="component-modal-summary__label">${escapeHtml(i18n.t('canvas.checkout_total_label'))}</span>
+        <span class="component-modal-summary__value">USD $${escapeHtml(totalAmountNumberText)}</span>
+      </div>
+    </div>
+
+    <div class="component-elements-box" data-ref="canvas-stripe-elements-box">
+      <div class="component-elements-loading" data-ref="canvas-stripe-loading">
+        <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#sync"></use></svg>
+        <span data-ref="canvas-stripe-loading-text">${escapeHtml(i18n.t('canvas.checkout_verifying'))}</span>
+      </div>
+      <div data-ref="canvas-stripe-mount-point"></div>
+    </div>
+
+    <div class="component-badge--secure" data-ref="canvas-stripe-secure-badge">
+      <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#verified_user"></use></svg>
+      <span>${escapeHtml(i18n.t('checkout.encrypted_badge'))}</span>
+    </div>
+  `;
+
+  let stripe: any = null;
+  let elements: any = null;
+  let paymentElement: any = null;
+  let placementUuid = '';
+  let isReady = false;
+  let isSubmitting = false;
+  let isClosed = false;
+  let paymentSucceeded = false;
+
+  const mapSecretIntentError = (code?: string, fallback?: string): string => {
+    switch (code) {
+      case 'PIXEL_ALREADY_OCCUPIED':
+        return i18n.t('canvas.secret_pixel_occupied');
+      case 'PIXELS_RESERVED':
+        return i18n.t('canvas.pixels_reserved_error');
+      case 'CONTENT_POLICY_VIOLATION':
+        return i18n.t('canvas.moderation_rejected_error');
+      case 'MODERATION_RATE_LIMITED':
+        return i18n.t('canvas.moderation_rate_limit_error');
+      case 'MODERATION_COOLDOWN':
+        return i18n.t('canvas.moderation_cooldown_error');
+      case 'MODERATION_UNAVAILABLE':
+        return i18n.t('canvas.moderation_unavailable_error');
+      case 'SECRET_IMAGE_NOT_CONFIGURED':
+        return i18n.t('canvas.secret_no_image_error');
+      case 'MESSAGE_REQUIRED':
+      case 'MESSAGE_TOO_LONG':
+        return i18n.t('canvas.secret_message_required');
+      case 'CANVAS_CLOSED':
+        return i18n.t('canvas.closed_error');
+      case 'CANVAS_CLOSED_REFUNDED':
+        return i18n.t('canvas.closed_refunded_error');
+      default:
+        return fallback || i18n.t('common.error');
+    }
+  };
+
+  const modal = openModal({
+    bodyHtml,
+    cancelText: i18n.t('common.cancel'),
+    confirmClass: 'component-button--black',
+    confirmText: i18n.t('canvas.checkout_confirm_pay', { amount: totalAmountNumberText }),
+    description: i18n.t('canvas.secret_checkout_desc'),
+    onClose: () => {
+      isClosed = true;
+      if (paymentElement) {
+        try {
+          paymentElement.destroy();
+        } catch {}
+        paymentElement = null;
+      }
+      if (!paymentSucceeded && placementUuid) {
+        void postApi(
+          `/api/canvases/${encodeURIComponent(params.canvasUuid)}/placements/${encodeURIComponent(placementUuid)}/cancel`,
+          {}
+        ).catch(() => {});
+      }
+    },
+    onConfirm: async () => {
+      if (isSubmitting || !isReady || !stripe || !elements || !placementUuid) {
+        return false;
+      }
+
+      isSubmitting = true;
+      modal.clearError();
+      modal.setConfirmLoading(true, i18n.t('canvas.checkout_processing'));
+
+      try {
+        const userLang = navigator.language || 'es-ES';
+        const detectedCountry = (userLang.includes('-') ? userLang.split('-')[1] : 'US').toUpperCase();
+        const fallbackCountry = detectedCountry.length === 2 ? detectedCountry : 'US';
+
+        const { error, paymentIntent } = await stripe.confirmPayment({
+          confirmParams: {
+            payment_method_data: {
+              billing_details: {
+                address: {
+                  country: fallbackCountry,
+                },
+              },
+            },
+            return_url: window.location.href,
+          },
+          elements,
+          redirect: 'if_required',
+        });
+
+        if (error) {
+          modal.showError(error.message || i18n.t('common.error'));
+          isSubmitting = false;
+          modal.setConfirmLoading(false);
+          return false;
+        }
+
+        if (paymentIntent && paymentIntent.status === 'succeeded') {
+          const confirmRes = await postApi<CanvasPlacementConfirmResponse>(
+            `/api/canvases/${encodeURIComponent(params.canvasUuid)}/placements/confirm`,
+            {
+              paymentIntentId: paymentIntent.id,
+              placementUuid,
+            }
+          );
+
+          if (!confirmRes.ok) {
+            modal.showError(mapSecretIntentError(confirmRes.code, confirmRes.error));
+            isSubmitting = false;
+            modal.setConfirmLoading(false);
+            return false;
+          }
+
+          paymentSucceeded = true;
+          params.onSuccess(confirmRes.pixels || [], confirmRes.placement);
+          showToast(i18n.t('canvas.secret_unlock_success'), 'success');
+          return true;
+        }
+
+        if (paymentIntent && paymentIntent.status === 'processing') {
+          paymentSucceeded = true;
+          showToast(i18n.t('checkout.payment_processing_wait'), 'info');
+          return true;
+        }
+
+        modal.showError(i18n.t('common.error'));
+        isSubmitting = false;
+        modal.setConfirmLoading(false);
+        return false;
+      } catch (err: any) {
+        modal.showError(err?.message || i18n.t('common.error'));
+        isSubmitting = false;
+        modal.setConfirmLoading(false);
+        return false;
+      }
+    },
+    showCancel: true,
+    showConfirm: true,
+    size: 'md',
+    title: i18n.t('canvas.secret_checkout_title'),
+  });
+
+  if (modal.confirmBtn) {
+    modal.confirmBtn.disabled = true;
+  }
+
+  const loadingEl = modal.backdrop.querySelector<HTMLElement>('[data-ref="canvas-stripe-loading"]');
+  const loadingTextEl = modal.backdrop.querySelector<HTMLElement>('[data-ref="canvas-stripe-loading-text"]');
+  const mountPoint = modal.backdrop.querySelector<HTMLElement>('[data-ref="canvas-stripe-mount-point"]');
+
+  try {
+    const intentRes = await postApi<CanvasPlacementIntentResponse>(
+      `/api/canvases/${encodeURIComponent(params.canvasUuid)}/placements/create-secret-intent`,
+      {
+        authorName: params.authorName.trim(),
+        isAnonymous: params.isAnonymous,
+        message: cleanMessage,
+        x: params.x,
+        y: params.y,
+      }
+    );
+
+    if (isClosed) return;
+
+    if (!intentRes.ok || !intentRes.clientSecret || !intentRes.publishableKey || !intentRes.placementUuid) {
+      if (loadingEl) loadingEl.classList.add('is-hidden');
+      modal.showError(mapSecretIntentError(intentRes.code, intentRes.error));
+      return;
+    }
+
+    if (loadingTextEl) {
+      loadingTextEl.textContent = i18n.t('checkout.loading_gateway');
+    }
+
+    placementUuid = intentRes.placementUuid;
+    stripe = await loadStripeSdk(intentRes.publishableKey);
+
+    if (isClosed) return;
+
+    elements = stripe.elements({
+      appearance: getStripeAppearance(),
+      clientSecret: intentRes.clientSecret,
+    });
+
+    paymentElement = elements.create('payment', {
+      fields: {
+        billingDetails: {
+          address: { country: 'never' },
+        },
+      },
+      terms: { card: 'never' },
+      wallets: {
+        applePay: 'never',
+        googlePay: 'never',
+        link: 'never',
+      },
+    });
+
+    if (mountPoint) {
+      paymentElement.mount(mountPoint);
+      paymentElement.on('ready', () => {
+        if (isClosed) return;
+        isReady = true;
+        if (loadingEl) loadingEl.classList.add('is-hidden');
+        if (modal.confirmBtn) modal.confirmBtn.disabled = false;
+      });
+      paymentElement.on('change', (e: any) => {
+        if (!modal.confirmBtn || isSubmitting) return;
+        if (e.empty) {
+          modal.confirmBtn.disabled = true;
+        } else if (e.complete && isReady) {
+          modal.confirmBtn.disabled = false;
+          modal.clearError();
+        }
+      });
+    }
+  } catch (err: any) {
+    if (isClosed) return;
+    if (loadingEl) loadingEl.classList.add('is-hidden');
+    modal.showError(err?.message || i18n.t('common.error'));
+  }
+}
+
 export {
-  openCanvasCheckoutModal
+  openCanvasCheckoutModal,
+  openSecretPixelCheckoutModal
 };

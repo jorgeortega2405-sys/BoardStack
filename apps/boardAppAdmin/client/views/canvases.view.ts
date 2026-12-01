@@ -14,9 +14,11 @@ interface CanvasTranslationDraft {
 
 interface AdminCanvasItem {
   background_color: string;
+  canvas_type?: 'logo' | 'secret';
   closed_at: string | null;
   created_at: string;
   description: string | null;
+  has_secret_image?: boolean;
   height: number;
   id: number;
   is_active: boolean;
@@ -66,6 +68,16 @@ async function createCanvasesView(): Promise<HTMLElement> {
               <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#open_in_new"></use></svg>
             </a>
             ${canManageCanvases ? `
+              <input type="file" accept="image/png,image/jpeg,image/webp" class="is-hidden" data-ref="input-secret-image-file" />
+              <button
+                type="button"
+                class="component-button component-button--h34 is-hidden"
+                data-ref="btn-selected-secret-image"
+                data-tooltip="${escapeHtml(i18n.t('admin.canvases.action_upload_secret'))}"
+              >
+                <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#photo_library"></use></svg>
+                <span data-ref="btn-selected-secret-label">${escapeHtml(i18n.t('admin.canvases.action_upload_secret'))}</span>
+              </button>
               <button
                 type="button"
                 class="component-button component-button--h34 component-button--icon-only"
@@ -106,6 +118,7 @@ async function createCanvasesView(): Promise<HTMLElement> {
             <thead>
               <tr>
                 <th class="component-table__cell--pl20">${escapeHtml(i18n.t('admin.canvases.col_canvas'))}</th>
+                <th>${escapeHtml(i18n.t('admin.canvases.col_type'))}</th>
                 <th>${escapeHtml(i18n.t('admin.canvases.col_dimensions'))}</th>
                 <th>${escapeHtml(i18n.t('admin.canvases.col_price'))}</th>
                 <th>${escapeHtml(i18n.t('admin.canvases.col_visibility'))}</th>
@@ -126,6 +139,9 @@ async function createCanvasesView(): Promise<HTMLElement> {
   const tbodyEl = container.querySelector<HTMLElement>('[data-ref="canvases-tbody"]');
   const selectionActionsEl = container.querySelector<HTMLElement>('[data-ref="canvases-selection-actions"]');
   const btnOpenSelected = container.querySelector<HTMLAnchorElement>('[data-ref="btn-selected-open-canvas"]');
+  const secretFileInput = container.querySelector<HTMLInputElement>('[data-ref="input-secret-image-file"]');
+  const btnSecretImageSelected = container.querySelector<HTMLButtonElement>('[data-ref="btn-selected-secret-image"]');
+  const btnSecretImageLabel = container.querySelector<HTMLElement>('[data-ref="btn-selected-secret-label"]');
   const btnEditSelected = container.querySelector<HTMLButtonElement>('[data-ref="btn-selected-edit-canvas"]');
   const btnCloseSelected = container.querySelector<HTMLButtonElement>('[data-ref="btn-selected-close-canvas"]');
   const btnCloseLabel = container.querySelector<HTMLElement>('[data-ref="btn-selected-close-label"]');
@@ -169,6 +185,10 @@ async function createCanvasesView(): Promise<HTMLElement> {
         : i18n.t('admin.canvases.action_close');
     }
 
+    if (btnSecretImageSelected) {
+      btnSecretImageSelected.classList.toggle('is-hidden', selected.canvas_type !== 'secret');
+    }
+
     if (btnToggleSelected && btnToggleLabel) {
       if (selected.is_active) {
         btnToggleSelected.classList.remove('component-button--black');
@@ -184,11 +204,13 @@ async function createCanvasesView(): Promise<HTMLElement> {
 
   const openCanvasFormModal = (existingCanvas: AdminCanvasItem | null) => {
     const isEdit = existingCanvas !== null;
+    const initialType: 'logo' | 'secret' = existingCanvas?.canvas_type === 'secret' ? 'secret' : 'logo';
+    const typeLocked = Boolean(isEdit && (existingCanvas?.placed_pixels || 0) > 0);
     const initialName = existingCanvas?.name || '';
     const initialDesc = existingCanvas?.description || '';
     const initialWidth = existingCanvas?.width ?? 100;
     const initialHeight = existingCanvas?.height ?? 100;
-    const initialPriceUsd = ((existingCanvas?.price_per_pixel_cents ?? 50) / 100).toFixed(2);
+    const initialPriceUsd = ((existingCanvas?.price_per_pixel_cents ?? (initialType === 'secret' ? 100 : 50)) / 100).toFixed(2);
     const initialPublic = existingCanvas ? existingCanvas.is_public : true;
     const initialActive = existingCanvas ? existingCanvas.is_active : true;
     const initialClosed = existingCanvas ? existingCanvas.is_closed : false;
@@ -264,6 +286,14 @@ async function createCanvasesView(): Promise<HTMLElement> {
           >${escapeHtml(translationsDraft[activeLang]?.description || '')}</textarea>
         </label>
 
+        <label class="component-form-group">
+          <span class="component-form-label">${escapeHtml(i18n.t('admin.canvases.field_type'))}</span>
+          <select class="component-input" data-ref="select-canvas-type" ${typeLocked ? 'disabled' : ''}>
+            <option value="logo" ${initialType === 'logo' ? 'selected' : ''}>${escapeHtml(i18n.t('admin.canvases.type_logo'))}</option>
+            <option value="secret" ${initialType === 'secret' ? 'selected' : ''}>${escapeHtml(i18n.t('admin.canvases.type_secret'))}</option>
+          </select>
+        </label>
+
         <div class="component-form-row">
           <label class="component-form-group">
             <span class="component-form-label">${escapeHtml(i18n.t('admin.canvases.field_width'))}</span>
@@ -316,6 +346,9 @@ async function createCanvasesView(): Promise<HTMLElement> {
         const widthVal = Number(inst.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-width"]')?.value);
         const heightVal = Number(inst.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-height"]')?.value);
         const priceUsdVal = Number(inst.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-price"]')?.value);
+        const canvasTypeVal = inst.body.querySelector<HTMLSelectElement>('[data-ref="select-canvas-type"]')?.value === 'secret'
+          ? 'secret'
+          : 'logo';
         const isPublicVal = Boolean(inst.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-public"]')?.checked);
         const isActiveVal = Boolean(inst.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-active"]')?.checked);
         const isClosedVal = Boolean(inst.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-closed"]')?.checked);
@@ -348,6 +381,7 @@ async function createCanvasesView(): Promise<HTMLElement> {
         }
 
         const payload = {
+          canvasType: canvasTypeVal,
           description: descVal,
           height: heightVal,
           isActive: isActiveVal,
@@ -394,6 +428,18 @@ async function createCanvasesView(): Promise<HTMLElement> {
     const autoTranslateLabelEl = modal.body.querySelector<HTMLElement>('[data-ref="btn-auto-translate-label"]');
     const nameInputEl = modal.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-name"]');
     const descInputEl = modal.body.querySelector<HTMLTextAreaElement>('[data-ref="input-canvas-description"]');
+    const typeSelectEl = modal.body.querySelector<HTMLSelectElement>('[data-ref="select-canvas-type"]');
+    const priceInputEl = modal.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-price"]');
+
+    if (!isEdit && typeSelectEl && priceInputEl) {
+      typeSelectEl.addEventListener('change', () => {
+        if (typeSelectEl.value === 'secret') {
+          priceInputEl.value = '1.00';
+        } else if (priceInputEl.value === '1.00') {
+          priceInputEl.value = '0.50';
+        }
+      });
+    }
 
     const renderLangPills = () => {
       if (!langPillsEl) return;
@@ -576,6 +622,12 @@ async function createCanvasesView(): Promise<HTMLElement> {
       }
       const visibilityBadgeClass = canvas.is_public ? 'component-badge--info' : 'component-badge--neutral';
       const visibilityLabel = canvas.is_public ? i18n.t('admin.canvases.visibility_public') : i18n.t('admin.canvases.visibility_hidden');
+      const isSecret = canvas.canvas_type === 'secret';
+      const typeBadgeClass = isSecret ? 'component-badge--info' : 'component-badge--neutral';
+      const typeLabel = isSecret ? i18n.t('admin.canvases.type_secret') : i18n.t('admin.canvases.type_logo');
+      const secretImgStatusHtml = isSecret
+        ? `<div class="component-table__subtext">${escapeHtml(canvas.has_secret_image ? i18n.t('admin.canvases.secret_image_ready') : i18n.t('admin.canvases.secret_image_missing'))}</div>`
+        : '';
       const isSelected = selectedUuid === canvas.uuid;
 
       return `
@@ -583,6 +635,10 @@ async function createCanvasesView(): Promise<HTMLElement> {
           <td class="component-table__cell--pl20">
             <div class="component-table__primary">${escapeHtml(canvas.name)}</div>
             <div class="component-table__subtext">${escapeHtml(canvas.description || canvas.uuid)}</div>
+          </td>
+          <td>
+            <span class="component-badge component-badge--pill ${typeBadgeClass}">${escapeHtml(typeLabel)}</span>
+            ${secretImgStatusHtml}
           </td>
           <td>
             <div class="component-table__primary">${escapeHtml(`${canvas.width} × ${canvas.height} px`)}</div>
@@ -648,6 +704,93 @@ async function createCanvasesView(): Promise<HTMLElement> {
 
   btnCreate?.addEventListener('click', () => {
     openCanvasFormModal(null);
+  });
+
+  btnSecretImageSelected?.addEventListener('click', () => {
+    const selected = getSelectedCanvas();
+    if (!selected || selected.canvas_type !== 'secret') return;
+    secretFileInput?.click();
+  });
+
+  secretFileInput?.addEventListener('change', async () => {
+    const selected = getSelectedCanvas();
+    const file = secretFileInput.files?.[0];
+    secretFileInput.value = '';
+    if (!selected || !file) return;
+
+    if (!/^image\/(png|jpeg|webp)$/i.test(file.type)) {
+      toast.error(i18n.t('admin.canvases.error_invalid_secret_file'));
+      return;
+    }
+
+    if (btnSecretImageSelected) btnSecretImageSelected.disabled = true;
+    if (btnSecretImageLabel) btnSecretImageLabel.textContent = i18n.t('admin.canvases.secret_upload_processing');
+
+    try {
+      const objectUrl = URL.createObjectURL(file);
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => {
+          URL.revokeObjectURL(objectUrl);
+          resolve(el);
+        };
+        el.onerror = () => {
+          URL.revokeObjectURL(objectUrl);
+          reject(new Error('Image load error'));
+        };
+        el.src = objectUrl;
+      });
+
+      const targetW = Math.max(10, Number(selected.width) || 100);
+      const targetH = Math.max(10, Number(selected.height) || 100);
+      const offscreen = document.createElement('canvas');
+      offscreen.width = targetW;
+      offscreen.height = targetH;
+      const offCtx = offscreen.getContext('2d');
+      if (!offCtx) {
+        throw new Error('Canvas 2D context unavailable');
+      }
+
+      offCtx.fillStyle = '#FFFFFF';
+      offCtx.fillRect(0, 0, targetW, targetH);
+      const scale = Math.max(targetW / Math.max(1, img.naturalWidth), targetH / Math.max(1, img.naturalHeight));
+      const drawW = img.naturalWidth * scale;
+      const drawH = img.naturalHeight * scale;
+      const drawX = (targetW - drawW) / 2;
+      const drawY = (targetH - drawH) / 2;
+      offCtx.imageSmoothingEnabled = true;
+      offCtx.imageSmoothingQuality = 'high';
+      offCtx.drawImage(img, drawX, drawY, drawW, drawH);
+
+      const pngBlob = await new Promise<Blob>((resolve, reject) => {
+        offscreen.toBlob((blob) => {
+          if (blob) resolve(blob);
+          else reject(new Error('Failed to encode PNG'));
+        }, 'image/png');
+      });
+
+      const uploadRes = await fetch(
+        `/api/admin/canvases/${encodeURIComponent(selected.uuid)}/secret-image?app=${encodeURIComponent(scopeCode)}`,
+        {
+          body: pngBlob,
+          headers: { 'Content-Type': 'image/png' },
+          method: 'POST',
+        }
+      );
+      const data = await uploadRes.json().catch(() => ({ ok: false }));
+      if (!uploadRes.ok || !data?.ok) {
+        toast.error(data?.error || data?.message || i18n.t('admin.canvases.error_secret_upload'));
+        return;
+      }
+
+      toast.success(i18n.t('admin.canvases.secret_upload_success', { height: targetH, width: targetW }));
+      await loadCanvases();
+    } catch {
+      toast.error(i18n.t('admin.canvases.error_secret_upload'));
+    } finally {
+      if (btnSecretImageSelected) btnSecretImageSelected.disabled = false;
+      if (btnSecretImageLabel) btnSecretImageLabel.textContent = i18n.t('admin.canvases.action_upload_secret');
+    }
   });
 
   btnEditSelected?.addEventListener('click', () => {

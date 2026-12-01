@@ -7,7 +7,7 @@ import { getRedisClient, isRedisReady } from '../config/redis.config.js';
 import { logger } from '../utils/logger.js';
 import type { RowDataPacket } from 'mysql2';
 
-type ModerationScope = 'metadata_edit' | 'placement';
+type ModerationScope = 'metadata_edit' | 'placement' | 'secret_pixel';
 type ModerationDecision = 'approved' | 'error' | 'rejected';
 
 interface ModerationVerdict {
@@ -20,6 +20,7 @@ interface ModerationVerdict {
 }
 
 interface ModerationContext {
+  authorName?: string | null;
   canvasId: number | null;
   ipAddress: string;
   linkUrl: string | null;
@@ -219,6 +220,7 @@ function buildModeratedPlacementPng(pixels: CanvasPixel[], rect: CanvasPlacement
 }
 
 function computeModerationHash(params: {
+  authorName?: string | null;
   linkUrl: string | null;
   pixels?: CanvasPixel[];
   rect?: CanvasPlacementRect;
@@ -227,6 +229,7 @@ function computeModerationHash(params: {
 }): string {
   const hasher = crypto.createHash('sha256');
   hasher.update(`scope:${params.scope}\n`);
+  hasher.update(`author:${(params.authorName || '').trim()}\n`);
   hasher.update(`title:${(params.title || '').trim()}\n`);
   hasher.update(`link:${(params.linkUrl || '').trim()}\n`);
 
@@ -242,9 +245,10 @@ function computeModerationHash(params: {
   return hasher.digest('hex');
 }
 
-function checkLocalBlocklist(title: string | null, linkUrl: string | null): { category: string; reasonCode: string } | null {
+function checkLocalBlocklist(title: string | null, linkUrl: string | null, authorName?: string | null): { category: string; reasonCode: string } | null {
   const titleText = (title || '').trim();
   const linkText = (linkUrl || '').trim();
+  const authorText = (authorName || '').trim();
 
   if (linkText) {
     if (BLOCKED_URL_PROTOCOL_REGEX.test(linkText)) {
@@ -258,7 +262,7 @@ function checkLocalBlocklist(title: string | null, linkUrl: string | null): { ca
     } catch {}
   }
 
-  if (LOCAL_BLOCKED_TERM_REGEX.test(titleText) || LOCAL_BLOCKED_TERM_REGEX.test(linkText)) {
+  if (LOCAL_BLOCKED_TERM_REGEX.test(titleText) || LOCAL_BLOCKED_TERM_REGEX.test(linkText) || LOCAL_BLOCKED_TERM_REGEX.test(authorText)) {
     return { category: 'illegal', reasonCode: 'LOCAL_TERM_BLOCKLIST' };
   }
 
@@ -430,13 +434,21 @@ async function callGeminiModeration(params: {
 
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
-  const instructionText = [
-    'You are a strict trust-and-safety content moderator for BoardStack, a public brand-logo pixel canvas marketplace.',
-    'Evaluate the submitted brand/logo image (if attached), title/slogan, and website URL together.',
-    'Reject content containing ANY of: explicit sexual content or nudity (sexual), hate symbols, Nazi/extremist iconography or slurs (hate_symbol), severe violence or gore (violence), illegal drugs, weapons trafficking or CSAM (illegal), severe harassment/doxxing (harassment), or obvious phishing/scam/malware lures in embedded text, title, or URL (scam_phishing).',
-    'Approve legitimate business logos, creative icons, benign pixel art, empty/clean optional metadata, and standard commercial URLs.',
-    `Metadata JSON: ${JSON.stringify({ linkUrl: params.context.linkUrl || '', scope: params.context.scope, title: params.context.title || '' })}`,
-  ].join('\n');
+  const instructionText = params.context.scope === 'secret_pixel'
+    ? [
+        'You are a strict trust-and-safety content moderator for BoardStack, a public interactive secret pixel canvas where users attach short messages and optional author names to pixels.',
+        'Evaluate the submitted message and optional author name strictly for offensive or illegal content.',
+        'Reject content containing ANY of: explicit sexual content or profanity/NSFW (sexual), hate speech, slurs, discrimination or Nazi/extremist references (hate_symbol), threats or severe violence (violence), illegal drugs, weapons trafficking or CSAM (illegal), insults, bullying, harassment or doxxing (harassment), or phishing/scam/spam links or lures (scam_phishing).',
+        'Approve clean personal notes, harmless humor, dedications, signatures, inspirational quotes, and benign public messages.',
+        `Metadata JSON: ${JSON.stringify({ authorName: params.context.authorName || '', message: params.context.title || '', scope: params.context.scope })}`,
+      ].join('\n')
+    : [
+        'You are a strict trust-and-safety content moderator for BoardStack, a public brand-logo pixel canvas marketplace.',
+        'Evaluate the submitted brand/logo image (if attached), title/slogan, and website URL together.',
+        'Reject content containing ANY of: explicit sexual content or nudity (sexual), hate symbols, Nazi/extremist iconography or slurs (hate_symbol), severe violence or gore (violence), illegal drugs, weapons trafficking or CSAM (illegal), severe harassment/doxxing (harassment), or obvious phishing/scam/malware lures in embedded text, title, or URL (scam_phishing).',
+        'Approve legitimate business logos, creative icons, benign pixel art, empty/clean optional metadata, and standard commercial URLs.',
+        `Metadata JSON: ${JSON.stringify({ linkUrl: params.context.linkUrl || '', scope: params.context.scope, title: params.context.title || '' })}`,
+      ].join('\n');
 
   const parts: Array<Record<string, unknown>> = [{ text: instructionText }];
   if (params.pngBuffer && params.pngBuffer.length > 0) {
@@ -664,7 +676,7 @@ async function runModerationPipeline(params: {
 }): Promise<void> {
   await enforceUserAndIpRateLimits(params.context.userId, params.context.ipAddress);
 
-  const localViolation = checkLocalBlocklist(params.context.title, params.context.linkUrl);
+  const localViolation = checkLocalBlocklist(params.context.title, params.context.linkUrl, params.context.authorName);
   if (localViolation) {
     const verdict: ModerationVerdict = {
       cached: false,
@@ -799,10 +811,39 @@ async function moderateDesignMetadata(params: {
   });
 }
 
+async function moderateSecretPixelText(params: {
+  authorName: string | null;
+  canvasId: number;
+  ipAddress: string;
+  message: string;
+  userId: number;
+}): Promise<void> {
+  const contentHash = computeModerationHash({
+    authorName: params.authorName,
+    linkUrl: null,
+    scope: 'secret_pixel',
+    title: params.message,
+  });
+
+  await runModerationPipeline({
+    contentHash,
+    context: {
+      authorName: params.authorName,
+      canvasId: params.canvasId,
+      ipAddress: params.ipAddress,
+      linkUrl: null,
+      scope: 'secret_pixel',
+      title: params.message,
+      userId: params.userId,
+    },
+  });
+}
+
 export {
   ContentModerationError,
   moderateCanvasPlacement,
   moderateDesignMetadata,
+  moderateSecretPixelText,
   recordAbandonedCheckoutStrike
 };
 

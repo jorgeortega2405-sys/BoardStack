@@ -3,9 +3,11 @@ import {
   cancelCanvasPlacementHandler,
   confirmCanvasPlacementHandler,
   createCanvasPlacementIntentHandler,
+  createSecretPixelIntentHandler,
   deleteMyDesignsHandler,
   exportMyDesignsPdfHandler,
   getCanvasByUuidHandler,
+  getCanvasGridHandler,
   getCanvasPreviewHandler,
   getMyDesignPreviewHandler,
   listCanvasesHandler,
@@ -83,6 +85,7 @@ router.post('/canvases/placements/:placementUuid/vote', canvasEventRateLimiter, 
 
 router.get('/canvases', canvasReadRateLimiter, asyncHandler(listCanvasesHandler));
 router.get('/canvases/:uuid', canvasReadRateLimiter, asyncHandler(getCanvasByUuidHandler));
+router.get('/canvases/:uuid/grid', canvasReadRateLimiter, asyncHandler(getCanvasGridHandler));
 router.get('/canvases/:uuid/preview', canvasReadRateLimiter, asyncHandler(getCanvasPreviewHandler));
 router.post(
   '/canvases/:uuid/placements/create-intent',
@@ -90,6 +93,12 @@ router.post(
   requireAuth,
   handleCanvasLogoUpload,
   asyncHandler(createCanvasPlacementIntentHandler)
+);
+router.post(
+  '/canvases/:uuid/placements/create-secret-intent',
+  canvasPaymentRateLimiter,
+  requireAuth,
+  asyncHandler(createSecretPixelIntentHandler)
 );
 router.post(
   '/canvases/:uuid/placements/confirm',

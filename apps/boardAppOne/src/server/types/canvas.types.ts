@@ -13,11 +13,14 @@ interface CanvasPlacementRect {
 }
 
 type CanvasPlacementVoteValue = 'dislike' | 'like' | null;
+type CanvasType = 'logo' | 'secret';
 
 interface CanvasPlacementPublic {
+  author_name: string | null;
   dislikes_count: number;
   height: number;
   id: number;
+  is_anonymous: boolean;
   likes_count: number;
   link_url: string | null;
   title: string | null;
@@ -37,9 +40,11 @@ type CanvasTranslationsMap = Record<string, CanvasTranslationEntry>;
 
 interface CanvasSummary {
   background_color: string;
+  canvas_type: CanvasType;
   closed_at?: string | null;
   created_at: string;
   description: string | null;
+  has_secret_image?: boolean;
   height: number;
   is_closed: boolean;
   name: string;
@@ -159,6 +164,7 @@ export type {
   CanvasSummary,
   CanvasTranslationEntry,
   CanvasTranslationsMap,
+  CanvasType,
   DeleteUserCanvasDesignsResult,
   UpdateUserCanvasDesignResult,
   UserCanvasDesignItem,

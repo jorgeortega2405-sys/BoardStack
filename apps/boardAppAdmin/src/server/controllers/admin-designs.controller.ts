@@ -14,8 +14,11 @@ import { sendDesignModerationEmail } from '../services/mail.service.js';
 import { sendError, sendSuccess } from '../utils/response.util.js';
 
 const CANVAS_CACHE_DATA_PREFIX = 'canvas:data:v1:';
+const CANVAS_CACHE_DATA_V2_PREFIX = 'canvas:data:v2:';
+const CANVAS_CACHE_GRID_PREFIX = 'canvas:grid:v1:';
 const CANVAS_CACHE_LIST_KEY = 'canvas:list:public:v1';
 const CANVAS_CACHE_META_PREFIX = 'canvas:meta:v1:';
+const CANVAS_CACHE_METAPL_PREFIX = 'canvas:metapl:v1:';
 const CANVAS_CACHE_PREVIEW_PREFIX = 'canvas:preview:v1:';
 const DESIGN_UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -93,7 +96,10 @@ async function invalidateCanvasCache(canvasUuid?: string): Promise<void> {
     if (canvasUuid) {
       keys.push(
         `${CANVAS_CACHE_META_PREFIX}${canvasUuid}`,
+        `${CANVAS_CACHE_METAPL_PREFIX}${canvasUuid}`,
         `${CANVAS_CACHE_DATA_PREFIX}${canvasUuid}`,
+        `${CANVAS_CACHE_DATA_V2_PREFIX}${canvasUuid}`,
+        `${CANVAS_CACHE_GRID_PREFIX}${canvasUuid}`,
         `${CANVAS_CACHE_PREVIEW_PREFIX}${canvasUuid}`
       );
     }

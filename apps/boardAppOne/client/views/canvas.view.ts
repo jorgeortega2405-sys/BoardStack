@@ -9,7 +9,7 @@ import { currentUser, getApi, onAuthChange, postApi } from '../services/api.serv
 import { escapeHtml, registerViewCleanup } from '../utils/dom.util.js';
 import { i18n } from '../i18n/i18n.service.js';
 import { layoutNav } from '../components/layout-nav.component.js';
-import { openCanvasCheckoutModal } from '../components/canvas-checkout-modal.component.js';
+import { openCanvasCheckoutModal, openSecretPixelCheckoutModal } from '../components/canvas-checkout-modal.component.js';
 import { openModal } from '../components/modal.component.js';
 import { renderIcons } from '../services/icon.service.js';
 import { showToast } from '../services/toast.service.js';
@@ -129,10 +129,23 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
   };
 
   let res: CanvasDetailResponse;
+  let gridBuffer: ArrayBuffer;
   try {
-    res = await getApi<CanvasDetailResponse>(
-      `/api/canvases/${encodeURIComponent(uuid)}?lang=${encodeURIComponent(i18n.getLanguage())}`
-    );
+    const [metaRes, gridRes] = await Promise.all([
+      getApi<CanvasDetailResponse>(
+        `/api/canvases/${encodeURIComponent(uuid)}?lang=${encodeURIComponent(i18n.getLanguage())}&meta=1`
+      ),
+      fetch(`/api/canvases/${encodeURIComponent(uuid)}/grid`, {
+        credentials: 'same-origin',
+        headers: { Accept: 'application/octet-stream' },
+      }),
+    ]);
+    res = metaRes;
+    if (!gridRes.ok) {
+      renderErrorState('canvas.load_error');
+      return container;
+    }
+    gridBuffer = await gridRes.arrayBuffer();
   } catch {
     renderErrorState('canvas.load_error');
     return container;
@@ -144,10 +157,10 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
   }
 
   const canvasData = res.canvas;
-  const pixels = res.pixels || [];
-  const occupiedHiddenCoords = res.occupiedHiddenCoords || [];
   const placements = res.placements || [];
-  const pricePerPixelCents = Number(canvasData.price_per_pixel_cents) || 50;
+  const isSecretCanvas = canvasData.canvas_type === 'secret';
+  const hasSecretImage = Boolean(canvasData.has_secret_image);
+  const pricePerPixelCents = Number(canvasData.price_per_pixel_cents) || (isSecretCanvas ? 100 : 50);
   const bgRgb = parseHexRgb('#FFFFFF');
   document.title = `${canvasData.name} - ${i18n.t('seo.title_suffix')}`;
 
@@ -166,6 +179,20 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
   nameBadge.setAttribute('data-ref', 'canvas-name-badge');
   nameBadge.textContent = canvasData.name;
   nameOverlay.appendChild(nameBadge);
+
+  let secretProgressBadge: HTMLSpanElement | null = null;
+  if (isSecretCanvas) {
+    const secretTypeBadge = document.createElement('span');
+    secretTypeBadge.className = 'component-badge component-badge--dark-translucent';
+    secretTypeBadge.setAttribute('data-ref', 'canvas-secret-badge');
+    secretTypeBadge.textContent = i18n.t('canvas.secret_badge');
+    nameOverlay.appendChild(secretTypeBadge);
+
+    secretProgressBadge = document.createElement('span');
+    secretProgressBadge.className = 'component-badge component-badge--dark-translucent component-badge--mono';
+    secretProgressBadge.setAttribute('data-ref', 'canvas-secret-progress-badge');
+    nameOverlay.appendChild(secretProgressBadge);
+  }
 
   if (canvasData.is_closed) {
     const closedBadge = document.createElement('span');
@@ -327,43 +354,54 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     }, 'image/png');
   });
 
+  const totalPixels = boardWidth * boardHeight;
+  const expectedGridBytes = 16 + totalPixels * 8;
+  const gridView = gridBuffer.byteLength >= 16 ? new DataView(gridBuffer) : null;
+  const isValidGridHeader = Boolean(
+    gridView &&
+    gridBuffer.byteLength >= expectedGridBytes &&
+    gridView.getUint32(0, true) === 0x42534331 &&
+    gridView.getUint32(4, true) === boardWidth &&
+    gridView.getUint32(8, true) === boardHeight
+  );
+
+  if (!isValidGridHeader) {
+    renderErrorState('canvas.load_error');
+    return container;
+  }
+
+  const rgbaView = new Uint8ClampedArray(gridBuffer, 16, totalPixels * 4);
+  const rawIds = new Int32Array(gridBuffer, 16 + totalPixels * 4, totalPixels);
+
   if (offscreenCtx) {
-    offscreenCtx.clearRect(0, 0, boardWidth, boardHeight);
+    offscreenCtx.putImageData(
+      new ImageData(new Uint8ClampedArray(rgbaView), boardWidth, boardHeight),
+      0,
+      0
+    );
+  }
 
-    for (const pixel of pixels) {
-      if (
-        Number.isInteger(pixel.x) &&
-        Number.isInteger(pixel.y) &&
-        pixel.x >= 0 &&
-        pixel.x < boardWidth &&
-        pixel.y >= 0 &&
-        pixel.y < boardHeight
-      ) {
-        offscreenCtx.fillStyle = pixel.color;
-        offscreenCtx.fillRect(pixel.x, pixel.y, 1, 1);
-        const flatIdx = pixel.y * boardWidth + pixel.x;
-        occupiedGrid[flatIdx] = 1;
-        if (pixel.placement_id) {
-          placementIdGrid[flatIdx] = Number(pixel.placement_id);
-        }
-      }
+  let revealedPixelsCount = 0;
+  for (let i = 0; i < totalPixels; i += 1) {
+    const pid = rawIds[i];
+    if (pid > 0) {
+      occupiedGrid[i] = 1;
+      placementIdGrid[i] = pid;
+      revealedPixelsCount += 1;
+    } else if (pid === -1 || rgbaView[i * 4 + 3] === 255) {
+      occupiedGrid[i] = 1;
+      revealedPixelsCount += 1;
     }
   }
 
-  for (let i = 0; i + 1 < occupiedHiddenCoords.length; i += 2) {
-    const hx = occupiedHiddenCoords[i];
-    const hy = occupiedHiddenCoords[i + 1];
-    if (
-      Number.isInteger(hx) &&
-      Number.isInteger(hy) &&
-      hx >= 0 &&
-      hx < boardWidth &&
-      hy >= 0 &&
-      hy < boardHeight
-    ) {
-      occupiedGrid[hy * boardWidth + hx] = 1;
-    }
-  }
+  const updateSecretProgressBadge = () => {
+    if (!secretProgressBadge) return;
+    secretProgressBadge.textContent = i18n.t('canvas.secret_progress_badge', {
+      revealed: revealedPixelsCount.toLocaleString(),
+      total: totalPixels.toLocaleString(),
+    });
+  };
+  updateSecretProgressBadge();
 
   const rasterCanvas = document.createElement('canvas');
   const rasterCtx = rasterCanvas.getContext('2d', { willReadFrequently: true });
@@ -404,6 +442,13 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
   let focusedPlacementId: number | null = null;
   let focusClearTimer: ReturnType<typeof setTimeout> | null = null;
   const initialDesignUuid = new URLSearchParams(window.location.search).get('design')?.trim() || '';
+  let selectedSecretPixel: {
+    authorName: string;
+    isAnonymous: boolean;
+    message: string;
+    x: number;
+    y: number;
+  } | null = null;
 
   const buildCanvasShareUrl = (designUuid?: string): string => {
     const base = `${window.location.origin}${window.location.pathname}`;
@@ -694,15 +739,24 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
 
     canvasEl.classList.add('is-link-ready');
 
-    const displayHost = placement.link_url ? formatDisplayHost(placement.link_url) : '';
-    logoTooltipTitle.textContent = placement.title || displayHost || i18n.t('canvas.untitled_design');
-
-    if (placement.title && displayHost) {
-      logoTooltipLink.textContent = displayHost;
+    if (isSecretCanvas) {
+      const authorLabel = placement.is_anonymous || !placement.author_name
+        ? i18n.t('canvas.secret_anonymous')
+        : placement.author_name;
+      logoTooltipTitle.textContent = placement.title || i18n.t('canvas.untitled_design');
+      logoTooltipLink.textContent = authorLabel;
       logoTooltipLink.classList.remove('is-hidden');
     } else {
-      logoTooltipLink.textContent = '';
-      logoTooltipLink.classList.add('is-hidden');
+      const displayHost = placement.link_url ? formatDisplayHost(placement.link_url) : '';
+      logoTooltipTitle.textContent = placement.title || displayHost || i18n.t('canvas.untitled_design');
+
+      if (placement.title && displayHost) {
+        logoTooltipLink.textContent = displayHost;
+        logoTooltipLink.classList.remove('is-hidden');
+      } else {
+        logoTooltipLink.textContent = '';
+        logoTooltipLink.classList.add('is-hidden');
+      }
     }
 
     if (tooltipLikeCountEl) {
@@ -822,37 +876,63 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
 
   const openPlacementModal = (placement: CanvasPlacementPublic) => {
     const targetUrl = placement.link_url || '';
-    const hasValidLink = /^https?:\/\//i.test(targetUrl);
+    const hasValidLink = !isSecretCanvas && /^https?:\/\//i.test(targetUrl);
 
-    const titleRow = placement.title
-      ? `
-        <div class="component-modal-summary__row" data-ref="external-link-row-title">
-          <span class="component-modal-summary__label">${escapeHtml(i18n.t('canvas.title_label'))}</span>
-          <span class="component-modal-summary__value">${escapeHtml(placement.title)}</span>
+    const positionValue = isSecretCanvas
+      ? `(${placement.x}, ${placement.y})`
+      : `${placement.width} × ${placement.height} px · (${placement.x}, ${placement.y})`;
+
+    let bodyTopHtml = '';
+    if (isSecretCanvas) {
+      const authorDisplay = placement.is_anonymous || !placement.author_name
+        ? i18n.t('canvas.secret_anonymous')
+        : placement.author_name;
+      bodyTopHtml = `
+        <div class="component-secret-message-box" data-ref="secret-placement-message">${escapeHtml(placement.title || i18n.t('canvas.untitled_design'))}</div>
+        <div class="component-modal-summary" data-ref="external-link-summary">
+          <div class="component-modal-summary__row" data-ref="secret-placement-row-author">
+            <span class="component-modal-summary__label">${escapeHtml(i18n.t('canvas.secret_modal_author'))}</span>
+            <span class="component-modal-summary__value">${escapeHtml(authorDisplay)}</span>
+          </div>
+          <div class="component-modal-summary__row" data-ref="placement-row-position">
+            <span class="component-modal-summary__label">${escapeHtml(i18n.t('canvas.position_label'))}</span>
+            <span class="component-modal-summary__value">${escapeHtml(positionValue)}</span>
+          </div>
         </div>
-      `
-      : '';
+      `;
+    } else {
+      const titleRow = placement.title
+        ? `
+          <div class="component-modal-summary__row" data-ref="external-link-row-title">
+            <span class="component-modal-summary__label">${escapeHtml(i18n.t('canvas.title_label'))}</span>
+            <span class="component-modal-summary__value">${escapeHtml(placement.title)}</span>
+          </div>
+        `
+        : '';
 
-    const linkRow = hasValidLink
-      ? `
-        <div class="component-modal-summary__row" data-ref="external-link-row-url">
-          <span class="component-modal-summary__label">${escapeHtml(i18n.t('canvas.external_link_destination'))}</span>
-          <span class="component-modal-summary__value component-modal-summary__value--url">${escapeHtml(targetUrl)}</span>
+      const linkRow = hasValidLink
+        ? `
+          <div class="component-modal-summary__row" data-ref="external-link-row-url">
+            <span class="component-modal-summary__label">${escapeHtml(i18n.t('canvas.external_link_destination'))}</span>
+            <span class="component-modal-summary__value component-modal-summary__value--url">${escapeHtml(targetUrl)}</span>
+          </div>
+        `
+        : '';
+
+      bodyTopHtml = `
+        <div class="component-modal-summary" data-ref="external-link-summary">
+          ${titleRow}
+          ${linkRow}
+          <div class="component-modal-summary__row" data-ref="placement-row-position">
+            <span class="component-modal-summary__label">${escapeHtml(i18n.t('canvas.position_label'))}</span>
+            <span class="component-modal-summary__value">${escapeHtml(positionValue)}</span>
+          </div>
         </div>
-      `
-      : '';
-
-    const positionValue = `${placement.width} × ${placement.height} px · (${placement.x}, ${placement.y})`;
+      `;
+    }
 
     const bodyHtml = `
-      <div class="component-modal-summary" data-ref="external-link-summary">
-        ${titleRow}
-        ${linkRow}
-        <div class="component-modal-summary__row" data-ref="placement-row-position">
-          <span class="component-modal-summary__label">${escapeHtml(i18n.t('canvas.position_label'))}</span>
-          <span class="component-modal-summary__value">${escapeHtml(positionValue)}</span>
-        </div>
-      </div>
+      ${bodyTopHtml}
       <div class="component-vote-bar" data-ref="placement-vote-bar">
         <div class="component-vote-group" data-ref="placement-vote-group">
           <button
@@ -893,7 +973,11 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       cancelText: i18n.t(hasValidLink ? 'common.cancel' : 'common.close'),
       confirmClass: 'component-button--black',
       confirmText: i18n.t('canvas.external_link_confirm'),
-      description: i18n.t(hasValidLink ? 'canvas.external_link_desc' : 'canvas.design_modal_desc'),
+      description: i18n.t(
+        isSecretCanvas
+          ? 'canvas.secret_modal_desc'
+          : (hasValidLink ? 'canvas.external_link_desc' : 'canvas.design_modal_desc')
+      ),
       onConfirm: hasValidLink
         ? () => {
             trackPlacementEvent(placement.uuid, 'redirect');
@@ -904,7 +988,9 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       showCancel: true,
       showConfirm: hasValidLink,
       size: 'sm',
-      title: placement.title || i18n.t(hasValidLink ? 'canvas.external_link_title' : 'canvas.design_modal_title'),
+      title: isSecretCanvas
+        ? i18n.t('canvas.secret_modal_title')
+        : (placement.title || i18n.t(hasValidLink ? 'canvas.external_link_title' : 'canvas.design_modal_title')),
     });
 
     const likeBtn = modalInst.body.querySelector<HTMLButtonElement>('[data-ref="btn-vote-like"]');
@@ -1130,6 +1216,19 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
         ctx.lineWidth = 2.5;
         ctx.strokeRect(fx0, fy0, fw, fh);
       }
+    }
+
+    if (isSecretCanvas && selectedSecretPixel !== null) {
+      const sx0 = Math.round(offsetX + selectedSecretPixel.x * scale);
+      const sy0 = Math.round(offsetY + selectedSecretPixel.y * scale);
+      const sw = Math.max(2, Math.round(offsetX + (selectedSecretPixel.x + 1) * scale) - sx0);
+      const sh = Math.max(2, Math.round(offsetY + (selectedSecretPixel.y + 1) * scale) - sy0);
+      const isConflict = occupiedGrid[selectedSecretPixel.y * boardWidth + selectedSecretPixel.x] === 1;
+      ctx.fillStyle = isConflict ? 'rgba(239, 68, 68, 0.35)' : 'rgba(37, 99, 235, 0.3)';
+      ctx.fillRect(sx0, sy0, sw, sh);
+      ctx.strokeStyle = isConflict ? '#ef4444' : '#2563eb';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(sx0, sy0, sw, sh);
     }
   };
 
@@ -1411,6 +1510,22 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
           if (placement) {
             trackPlacementEvent(placement.uuid, 'click');
             openPlacementModal(placement);
+          } else if (isSecretCanvas && !canvasData.is_closed) {
+            const isAlreadyOccupied = occupiedGrid[wy * boardWidth + wx] === 1;
+            if (isAlreadyOccupied) {
+              showToast(i18n.t('canvas.secret_pixel_occupied'), 'info');
+              return;
+            }
+            selectedSecretPixel = {
+              authorName: selectedSecretPixel?.authorName || '',
+              isAnonymous: selectedSecretPixel?.isAnonymous || false,
+              message: selectedSecretPixel?.message || '',
+              x: wx,
+              y: wy,
+            };
+            syncSecretDrawer();
+            layoutNav.setDrawerOpen(true);
+            scheduleDraw();
           }
         } else if (isSharePickMode) {
           showToast(i18n.t('canvas.share_pick_empty'), 'info');
@@ -1661,17 +1776,153 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     });
   };
 
+  const syncSecretDrawer = () => {
+    if (!isSecretCanvas) {
+      layoutNav.updateSecretDrawerState(null);
+      return;
+    }
+    if (!selectedSecretPixel) {
+      layoutNav.updateSecretDrawerState(null);
+      return;
+    }
+
+    const isOccupied = occupiedGrid[selectedSecretPixel.y * boardWidth + selectedSecretPixel.x] === 1;
+    const cleanMsg = selectedSecretPixel.message.trim();
+    const canBuy = Boolean(
+      !canvasData.is_closed &&
+      hasSecretImage &&
+      !isOccupied &&
+      cleanMsg.length > 0 &&
+      cleanMsg.length <= 280
+    );
+
+    layoutNav.updateSecretDrawerState({
+      amountCents: Math.max(50, pricePerPixelCents),
+      authorName: selectedSecretPixel.authorName,
+      canBuy,
+      hasSecretImage,
+      isAnonymous: selectedSecretPixel.isAnonymous,
+      isAuthenticated: Boolean(currentUser),
+      isOccupied,
+      message: selectedSecretPixel.message,
+      pricePerPixelCents,
+      x: selectedSecretPixel.x,
+      y: selectedSecretPixel.y,
+    });
+  };
+
+  const handleSecretFormChange = (data: { authorName: string; isAnonymous: boolean; message: string }) => {
+    if (!selectedSecretPixel) return;
+    selectedSecretPixel.authorName = data.authorName;
+    selectedSecretPixel.isAnonymous = data.isAnonymous;
+    selectedSecretPixel.message = data.message;
+    syncSecretDrawer();
+  };
+
+  const handleClearSecretSelection = () => {
+    selectedSecretPixel = null;
+    syncSecretDrawer();
+    scheduleDraw();
+  };
+
+  const handleBuySecretPixel = () => {
+    if (!isSecretCanvas || !selectedSecretPixel) return;
+    if (canvasData.is_closed) {
+      showToast(i18n.t('canvas.closed_error'), 'info');
+      return;
+    }
+    if (!currentUser) {
+      showToast(i18n.t('canvas.login_required'), 'info');
+      if (navigate) {
+        void navigate('/login');
+      } else {
+        window.location.href = '/login';
+      }
+      return;
+    }
+    if (!hasSecretImage) {
+      showToast(i18n.t('canvas.secret_no_image_error'), 'error');
+      return;
+    }
+
+    const activeSel = selectedSecretPixel;
+    const isOccupied = occupiedGrid[activeSel.y * boardWidth + activeSel.x] === 1;
+    if (isOccupied) {
+      showToast(i18n.t('canvas.secret_pixel_occupied'), 'error');
+      syncSecretDrawer();
+      return;
+    }
+
+    const cleanMsg = activeSel.message.trim();
+    if (!cleanMsg || cleanMsg.length > 280) {
+      showToast(i18n.t('canvas.secret_message_required'), 'error');
+      return;
+    }
+
+    void openSecretPixelCheckoutModal({
+      authorName: activeSel.authorName,
+      canvasName: canvasData.name,
+      canvasUuid: canvasData.uuid,
+      isAnonymous: activeSel.isAnonymous,
+      message: cleanMsg,
+      onSuccess: (paintedPixels, placedSecret) => {
+        if (placedSecret) {
+          const normalizedPlaced: CanvasPlacementPublic = {
+            ...placedSecret,
+            dislikes_count: Number(placedSecret.dislikes_count) || 0,
+            likes_count: Number(placedSecret.likes_count) || 0,
+            user_vote: placedSecret.user_vote || null,
+          };
+          placementsById.set(normalizedPlaced.id, normalizedPlaced);
+          placementsByUuid.set(normalizedPlaced.uuid, normalizedPlaced);
+        }
+        if (offscreenCtx) {
+          for (const px of paintedPixels) {
+            offscreenCtx.fillStyle = px.color;
+            offscreenCtx.fillRect(px.x, px.y, 1, 1);
+            if (px.x >= 0 && px.x < boardWidth && px.y >= 0 && px.y < boardHeight) {
+              const flatIdx = px.y * boardWidth + px.x;
+              if (occupiedGrid[flatIdx] === 0) {
+                revealedPixelsCount += 1;
+              }
+              occupiedGrid[flatIdx] = 1;
+              const resolvedId = placedSecret ? placedSecret.id : px.placement_id;
+              if (resolvedId) {
+                placementIdGrid[flatIdx] = Number(resolvedId);
+              }
+            }
+          }
+        }
+        updateSecretProgressBadge();
+        selectedSecretPixel = null;
+        syncSecretDrawer();
+        scheduleDraw();
+      },
+      pricePerPixelCents,
+      x: activeSel.x,
+      y: activeSel.y,
+    });
+  };
+
   layoutNav.setCanvasClosed(Boolean(canvasData.is_closed));
+  layoutNav.setCanvasMode(isSecretCanvas ? 'secret' : 'logo');
   layoutNav.setCanvasDrawerHandlers({
     onBuySpace: handleBuySpace,
     onClearPlacement: handleClearPlacement,
     onFileSelected: handleFileSelected,
     onMetadataChange: handleMetadataChange,
   });
+  layoutNav.setSecretDrawerHandlers({
+    onBuySecretPixel: handleBuySecretPixel,
+    onClearSelection: handleClearSecretSelection,
+    onSecretFormChange: handleSecretFormChange,
+  });
   const unsubscribeAuth = onAuthChange(() => {
     syncDrawerState();
+    syncSecretDrawer();
   });
   syncDrawerState();
+  syncSecretDrawer();
 
   canvasEl.addEventListener('wheel', onWheel, { passive: false });
   canvasEl.addEventListener('pointerdown', onPointerDown);
@@ -1687,8 +1938,11 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
   registerViewCleanup(container, () => {
     unsubscribeAuth();
     layoutNav.setCanvasClosed(false);
+    layoutNav.setCanvasMode('logo');
     layoutNav.setCanvasDrawerHandlers(null);
+    layoutNav.setSecretDrawerHandlers(null);
     layoutNav.updateCanvasDrawerState(null);
+    layoutNav.updateSecretDrawerState(null);
     resizeObserver.disconnect();
     if (focusClearTimer) {
       clearTimeout(focusClearTimer);
