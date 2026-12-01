@@ -1,4 +1,5 @@
-﻿import authRoutes from './routes/auth.routes.js';
+﻿import { asyncHandler } from './middlewares/async.middleware.js';
+import authRoutes from './routes/auth.routes.js';
 import canvasRoutes from './routes/canvas.routes.js';
 import compression from 'compression';
 import { config } from './config/env.config.js';
@@ -15,6 +16,7 @@ import { logger } from './utils/logger.js';
 import path from 'path';
 import { pool, testDatabaseConnection } from './config/database.config.js';
 import settingsRoutes from './routes/settings.routes.js';
+import { stripeWebhookHandler } from './controllers/stripe-webhook.controller.js';
 import subscriptionRoutes from './routes/subscription.routes.js';
 import { testRedisConnection } from './config/redis.config.js';
 
@@ -22,7 +24,17 @@ const app = express();
 const PORT = config.port;
 const HOST = config.host;
 
+if (config.trustProxy) {
+  app.set('trust proxy', config.trustProxy);
+}
+
 app.use(compression());
+app.use(httpLoggerMiddleware);
+app.post(
+  '/api/subscription/webhook',
+  express.raw({ limit: '2mb', type: 'application/json' }),
+  asyncHandler(stripeWebhookHandler)
+);
 app.use(cookieParser());
 app.use(express.json({ limit: '5mb' }));
 app.use(express.urlencoded({ extended: true, limit: '5mb' }));
@@ -34,7 +46,6 @@ app.use((_req, res, next) => {
   next();
 });
 
-app.use(httpLoggerMiddleware);
 app.use(csrfProtectionMiddleware);
 
 async function runDatabaseHousekeeping(): Promise<void> {

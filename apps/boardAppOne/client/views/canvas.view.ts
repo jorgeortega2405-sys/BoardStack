@@ -11,6 +11,8 @@ import { showToast } from '../services/toast.service.js';
 
 type ResizeCorner = 'ne' | 'nw' | 'se' | 'sw';
 
+const MAX_PLACEMENT_PIXELS = 100000;
+
 interface DraftPlacement {
   file: File;
   fileName: string;
@@ -100,7 +102,9 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
 
   let res: CanvasDetailResponse;
   try {
-    res = await getApi<CanvasDetailResponse>(`/api/canvases/${encodeURIComponent(uuid)}`);
+    res = await getApi<CanvasDetailResponse>(
+      `/api/canvases/${encodeURIComponent(uuid)}?lang=${encodeURIComponent(i18n.getLanguage())}`
+    );
   } catch {
     renderErrorState('canvas.load_error');
     return container;
@@ -115,7 +119,7 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
   const pixels = res.pixels || [];
   const placements = res.placements || [];
   const pricePerPixelCents = Number(canvasData.price_per_pixel_cents) || 50;
-  const bgRgb = parseHexRgb(canvasData.background_color || '#FFFFFF');
+  const bgRgb = parseHexRgb('#FFFFFF');
   document.title = `${canvasData.name} - ${i18n.t('seo.title_suffix')}`;
 
   container.innerHTML = '';
@@ -133,6 +137,14 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
   nameBadge.setAttribute('data-ref', 'canvas-name-badge');
   nameBadge.textContent = canvasData.name;
   nameOverlay.appendChild(nameBadge);
+
+  if (canvasData.is_closed) {
+    const closedBadge = document.createElement('span');
+    closedBadge.className = 'component-badge component-badge--dark-translucent';
+    closedBadge.setAttribute('data-ref', 'canvas-closed-badge');
+    closedBadge.textContent = i18n.t('canvas.closed_badge');
+    nameOverlay.appendChild(closedBadge);
+  }
 
   const coordsOverlay = document.createElement('div');
   coordsOverlay.className = 'component-viewport-overlay component-viewport-overlay--top-right';
@@ -205,6 +217,8 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     if (!exportCtx) return;
 
     exportCtx.imageSmoothingEnabled = false;
+    exportCtx.fillStyle = '#FFFFFF';
+    exportCtx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
     exportCtx.drawImage(offscreenCanvas, 0, 0, exportCanvas.width, exportCanvas.height);
 
     exportCanvas.toBlob((blob) => {
@@ -226,8 +240,7 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
   });
 
   if (offscreenCtx) {
-    offscreenCtx.fillStyle = canvasData.background_color || '#FFFFFF';
-    offscreenCtx.fillRect(0, 0, boardWidth, boardHeight);
+    offscreenCtx.clearRect(0, 0, boardWidth, boardHeight);
 
     for (const pixel of pixels) {
       if (
@@ -285,9 +298,11 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
 
     const pricing = calculateCanvasPlacementPricing(draft.pixels.length, pricePerPixelCents);
 
+    const isOverPixelLimit = draft.pixels.length > MAX_PLACEMENT_PIXELS;
+
     layoutNav.updateCanvasDrawerState({
       amountCents: pricing.amountCents,
-      canBuy: draft.pixels.length > 0 && draft.overlapCount === 0 && !draft.isOutOfBounds && !draft.isInvalidLink,
+      canBuy: draft.pixels.length > 0 && draft.overlapCount === 0 && !draft.isOutOfBounds && !draft.isInvalidLink && !isOverPixelLimit,
       discountCents: pricing.discountCents,
       discountPercent: pricing.discountPercent,
       effectivePricePerPixelCents: pricing.effectivePricePerPixelCents,
@@ -296,7 +311,9 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       isAuthenticated: Boolean(currentUser),
       isInvalidLink: draft.isInvalidLink,
       isOutOfBounds: draft.isOutOfBounds,
+      isOverPixelLimit,
       linkUrl: draft.linkUrl,
+      maxPixels: MAX_PLACEMENT_PIXELS,
       overlapCount: draft.overlapCount,
       pixelCount: draft.pixels.length,
       pricePerPixelCents: pricing.pricePerPixelCents,
@@ -561,13 +578,19 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     rafId = null;
     if (viewportWidth <= 0 || viewportHeight <= 0) return;
 
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, viewportWidth, viewportHeight);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
 
     ctx.imageSmoothingEnabled = false;
     const drawW = boardWidth * scale;
     const drawH = boardHeight * scale;
-    ctx.drawImage(offscreenCanvas, offsetX, offsetY, drawW, drawH);
+    const bx = Math.round(offsetX * dpr);
+    const by = Math.round(offsetY * dpr);
+    const bw = Math.max(1, Math.round((offsetX + drawW) * dpr) - bx);
+    const bh = Math.max(1, Math.round((offsetY + drawH) * dpr) - by);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(bx, by, bw, bh);
 
     if (scale >= 6) {
       const startCol = Math.max(0, Math.floor(-offsetX / scale));
@@ -575,23 +598,23 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       const startRow = Math.max(0, Math.floor(-offsetY / scale));
       const endRow = Math.min(boardHeight, Math.ceil((viewportHeight - offsetY) / scale));
 
-      const minY = Math.max(0, offsetY);
-      const maxY = Math.min(viewportHeight, offsetY + drawH);
-      const minX = Math.max(0, offsetX);
-      const maxX = Math.min(viewportWidth, offsetX + drawW);
+      const minY = Math.max(0, by);
+      const maxY = Math.min(canvasEl.height, by + bh);
+      const minX = Math.max(0, bx);
+      const maxX = Math.min(canvasEl.width, bx + bw);
 
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.08)';
+      ctx.strokeStyle = '#e2e8f0';
       ctx.lineWidth = 1;
       ctx.beginPath();
 
       for (let col = startCol; col <= endCol; col += 1) {
-        const lineX = Math.round(offsetX + col * scale) + 0.5;
+        const lineX = Math.round((offsetX + col * scale) * dpr) + 0.5;
         ctx.moveTo(lineX, minY);
         ctx.lineTo(lineX, maxY);
       }
 
       for (let row = startRow; row <= endRow; row += 1) {
-        const lineY = Math.round(offsetY + row * scale) + 0.5;
+        const lineY = Math.round((offsetY + row * scale) * dpr) + 0.5;
         ctx.moveTo(minX, lineY);
         ctx.lineTo(maxX, lineY);
       }
@@ -599,14 +622,13 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       ctx.stroke();
     }
 
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.22)';
+    ctx.drawImage(offscreenCanvas, bx, by, bw, bh);
+
+    ctx.strokeStyle = '#e2e8f0';
     ctx.lineWidth = 1;
-    ctx.strokeRect(
-      Math.round(offsetX) + 0.5,
-      Math.round(offsetY) + 0.5,
-      Math.round(drawW),
-      Math.round(drawH)
-    );
+    ctx.strokeRect(bx - 0.5, by - 0.5, bw + 1, bh + 1);
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     if (draft !== null) {
       for (const px of draft.pixels) {
@@ -665,7 +687,7 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       const pillX = Math.max(8, Math.min(viewportWidth - pillW - 8, bx));
       const pillY = by - pillH - 8 >= 52 ? by - pillH - 8 : by2 + 8;
 
-      ctx.fillStyle = hasConflict ? 'rgba(185, 28, 28, 0.88)' : 'rgba(0, 0, 0, 0.78)';
+      ctx.fillStyle = hasConflict ? 'rgba(185, 28, 28, 0.72)' : 'rgba(0, 0, 0, 0.45)';
       ctx.beginPath();
       ctx.roundRect(pillX, pillY, pillW, pillH, 999);
       ctx.fill();
@@ -1010,6 +1032,10 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
   };
 
   const handleFileSelected = (file: File) => {
+    if (canvasData.is_closed) {
+      showToast(i18n.t('canvas.closed_error'), 'info');
+      return;
+    }
     const fileNameLower = (file.name || '').toLowerCase();
     const isValidType =
       file.type === 'image/png' ||
@@ -1036,8 +1062,8 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       const natW = Math.max(1, img.naturalWidth || 32);
       const natH = Math.max(1, img.naturalHeight || 32);
 
-      const maxInitW = Math.max(1, Math.min(boardWidth, Math.round(boardWidth * 0.35)));
-      const maxInitH = Math.max(1, Math.min(boardHeight, Math.round(boardHeight * 0.35)));
+      const maxInitW = Math.max(1, Math.min(boardWidth, 160, Math.round(boardWidth * 0.35)));
+      const maxInitH = Math.max(1, Math.min(boardHeight, 160, Math.round(boardHeight * 0.35)));
 
       let initW = natW;
       let initH = natH;
@@ -1100,6 +1126,10 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
   };
 
   const handleBuySpace = () => {
+    if (canvasData.is_closed) {
+      showToast(i18n.t('canvas.closed_error'), 'info');
+      return;
+    }
     if (!currentUser) {
       showToast(i18n.t('canvas.login_required'), 'info');
       if (navigate) {
@@ -1110,7 +1140,7 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       return;
     }
 
-    if (!draft || draft.pixels.length === 0 || draft.overlapCount > 0 || draft.isOutOfBounds || draft.isInvalidLink) {
+    if (!draft || draft.pixels.length === 0 || draft.overlapCount > 0 || draft.isOutOfBounds || draft.isInvalidLink || draft.pixels.length > MAX_PLACEMENT_PIXELS) {
       return;
     }
 
@@ -1158,6 +1188,7 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     });
   };
 
+  layoutNav.setCanvasClosed(Boolean(canvasData.is_closed));
   layoutNav.setCanvasDrawerHandlers({
     onBuySpace: handleBuySpace,
     onClearPlacement: handleClearPlacement,
@@ -1182,6 +1213,7 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
 
   registerViewCleanup(container, () => {
     unsubscribeAuth();
+    layoutNav.setCanvasClosed(false);
     layoutNav.setCanvasDrawerHandlers(null);
     layoutNav.updateCanvasDrawerState(null);
     resizeObserver.disconnect();

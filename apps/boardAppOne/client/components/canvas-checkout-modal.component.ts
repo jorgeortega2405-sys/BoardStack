@@ -86,7 +86,7 @@ async function openCanvasCheckoutModal(params: CanvasCheckoutModalParams): Promi
     <div class="component-elements-box" data-ref="canvas-stripe-elements-box">
       <div class="component-elements-loading" data-ref="canvas-stripe-loading">
         <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#sync"></use></svg>
-        <span>${escapeHtml(i18n.t('checkout.loading_gateway'))}</span>
+        <span data-ref="canvas-stripe-loading-text">${escapeHtml(i18n.t('canvas.checkout_verifying'))}</span>
       </div>
       <div data-ref="canvas-stripe-mount-point"></div>
     </div>
@@ -207,9 +207,33 @@ async function openCanvasCheckoutModal(params: CanvasCheckoutModalParams): Promi
   }
 
   const loadingEl = modal.backdrop.querySelector<HTMLElement>('[data-ref="canvas-stripe-loading"]');
+  const loadingTextEl = modal.backdrop.querySelector<HTMLElement>('[data-ref="canvas-stripe-loading-text"]');
   const mountPoint = modal.backdrop.querySelector<HTMLElement>('[data-ref="canvas-stripe-mount-point"]');
 
+  const mapCheckoutIntentError = (code?: string, fallback?: string): string => {
+    switch (code) {
+      case 'PIXELS_RESERVED':
+        return i18n.t('canvas.pixels_reserved_error');
+      case 'CONTENT_POLICY_VIOLATION':
+        return i18n.t('canvas.moderation_rejected_error');
+      case 'MODERATION_RATE_LIMITED':
+        return i18n.t('canvas.moderation_rate_limit_error');
+      case 'MODERATION_COOLDOWN':
+        return i18n.t('canvas.moderation_cooldown_error');
+      case 'MODERATION_UNAVAILABLE':
+        return i18n.t('canvas.moderation_unavailable_error');
+      case 'PIXEL_LIMIT_EXCEEDED':
+      case 'LIMIT_FIELD_VALUE':
+        return i18n.t('canvas.pixel_limit_error', { max: '100,000' });
+      case 'CANVAS_CLOSED':
+        return i18n.t('canvas.closed_error');
+      default:
+        return fallback || i18n.t('common.error');
+    }
+  };
+
   try {
+    const compactPixels = params.pixels.map((p) => [p.x, p.y, p.color]);
     const formData = new FormData();
     formData.append('logo', params.file);
     formData.append('x', String(params.rect.x));
@@ -218,7 +242,7 @@ async function openCanvasCheckoutModal(params: CanvasCheckoutModalParams): Promi
     formData.append('height', String(params.rect.height));
     formData.append('title', cleanTitle);
     formData.append('linkUrl', cleanLinkUrl);
-    formData.append('pixels', JSON.stringify(params.pixels));
+    formData.append('pixels', JSON.stringify(compactPixels));
 
     const intentRes = await postFormApi<CanvasPlacementIntentResponse>(
       `/api/canvases/${encodeURIComponent(params.canvasUuid)}/placements/create-intent`,
@@ -229,11 +253,12 @@ async function openCanvasCheckoutModal(params: CanvasCheckoutModalParams): Promi
 
     if (!intentRes.ok || !intentRes.clientSecret || !intentRes.publishableKey || !intentRes.placementUuid) {
       if (loadingEl) loadingEl.classList.add('is-hidden');
-      const errorMessage = intentRes.code === 'PIXELS_RESERVED'
-        ? i18n.t('canvas.pixels_reserved_error')
-        : (intentRes.error || i18n.t('common.error'));
-      modal.showError(errorMessage);
+      modal.showError(mapCheckoutIntentError(intentRes.code, intentRes.error));
       return;
+    }
+
+    if (loadingTextEl) {
+      loadingTextEl.textContent = i18n.t('checkout.loading_gateway');
     }
 
     placementUuid = intentRes.placementUuid;

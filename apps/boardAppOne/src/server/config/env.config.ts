@@ -25,6 +25,15 @@ interface AppConfig {
     clientSecret: string;
   };
   host: string;
+  moderation: {
+    dailyMaxCalls: number;
+    geminiApiKey: string;
+    geminiModel: string;
+    ipHourlyLimit: number;
+    timeoutMs: number;
+    userDailyLimit: number;
+    userMinuteLimit: number;
+  };
   nodeEnv: string;
   port: number;
   redis: {
@@ -46,11 +55,24 @@ interface AppConfig {
     secretKey: string;
     webhookSecret: string;
   };
+  trustProxy: boolean | number;
   turnstile: {
     enabled: boolean;
     secretKey: string;
     siteKey: string;
   };
+}
+
+function parseTrustProxy(rawValue: string | undefined): boolean | number {
+  const normalized = (rawValue || '').trim().toLowerCase();
+  if (normalized === 'true') {
+    return 1;
+  }
+  const numeric = Number(normalized);
+  if (Number.isInteger(numeric) && numeric > 0) {
+    return numeric;
+  }
+  return false;
 }
 
 const config: AppConfig = {
@@ -80,6 +102,15 @@ const config: AppConfig = {
     clientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
   },
   host: process.env.HOST || '0.0.0.0',
+  moderation: {
+    dailyMaxCalls: Number(process.env.MODERATION_DAILY_MAX_CALLS) || 500,
+    geminiApiKey: process.env.GEMINI_API_KEY || '',
+    geminiModel: process.env.GEMINI_MODERATION_MODEL || '',
+    ipHourlyLimit: Number(process.env.MODERATION_IP_HOURLY_LIMIT) || 10,
+    timeoutMs: Number(process.env.MODERATION_TIMEOUT_MS) || 20000,
+    userDailyLimit: Number(process.env.MODERATION_USER_DAILY_LIMIT) || 15,
+    userMinuteLimit: Number(process.env.MODERATION_USER_MINUTE_LIMIT) || 3,
+  },
   nodeEnv: process.env.NODE_ENV || 'production',
   port: Number(process.env.PORT) || 3002,
   redis: {
@@ -101,6 +132,7 @@ const config: AppConfig = {
     secretKey: process.env.STRIPE_SECRET_KEY || '',
     webhookSecret: process.env.STRIPE_WEBHOOK_SECRET || '',
   },
+  trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
   turnstile: {
     enabled: process.env.CLOUDFLARE_TURNSTILE_ENABLED === 'true',
     secretKey: process.env.CLOUDFLARE_TURNSTILE_SECRET_KEY || '',

@@ -15,7 +15,9 @@ import {
 import {
   createAdminCanvasHandler,
   listAdminCanvasesHandler,
+  toggleAdminCanvasClosedHandler,
   toggleAdminCanvasStatusHandler,
+  translateAdminCanvasHandler,
   updateAdminCanvasHandler,
 } from '../controllers/admin-canvases.controller.js';
 import { asyncHandler } from '../middlewares/async.middleware.js';
@@ -52,7 +54,9 @@ router.get('/admin/audit', requireScopedPermission('audit:read'), asyncHandler(g
 
 router.get('/admin/canvases', requireScopedPermission('admin:overview:view'), asyncHandler(listAdminCanvasesHandler));
 router.post('/admin/canvases', adminActionLimiter, requireScopedPermission('operations:manage'), asyncHandler(createAdminCanvasHandler));
+router.post('/admin/canvases/translate', adminActionLimiter, requireScopedPermission('operations:manage'), asyncHandler(translateAdminCanvasHandler));
 router.patch('/admin/canvases/:uuid', adminActionLimiter, requireScopedPermission('operations:manage'), asyncHandler(updateAdminCanvasHandler));
+router.patch('/admin/canvases/:uuid/closed', adminActionLimiter, requireScopedPermission('operations:manage'), asyncHandler(toggleAdminCanvasClosedHandler));
 router.patch('/admin/canvases/:uuid/status', adminActionLimiter, requireScopedPermission('operations:manage'), asyncHandler(toggleAdminCanvasStatusHandler));
 
 export default router;

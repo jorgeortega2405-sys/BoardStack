@@ -46,11 +46,24 @@ interface AppConfig {
     secretKey: string;
     webhookSecret: string;
   };
+  trustProxy: boolean | number;
   turnstile: {
     enabled: boolean;
     secretKey: string;
     siteKey: string;
   };
+}
+
+function parseTrustProxy(rawValue: string | undefined): boolean | number {
+  const normalized = (rawValue || '').trim().toLowerCase();
+  if (normalized === 'true') {
+    return 1;
+  }
+  const numeric = Number(normalized);
+  if (Number.isInteger(numeric) && numeric > 0) {
+    return numeric;
+  }
+  return false;
 }
 
 const config: AppConfig = {
@@ -101,6 +114,7 @@ const config: AppConfig = {
     secretKey: process.env.STRIPE_SECRET_KEY || '',
     webhookSecret: process.env.STRIPE_WEBHOOK_SECRET || '',
   },
+  trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
   turnstile: {
     enabled: process.env.CLOUDFLARE_TURNSTILE_ENABLED === 'true',
     secretKey: process.env.CLOUDFLARE_TURNSTILE_SECRET_KEY || '',

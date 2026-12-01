@@ -20,6 +20,11 @@ interface AdminAppConfig {
     port: number;
     user: string;
   };
+  gemini: {
+    apiKey: string;
+    model: string;
+    timeoutMs: number;
+  };
   googleOAuth: {
     callbackUrl: string;
     clientId: string;
@@ -42,11 +47,24 @@ interface AdminAppConfig {
     port: number;
     user: string;
   };
+  trustProxy: boolean | number;
   turnstile: {
     enabled: boolean;
     secretKey: string;
     siteKey: string;
   };
+}
+
+function parseTrustProxy(rawValue: string | undefined): boolean | number {
+  const normalized = (rawValue || '').trim().toLowerCase();
+  if (normalized === 'true') {
+    return 1;
+  }
+  const numeric = Number(normalized);
+  if (Number.isInteger(numeric) && numeric > 0) {
+    return numeric;
+  }
+  return false;
 }
 
 const config: AdminAppConfig = {
@@ -71,6 +89,11 @@ const config: AdminAppConfig = {
     port: Number(process.env.DB_PORT) || 3306,
     user: process.env.DB_USER || '',
   },
+  gemini: {
+    apiKey: process.env.GEMINI_API_KEY || '',
+    model: process.env.GEMINI_MODERATION_MODEL || '',
+    timeoutMs: Number(process.env.MODERATION_TIMEOUT_MS) || 20000,
+  },
   googleOAuth: {
     callbackUrl: process.env.GOOGLE_CALLBACK_URL || '',
     clientId: process.env.GOOGLE_CLIENT_ID || '',
@@ -93,6 +116,7 @@ const config: AdminAppConfig = {
     port: Number(process.env.SMTP_PORT) || 465,
     user: process.env.SMTP_USER || '',
   },
+  trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
   turnstile: {
     enabled: process.env.CLOUDFLARE_TURNSTILE_ENABLED === 'true',
     secretKey: process.env.CLOUDFLARE_TURNSTILE_SECRET_KEY || '',

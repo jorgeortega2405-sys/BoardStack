@@ -1865,7 +1865,7 @@ html.no-user-session [data-ref="rail-item-login"] {
   justify-content: space-between;
   width: 100%;
   height: 56px;
-  padding: 8px 12px;
+  padding: 8px 8px;
   flex-shrink: 0;
   box-sizing: border-box;
   border-bottom: 1px solid var(--border-color, #e5e7eb);
@@ -1874,6 +1874,7 @@ html.no-user-session [data-ref="rail-item-login"] {
 .component-title-badge {
   display: inline-flex;
   align-items: center;
+  gap: 8px;
   height: 40px;
   padding: 0 16px;
   background-color: var(--bg-surface, #ffffff);
@@ -1897,6 +1898,18 @@ html.no-user-session [data-ref="rail-item-login"] {
   align-items: center;
   gap: 8px;
   margin-left: auto;
+}
+
+.component-block__actions .component-group--actions {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  max-width: none;
+}
+
+.component-block__actions .component-group--actions.is-hidden {
+  display: none;
 }
 
 .component-floating-search {
@@ -3527,7 +3540,7 @@ html.no-user-session [data-ref="rail-item-login"] {
 .component-grid--cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 24px;
+  gap: 12px;
   width: 100%;
   align-self: stretch;
   text-align: left;
@@ -3592,6 +3605,42 @@ html.no-user-session [data-ref="rail-item-login"] {
   color: var(--text-primary, #f4f4f5);
 }
 
+.component-tile__body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.component-tile__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.component-tile__head .component-tile__title {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.component-tile__desc {
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--text-secondary, #6b7280);
+  line-height: 1.4;
+  margin: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+[data-theme="dark"] .component-tile__desc {
+  color: var(--text-secondary, #a1a1aa);
+}
+
 .component-empty-state {
   display: flex;
   flex-direction: column;
@@ -3610,7 +3659,7 @@ html.no-user-session [data-ref="rail-item-login"] {
 @media (max-width: 768px) {
   .component-grid--cards {
     grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-    gap: 16px;
+    gap: 12px;
   }
 }
 
@@ -3678,11 +3727,11 @@ html.no-user-session [data-ref="rail-item-login"] {
 }
 
 .component-badge--dark-translucent {
-  background-color: rgba(0, 0, 0, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background-color: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   color: #ffffff;
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   padding: 7px 12px;
   border-radius: 9999px;
   font-size: 12px;
@@ -3715,15 +3764,15 @@ html.no-user-session [data-ref="rail-item-login"] {
 .component-badge-btn--dark-translucent {
   width: 28px;
   height: 28px;
-  background-color: rgba(0, 0, 0, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background-color: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   color: #ffffff;
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .component-badge-btn--dark-translucent:hover {
-  background-color: rgba(0, 0, 0, 0.9);
+  background-color: rgba(0, 0, 0, 0.65);
 }
 
 .component-badge-btn--dark-translucent:active {
@@ -3986,11 +4035,11 @@ html.no-user-session [data-ref="rail-item-login"] {
   max-width: 260px;
   padding: 8px 12px;
   border-radius: 10px;
-  background-color: rgba(0, 0, 0, 0.84);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background-color: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   color: #ffffff;
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -4072,6 +4121,17 @@ html.no-user-session [data-ref="rail-item-login"] {
 [data-theme="dark"] .component-promo-bar {
   background-color: var(--bg-surface-raised, #18181b);
   border-color: var(--border-color, #27272a);
+}
+
+.component-promo-bar--flush {
+  border: none;
+  border-bottom: 1px solid var(--border-color, #e5e7eb);
+  border-radius: 0;
+  padding: 10px 20px;
+}
+
+[data-theme="dark"] .component-promo-bar--flush {
+  border-bottom-color: var(--border-color, #27272a);
 }
 
 .component-promo-bar__text {

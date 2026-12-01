@@ -11,11 +11,7 @@ interface CanvasClientPricing {
   subtotalCents: number;
 }
 
-function getCanvasVolumeDiscountPercent(pixelCount: number): number {
-  if (pixelCount >= 5000) return 75;
-  if (pixelCount >= 2000) return 60;
-  if (pixelCount >= 500) return 40;
-  if (pixelCount >= 100) return 20;
+function getCanvasVolumeDiscountPercent(_pixelCount: number): number {
   return 0;
 }
 

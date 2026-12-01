@@ -30,7 +30,7 @@ const uploadLogo = multer({
     }
   },
   limits: {
-    fieldSize: 8 * 1024 * 1024,
+    fieldSize: 32 * 1024 * 1024,
     fileSize: 5 * 1024 * 1024,
   },
   storage: multer.memoryStorage(),
@@ -44,6 +44,16 @@ function handleCanvasLogoUpload(req: Request, res: Response, next: NextFunction)
           code: 'LIMIT_FILE_SIZE',
           error: 'Logo file size exceeds the allowed 5MB limit.',
           message: 'Logo file size exceeds the allowed 5MB limit.',
+          ok: false,
+          success: false,
+        });
+        return;
+      }
+      if (err.code === 'LIMIT_FIELD_VALUE') {
+        res.status(413).json({
+          code: 'LIMIT_FIELD_VALUE',
+          error: 'Placement pixel payload exceeds the allowed size limit.',
+          message: 'Placement pixel payload exceeds the allowed size limit.',
           ok: false,
           success: false,
         });

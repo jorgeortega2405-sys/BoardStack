@@ -1,4 +1,5 @@
 import { adminContextService } from '../services/admin-context.service.js';
+import { AVAILABLE_LANGUAGES, DEFAULT_LANGUAGE } from '../utils/languages.util.js';
 import { escapeHtml, removeEmptyState, renderEmptyState } from '../utils/dom.util.js';
 import { getApi, patchApi, postApi } from '../services/api.service.js';
 import { i18n } from '../i18n/i18n.service.js';
@@ -6,30 +7,30 @@ import { openConfirmModal, openModal } from '../components/modal.component.js';
 import { renderIcons } from '../services/icon.service.js';
 import { toast } from '../services/toast.service.js';
 
+interface CanvasTranslationDraft {
+  description: string;
+  name: string;
+}
+
 interface AdminCanvasItem {
   background_color: string;
+  closed_at: string | null;
   created_at: string;
   description: string | null;
   height: number;
   id: number;
   is_active: boolean;
+  is_closed: boolean;
   is_public: boolean;
   name: string;
   placed_pixels: number;
   placement_count: number;
   price_per_pixel_cents: number;
   revenue_cents: number;
+  translations?: Record<string, { description: string | null; name: string }>;
   updated_at: string;
   uuid: string;
   width: number;
-}
-
-function normalizeHexColorInput(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!/^#[0-9a-f]{6}$/i.test(trimmed)) {
-    return null;
-  }
-  return trimmed.toUpperCase();
 }
 
 function formatUsdCents(cents: number): string {
@@ -76,6 +77,13 @@ async function createCanvasesView(): Promise<HTMLElement> {
               </button>
               <button
                 type="button"
+                class="component-button component-button--h34"
+                data-ref="btn-selected-close-canvas"
+              >
+                <span data-ref="btn-selected-close-label"></span>
+              </button>
+              <button
+                type="button"
                 class="component-button component-button--h34 component-button--danger"
                 data-ref="btn-selected-toggle-canvas"
               >
@@ -119,6 +127,8 @@ async function createCanvasesView(): Promise<HTMLElement> {
   const selectionActionsEl = container.querySelector<HTMLElement>('[data-ref="canvases-selection-actions"]');
   const btnOpenSelected = container.querySelector<HTMLAnchorElement>('[data-ref="btn-selected-open-canvas"]');
   const btnEditSelected = container.querySelector<HTMLButtonElement>('[data-ref="btn-selected-edit-canvas"]');
+  const btnCloseSelected = container.querySelector<HTMLButtonElement>('[data-ref="btn-selected-close-canvas"]');
+  const btnCloseLabel = container.querySelector<HTMLElement>('[data-ref="btn-selected-close-label"]');
   const btnToggleSelected = container.querySelector<HTMLButtonElement>('[data-ref="btn-selected-toggle-canvas"]');
   const btnToggleLabel = container.querySelector<HTMLElement>('[data-ref="btn-selected-toggle-label"]');
   const btnCreate = container.querySelector<HTMLButtonElement>('[data-ref="btn-create-canvas"]');
@@ -153,6 +163,12 @@ async function createCanvasesView(): Promise<HTMLElement> {
       }
     }
 
+    if (btnCloseSelected && btnCloseLabel) {
+      btnCloseLabel.textContent = selected.is_closed
+        ? i18n.t('admin.canvases.action_reopen')
+        : i18n.t('admin.canvases.action_close');
+    }
+
     if (btnToggleSelected && btnToggleLabel) {
       if (selected.is_active) {
         btnToggleSelected.classList.remove('component-button--black');
@@ -173,12 +189,59 @@ async function createCanvasesView(): Promise<HTMLElement> {
     const initialWidth = existingCanvas?.width ?? 100;
     const initialHeight = existingCanvas?.height ?? 100;
     const initialPriceUsd = ((existingCanvas?.price_per_pixel_cents ?? 50) / 100).toFixed(2);
-    const initialColor = normalizeHexColorInput(existingCanvas?.background_color || '#FFFFFF') || '#FFFFFF';
     const initialPublic = existingCanvas ? existingCanvas.is_public : true;
     const initialActive = existingCanvas ? existingCanvas.is_active : true;
+    const initialClosed = existingCanvas ? existingCanvas.is_closed : false;
+
+    const translationsDraft: Record<string, CanvasTranslationDraft> = {};
+    if (existingCanvas?.translations) {
+      for (const [langCode, entry] of Object.entries(existingCanvas.translations)) {
+        const cleanLang = langCode.trim().toLowerCase();
+        if (cleanLang) {
+          translationsDraft[cleanLang] = {
+            description: entry.description || '',
+            name: entry.name || '',
+          };
+        }
+      }
+    }
+    if (!translationsDraft[DEFAULT_LANGUAGE]) {
+      translationsDraft[DEFAULT_LANGUAGE] = {
+        description: initialDesc,
+        name: initialName,
+      };
+    }
+
+    let activeLang = DEFAULT_LANGUAGE;
+
+    const renderLangOptionsHtml = () => AVAILABLE_LANGUAGES
+      .map((lang) => {
+        const hasValue = Boolean(translationsDraft[lang.code]?.name.trim());
+        const suffix = lang.code === DEFAULT_LANGUAGE
+          ? ` (${i18n.t('admin.canvases.lang_default_tag')})`
+          : (hasValue ? ' ✓' : '');
+        const selectedAttr = lang.code === activeLang ? 'selected' : '';
+        return `<option value="${escapeHtml(lang.code)}" ${selectedAttr}>${escapeHtml(lang.name)}${escapeHtml(suffix)}</option>`;
+      })
+      .join('');
 
     const bodyHtml = `
       <div class="component-form-stack" data-ref="canvas-form-stack">
+        <div class="component-form-group">
+          <span class="component-form-label">${escapeHtml(i18n.t('admin.canvases.field_language'))}</span>
+          <div class="component-lang-toolbar" data-ref="canvas-lang-toolbar">
+            <select class="component-input" data-ref="select-canvas-lang">
+              ${renderLangOptionsHtml()}
+            </select>
+            <button type="button" class="component-button component-button--h34" data-ref="btn-auto-translate">
+              <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#auto_awesome"></use></svg>
+              <span data-ref="btn-auto-translate-label">${escapeHtml(i18n.t('admin.canvases.action_auto_translate'))}</span>
+            </button>
+          </div>
+          <div class="component-lang-pills" data-ref="canvas-lang-pills"></div>
+          <p class="component-form-hint">${escapeHtml(i18n.t('admin.canvases.field_translations_hint'))}</p>
+        </div>
+
         <label class="component-form-group">
           <span class="component-form-label">${escapeHtml(i18n.t('admin.canvases.field_name'))}</span>
           <input
@@ -186,7 +249,7 @@ async function createCanvasesView(): Promise<HTMLElement> {
             class="component-input"
             data-ref="input-canvas-name"
             maxlength="120"
-            value="${escapeHtml(initialName)}"
+            value="${escapeHtml(translationsDraft[activeLang]?.name || '')}"
             placeholder="${escapeHtml(i18n.t('admin.canvases.field_name_placeholder'))}"
           />
         </label>
@@ -198,7 +261,7 @@ async function createCanvasesView(): Promise<HTMLElement> {
             data-ref="input-canvas-description"
             maxlength="1000"
             placeholder="${escapeHtml(i18n.t('admin.canvases.field_description_placeholder'))}"
-          >${escapeHtml(initialDesc)}</textarea>
+          >${escapeHtml(translationsDraft[activeLang]?.description || '')}</textarea>
         </label>
 
         <div class="component-form-row">
@@ -212,16 +275,10 @@ async function createCanvasesView(): Promise<HTMLElement> {
           </label>
         </div>
 
-        <div class="component-form-row">
-          <label class="component-form-group">
-            <span class="component-form-label">${escapeHtml(i18n.t('admin.canvases.field_price_usd'))}</span>
-            <input type="number" class="component-input" data-ref="input-canvas-price" min="0.01" max="1000" step="0.01" value="${escapeHtml(initialPriceUsd)}" />
-          </label>
-          <label class="component-form-group">
-            <span class="component-form-label">${escapeHtml(i18n.t('admin.canvases.field_bg_color'))}</span>
-            <input type="text" class="component-input" data-ref="input-canvas-color" maxlength="7" value="${escapeHtml(initialColor)}" placeholder="#FFFFFF" />
-          </label>
-        </div>
+        <label class="component-form-group">
+          <span class="component-form-label">${escapeHtml(i18n.t('admin.canvases.field_price_usd'))}</span>
+          <input type="number" class="component-input" data-ref="input-canvas-price" min="0.01" max="1000" step="0.01" value="${escapeHtml(initialPriceUsd)}" />
+        </label>
 
         <label class="component-checkbox-row">
           <input type="checkbox" class="component-checkbox" data-ref="input-canvas-public" ${initialPublic ? 'checked' : ''} />
@@ -232,25 +289,39 @@ async function createCanvasesView(): Promise<HTMLElement> {
           <input type="checkbox" class="component-checkbox" data-ref="input-canvas-active" ${initialActive ? 'checked' : ''} />
           <span>${escapeHtml(i18n.t('admin.canvases.field_active'))}</span>
         </label>
+
+        <label class="component-checkbox-row">
+          <input type="checkbox" class="component-checkbox" data-ref="input-canvas-closed" ${initialClosed ? 'checked' : ''} />
+          <span>${escapeHtml(i18n.t('admin.canvases.field_closed'))}</span>
+        </label>
       </div>
     `;
 
-    openModal({
+    const modal = openModal({
       bodyHtml,
       cancelText: i18n.t('common.cancel'),
       confirmText: isEdit ? i18n.t('admin.canvases.modal_edit_btn') : i18n.t('admin.canvases.modal_create_btn'),
       onConfirm: async (inst) => {
         inst.clearError();
-        const nameVal = inst.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-name"]')?.value.trim() || '';
-        const descVal = inst.body.querySelector<HTMLTextAreaElement>('[data-ref="input-canvas-description"]')?.value.trim() || '';
+        const activeNameInput = inst.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-name"]');
+        const activeDescInput = inst.body.querySelector<HTMLTextAreaElement>('[data-ref="input-canvas-description"]');
+        translationsDraft[activeLang] = {
+          description: activeDescInput?.value.trim() || '',
+          name: activeNameInput?.value.trim() || '',
+        };
+
+        const baseEntry = translationsDraft[DEFAULT_LANGUAGE];
+        const nameVal = (baseEntry?.name || '').trim();
+        const descVal = (baseEntry?.description || '').trim();
         const widthVal = Number(inst.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-width"]')?.value);
         const heightVal = Number(inst.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-height"]')?.value);
         const priceUsdVal = Number(inst.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-price"]')?.value);
-        const colorRaw = inst.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-color"]')?.value || '';
         const isPublicVal = Boolean(inst.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-public"]')?.checked);
         const isActiveVal = Boolean(inst.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-active"]')?.checked);
+        const isClosedVal = Boolean(inst.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-closed"]')?.checked);
 
         if (nameVal.length < 2 || nameVal.length > 120) {
+          switchLanguage(DEFAULT_LANGUAGE);
           inst.showError(i18n.t('admin.canvases.error_invalid_name'));
           return false;
         }
@@ -263,20 +334,28 @@ async function createCanvasesView(): Promise<HTMLElement> {
           inst.showError(i18n.t('admin.canvases.error_invalid_price'));
           return false;
         }
-        const normalizedColor = normalizeHexColorInput(colorRaw);
-        if (!normalizedColor) {
-          inst.showError(i18n.t('admin.canvases.error_invalid_color'));
-          return false;
+
+        const cleanedTranslations: Record<string, { description: string | null; name: string }> = {};
+        for (const [langCode, entry] of Object.entries(translationsDraft)) {
+          const cleanName = entry.name.trim();
+          const cleanDesc = entry.description.trim();
+          if (cleanName.length >= 2 && cleanName.length <= 120) {
+            cleanedTranslations[langCode] = {
+              description: cleanDesc || null,
+              name: cleanName,
+            };
+          }
         }
 
         const payload = {
-          backgroundColor: normalizedColor,
           description: descVal,
           height: heightVal,
           isActive: isActiveVal,
+          isClosed: isClosedVal,
           isPublic: isPublicVal,
           name: nameVal,
           pricePerPixelCents: priceCents,
+          translations: cleanedTranslations,
           width: widthVal,
         };
 
@@ -308,6 +387,157 @@ async function createCanvasesView(): Promise<HTMLElement> {
       size: 'sm',
       title: isEdit ? i18n.t('admin.canvases.modal_edit_title') : i18n.t('admin.canvases.modal_create_title'),
     });
+
+    const langSelectEl = modal.body.querySelector<HTMLSelectElement>('[data-ref="select-canvas-lang"]');
+    const langPillsEl = modal.body.querySelector<HTMLElement>('[data-ref="canvas-lang-pills"]');
+    const autoTranslateBtn = modal.body.querySelector<HTMLButtonElement>('[data-ref="btn-auto-translate"]');
+    const autoTranslateLabelEl = modal.body.querySelector<HTMLElement>('[data-ref="btn-auto-translate-label"]');
+    const nameInputEl = modal.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-name"]');
+    const descInputEl = modal.body.querySelector<HTMLTextAreaElement>('[data-ref="input-canvas-description"]');
+
+    const renderLangPills = () => {
+      if (!langPillsEl) return;
+      const codes = new Set<string>([DEFAULT_LANGUAGE, activeLang]);
+      for (const [code, entry] of Object.entries(translationsDraft)) {
+        if (entry.name.trim() || entry.description.trim()) {
+          codes.add(code);
+        }
+      }
+      langPillsEl.innerHTML = Array.from(codes)
+        .map((code) => {
+          const isActive = code === activeLang;
+          return `<button type="button" class="component-lang-pill${isActive ? ' is-active' : ''}" data-ref="btn-lang-pill-${escapeHtml(code)}" data-lang-code="${escapeHtml(code)}">${escapeHtml(code)}</button>`;
+        })
+        .join('');
+
+      langPillsEl.querySelectorAll<HTMLButtonElement>('[data-lang-code]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextLang = btn.getAttribute('data-lang-code');
+          if (nextLang) {
+            switchLanguage(nextLang);
+          }
+        });
+      });
+
+      if (langSelectEl) {
+        langSelectEl.innerHTML = renderLangOptionsHtml();
+        langSelectEl.value = activeLang;
+      }
+    };
+
+    const syncCurrentLangDraft = () => {
+      translationsDraft[activeLang] = {
+        description: descInputEl?.value || '',
+        name: nameInputEl?.value || '',
+      };
+      renderLangPills();
+    };
+
+    const switchLanguage = (nextLang: string) => {
+      const cleanNext = nextLang.trim().toLowerCase();
+      if (!cleanNext) return;
+      translationsDraft[activeLang] = {
+        description: descInputEl?.value || '',
+        name: nameInputEl?.value || '',
+      };
+      activeLang = cleanNext;
+      const targetDraft = translationsDraft[activeLang] || { description: '', name: '' };
+      if (nameInputEl) {
+        nameInputEl.value = targetDraft.name;
+        nameInputEl.placeholder = activeLang === DEFAULT_LANGUAGE
+          ? i18n.t('admin.canvases.field_name_placeholder')
+          : i18n.t('admin.canvases.field_name_optional_placeholder');
+      }
+      if (descInputEl) {
+        descInputEl.value = targetDraft.description;
+      }
+      renderLangPills();
+    };
+
+    nameInputEl?.addEventListener('input', syncCurrentLangDraft);
+    descInputEl?.addEventListener('input', syncCurrentLangDraft);
+    langSelectEl?.addEventListener('change', () => {
+      if (langSelectEl.value) {
+        switchLanguage(langSelectEl.value);
+      }
+    });
+
+    autoTranslateBtn?.addEventListener('click', async () => {
+      modal.clearError();
+      translationsDraft[activeLang] = {
+        description: descInputEl?.value || '',
+        name: nameInputEl?.value || '',
+      };
+
+      const baseEntry = translationsDraft[DEFAULT_LANGUAGE];
+      const baseName = (baseEntry?.name || '').trim();
+      const baseDesc = (baseEntry?.description || '').trim();
+      if (baseName.length < 2 || baseName.length > 120) {
+        switchLanguage(DEFAULT_LANGUAGE);
+        modal.showError(i18n.t('admin.canvases.error_invalid_name'));
+        return;
+      }
+
+      const allTargetLangs = AVAILABLE_LANGUAGES.map((l) => l.code);
+
+      autoTranslateBtn.disabled = true;
+      if (autoTranslateLabelEl) {
+        autoTranslateLabelEl.textContent = i18n.t('admin.canvases.action_translating');
+      }
+
+      try {
+        const res = await postApi<{
+          message?: string;
+          ok?: boolean;
+          translations?: Record<string, { description: string | null; name: string }>;
+        }>(`/api/admin/canvases/translate?app=${encodeURIComponent(scopeCode)}`, {
+          description: baseDesc,
+          name: baseName,
+          sourceLang: DEFAULT_LANGUAGE,
+          targetLangs: allTargetLangs,
+        });
+
+        if (!res.ok || !res.translations) {
+          modal.showError(res.message || i18n.t('admin.canvases.translate_error'));
+          return;
+        }
+
+        let appliedCount = 0;
+        for (const [langCode, entry] of Object.entries(res.translations)) {
+          const cleanCode = langCode.trim().toLowerCase();
+          const cleanName = typeof entry?.name === 'string' ? entry.name.trim() : '';
+          if (!cleanName) {
+            continue;
+          }
+          translationsDraft[cleanCode] = {
+            description: typeof entry?.description === 'string' ? entry.description.trim() : '',
+            name: cleanName,
+          };
+          appliedCount += 1;
+        }
+
+        if (translationsDraft[activeLang]) {
+          if (nameInputEl) nameInputEl.value = translationsDraft[activeLang].name;
+          if (descInputEl) descInputEl.value = translationsDraft[activeLang].description;
+        }
+
+        renderLangPills();
+        if (appliedCount > 0) {
+          toast.success(i18n.t('admin.canvases.translate_success', { count: appliedCount }));
+        } else {
+          modal.showError(i18n.t('admin.canvases.translate_error'));
+        }
+      } catch {
+        modal.showError(i18n.t('admin.canvases.translate_error'));
+      } finally {
+        autoTranslateBtn.disabled = false;
+        if (autoTranslateLabelEl) {
+          autoTranslateLabelEl.textContent = i18n.t('admin.canvases.action_auto_translate');
+        }
+      }
+    });
+
+    renderLangPills();
   };
 
   const renderRows = () => {
@@ -335,9 +565,15 @@ async function createCanvasesView(): Promise<HTMLElement> {
     }
 
     tbodyEl.innerHTML = canvasesCache.map((canvas) => {
-      const safeColor = normalizeHexColorInput(canvas.background_color) || '#FFFFFF';
-      const statusBadgeClass = canvas.is_active ? 'component-badge--success' : 'component-badge--danger';
-      const statusLabel = canvas.is_active ? i18n.t('admin.canvases.status_active') : i18n.t('admin.canvases.status_inactive');
+      let statusBadgeClass = 'component-badge--success';
+      let statusLabel = i18n.t('admin.canvases.status_active');
+      if (!canvas.is_active) {
+        statusBadgeClass = 'component-badge--danger';
+        statusLabel = i18n.t('admin.canvases.status_inactive');
+      } else if (canvas.is_closed) {
+        statusBadgeClass = 'component-badge--neutral';
+        statusLabel = i18n.t('admin.canvases.status_closed');
+      }
       const visibilityBadgeClass = canvas.is_public ? 'component-badge--info' : 'component-badge--neutral';
       const visibilityLabel = canvas.is_public ? i18n.t('admin.canvases.visibility_public') : i18n.t('admin.canvases.visibility_hidden');
       const isSelected = selectedUuid === canvas.uuid;
@@ -345,15 +581,8 @@ async function createCanvasesView(): Promise<HTMLElement> {
       return `
         <tr data-ref="canvas-row-${escapeHtml(canvas.uuid)}" data-canvas-uuid="${escapeHtml(canvas.uuid)}" data-selectable="true" class="${isSelected ? 'is-selected' : ''}">
           <td class="component-table__cell--pl20">
-            <div class="component-canvas-cell">
-              <span class="component-color-dot" aria-hidden="true">
-                <svg viewBox="0 0 28 28"><rect width="28" height="28" fill="${escapeHtml(safeColor)}"></rect></svg>
-              </span>
-              <div>
-                <div class="component-table__primary">${escapeHtml(canvas.name)}</div>
-                <div class="component-table__subtext">${escapeHtml(canvas.description || canvas.uuid)}</div>
-              </div>
-            </div>
+            <div class="component-table__primary">${escapeHtml(canvas.name)}</div>
+            <div class="component-table__subtext">${escapeHtml(canvas.description || canvas.uuid)}</div>
           </td>
           <td>
             <div class="component-table__primary">${escapeHtml(`${canvas.width} × ${canvas.height} px`)}</div>
@@ -425,6 +654,34 @@ async function createCanvasesView(): Promise<HTMLElement> {
     const selected = getSelectedCanvas();
     if (!selected) return;
     openCanvasFormModal(selected);
+  });
+
+  btnCloseSelected?.addEventListener('click', () => {
+    const selected = getSelectedCanvas();
+    if (!selected) return;
+    const nextClosed = !selected.is_closed;
+
+    openConfirmModal({
+      confirmText: nextClosed ? i18n.t('admin.canvases.action_close') : i18n.t('admin.canvases.action_reopen'),
+      description: nextClosed
+        ? i18n.t('admin.canvases.confirm_close_desc', { name: selected.name })
+        : i18n.t('admin.canvases.confirm_reopen_desc', { name: selected.name }),
+      isDanger: false,
+      onConfirm: async () => {
+        const res = await patchApi<{ message?: string; ok?: boolean }>(
+          `/api/admin/canvases/${encodeURIComponent(selected.uuid)}/closed?app=${encodeURIComponent(scopeCode)}`,
+          { isClosed: nextClosed }
+        );
+        if (!res.ok) {
+          toast.error(res.message || i18n.t('common.error'));
+          return false;
+        }
+        toast.success(nextClosed ? i18n.t('admin.canvases.closed_success') : i18n.t('admin.canvases.reopened_success'));
+        await loadCanvases();
+        return true;
+      },
+      title: nextClosed ? i18n.t('admin.canvases.confirm_close_title') : i18n.t('admin.canvases.confirm_reopen_title'),
+    });
   });
 
   btnToggleSelected?.addEventListener('click', () => {

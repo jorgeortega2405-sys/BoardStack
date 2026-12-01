@@ -673,6 +673,7 @@ CREATE TABLE IF NOT EXISTS canvases (
   uuid CHAR(36) NOT NULL,
   name VARCHAR(120) NOT NULL,
   description TEXT NULL,
+  translations_json JSON NULL,
   width INT UNSIGNED NOT NULL DEFAULT 100,
   height INT UNSIGNED NOT NULL DEFAULT 100,
   background_color VARCHAR(16) NOT NULL DEFAULT '#FFFFFF',
@@ -680,6 +681,8 @@ CREATE TABLE IF NOT EXISTS canvases (
   owner_user_id INT NULL,
   is_public BOOLEAN NOT NULL DEFAULT TRUE,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  is_closed BOOLEAN NOT NULL DEFAULT FALSE,
+  closed_at DATETIME NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE INDEX idx_canvases_uuid (uuid),
@@ -740,6 +743,26 @@ CREATE TABLE IF NOT EXISTS canvas_pixels (
   INDEX idx_canvas_pixels_placement (placement_id),
   CONSTRAINT fk_canvas_pixels_canvas FOREIGN KEY (canvas_id) REFERENCES canvases(id) ON DELETE CASCADE,
   CONSTRAINT fk_canvas_pixels_placement FOREIGN KEY (placement_id) REFERENCES canvas_placements(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS moderation_logs (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  canvas_id INT NULL,
+  content_hash CHAR(64) NOT NULL,
+  scope VARCHAR(32) NOT NULL,
+  decision VARCHAR(24) NOT NULL,
+  category VARCHAR(48) NOT NULL DEFAULT 'none',
+  confidence DECIMAL(4, 3) NOT NULL DEFAULT 0.000,
+  reason_code VARCHAR(64) NULL,
+  title_snapshot VARCHAR(120) NULL,
+  link_url_snapshot VARCHAR(512) NULL,
+  ip_address VARCHAR(64) NULL,
+  model_name VARCHAR(64) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_mod_hash_decision (content_hash, decision, created_at DESC),
+  INDEX idx_mod_user_created (user_id, created_at DESC),
+  INDEX idx_mod_decision_created (decision, created_at DESC)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT IGNORE INTO canvases (uuid, name, description, width, height, background_color, owner_user_id, is_public, is_active) VALUES

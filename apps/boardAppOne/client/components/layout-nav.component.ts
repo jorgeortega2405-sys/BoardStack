@@ -67,6 +67,7 @@ class LayoutNavController {
   private drawerCloseTimer: ReturnType<typeof setTimeout> | null = null;
   private drawerEl: HTMLElement | null = null;
   private drawerFooterEl: HTMLElement | null = null;
+  private isCanvasClosed = false;
   private isDrawerClosing = false;
   private isDrawerOpen = false;
   private loadingPath: string = '';
@@ -499,6 +500,16 @@ class LayoutNavController {
     this.canvasDrawerHandlers = handlers;
   }
 
+  public setCanvasClosed(closed: boolean): void {
+    this.isCanvasClosed = closed;
+    if (!this.drawerBodyEl || this.currentDrawerMode !== 'canvas') return;
+    const uploadBtn = this.drawerBodyEl.querySelector<HTMLButtonElement>('[data-ref="btn-canvas-upload-file"]');
+    if (uploadBtn) {
+      uploadBtn.classList.toggle('is-hidden', this.isCanvasClosed);
+    }
+    this.syncCanvasDrawerPanel();
+  }
+
   public updateCanvasDrawerState(state: CanvasDrawerState | null): void {
     this.canvasDrawerState = state;
     this.syncCanvasDrawerPanel();
@@ -511,7 +522,11 @@ class LayoutNavController {
 
     const state = this.canvasDrawerState;
     if (!state) {
-      panelEl.innerHTML = `<p class="component-drawer__hint" data-ref="drawer-canvas-hint">${escapeHtml(t('canvas.upload_hint'))}</p>`;
+      if (this.isCanvasClosed) {
+        panelEl.innerHTML = `<p class="component-drawer__hint" data-ref="drawer-canvas-closed-notice">${escapeHtml(t('canvas.closed_drawer_notice'))}</p>`;
+      } else {
+        panelEl.innerHTML = `<p class="component-drawer__hint" data-ref="drawer-canvas-hint">${escapeHtml(t('canvas.upload_hint'))}</p>`;
+      }
       return;
     }
 
@@ -522,6 +537,8 @@ class LayoutNavController {
       warningText = t('canvas.overlap_error', { count: state.overlapCount });
     } else if (state.pixelCount === 0) {
       warningText = t('canvas.no_opaque_pixels');
+    } else if (state.isOverPixelLimit) {
+      warningText = t('canvas.pixel_limit_error', { max: state.maxPixels.toLocaleString() });
     } else if (state.isInvalidLink) {
       warningText = t('canvas.invalid_link_error');
     }
@@ -861,7 +878,7 @@ class LayoutNavController {
       html += `<div class="component-drawer__title">${escapeHtml(t('drawer.canvas_tools'))}</div>`;
       html += `
         <input type="file" accept=".png,.svg,image/png,image/svg+xml" class="is-hidden" data-ref="input-canvas-file" />
-        <button type="button" class="component-menu__item menu-item" data-ref="btn-canvas-upload-file">
+        <button type="button" class="component-menu__item menu-item component-menu__item--bordered menu-item--bordered${this.isCanvasClosed ? ' is-hidden' : ''}" data-ref="btn-canvas-upload-file">
           <div class="component-menu__item-icon tool-item__mini-icon">
             <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#upload_file"></use></svg>
           </div>
@@ -873,17 +890,8 @@ class LayoutNavController {
       this.drawerBodyEl.innerHTML = html;
 
       if (this.drawerFooterEl) {
-        let footerHtml = `<div class="component-drawer__group" data-ref="drawer-canvas-footer-group">`;
-        footerHtml += this.renderDrawerNavButton({
-          href: '/',
-          icon: 'home',
-          isActive: false,
-          name: t('drawer.home'),
-          ref: 'btn-nav-home',
-        });
-        footerHtml += `</div>`;
-        this.drawerFooterEl.innerHTML = footerHtml;
-        this.drawerFooterEl.classList.remove('is-hidden');
+        this.drawerFooterEl.innerHTML = '';
+        this.drawerFooterEl.classList.add('is-hidden');
       }
 
       const fileInput = this.drawerBodyEl.querySelector<HTMLInputElement>('[data-ref="input-canvas-file"]');

@@ -21,6 +21,10 @@ const app = express();
 const PORT = config.port;
 const HOST = config.host;
 
+if (config.trustProxy) {
+  app.set('trust proxy', config.trustProxy);
+}
+
 app.use(compression());
 app.use(cookieParser());
 app.use(express.json());

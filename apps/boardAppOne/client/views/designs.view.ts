@@ -39,74 +39,61 @@ function isValidOptionalWebUrl(raw: string): boolean {
 
 async function createDesignsView(navigate?: (path: string) => void): Promise<HTMLElement> {
   const container = document.createElement('div');
-  container.className = 'component-container component-container--full';
+  container.className = 'component-container component-container--flush-fill';
   container.setAttribute('data-ref', 'designs-layout');
 
-  const headerBlock = document.createElement('div');
-  headerBlock.className = 'component-block component-block--header component-block--between';
-  headerBlock.setAttribute('data-ref', 'designs-header-block');
-  headerBlock.innerHTML = `
-    <a class="component-brand" data-ref="header-logo-link" href="/" aria-label="${escapeHtml(i18n.t('home.brand_name'))}">
-      <span class="component-brand__text" data-ref="brand-text">Board<span class="component-brand__accent">Stack</span></span>
-    </a>
-    <div class="component-toolbar is-hidden" data-ref="designs-selection-toolbar">
-      <span class="component-toolbar__count" data-ref="designs-selection-count"></span>
-      <button type="button" class="component-button component-button--h34 component-button--icon-only" data-ref="btn-designs-export-pdf" data-tooltip="${escapeHtml(i18n.t('designs.export_pdf_btn'))}" aria-label="${escapeHtml(i18n.t('designs.export_pdf_btn'))}">
-        <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#picture_as_pdf"></use></svg>
-      </button>
-      <button type="button" class="component-button component-button--h34 component-button--icon-only is-hidden" data-ref="btn-designs-edit" data-tooltip="${escapeHtml(i18n.t('designs.edit_btn'))}" aria-label="${escapeHtml(i18n.t('designs.edit_btn'))}">
-        <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#edit"></use></svg>
-      </button>
-      <button type="button" class="component-button component-button--h34 component-button--danger" data-ref="btn-designs-delete">
-        <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#delete"></use></svg>
-        <span data-ref="btn-designs-delete-label">${escapeHtml(i18n.t('designs.delete_btn'))}</span>
-      </button>
+  container.innerHTML = `
+    <div class="component-block component-block--flush" data-ref="designs-card">
+      <div class="component-block__header" data-ref="designs-header">
+        <div class="component-title-badge" data-ref="designs-title-badge">
+          <h1 class="component-title-badge__text" data-ref="designs-title">${escapeHtml(i18n.t('designs.title'))}</h1>
+          <span class="component-badge component-badge--neutral component-badge--sm is-hidden" data-ref="designs-selection-count"></span>
+        </div>
+        <div class="component-block__actions" data-ref="designs-header-actions">
+          <div class="component-group component-group--actions is-hidden" data-ref="designs-selection-toolbar">
+            <button type="button" class="component-button component-button--h34 component-button--icon-only" data-ref="btn-designs-export-pdf" data-tooltip="${escapeHtml(i18n.t('designs.export_pdf_btn'))}" aria-label="${escapeHtml(i18n.t('designs.export_pdf_btn'))}">
+              <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#picture_as_pdf"></use></svg>
+            </button>
+            <button type="button" class="component-button component-button--h34 component-button--icon-only is-hidden" data-ref="btn-designs-edit" data-tooltip="${escapeHtml(i18n.t('designs.edit_btn'))}" aria-label="${escapeHtml(i18n.t('designs.edit_btn'))}">
+              <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#edit"></use></svg>
+            </button>
+            <button type="button" class="component-button component-button--h34 component-button--danger" data-ref="btn-designs-delete">
+              <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#delete"></use></svg>
+              <span data-ref="btn-designs-delete-label">${escapeHtml(i18n.t('designs.delete_btn'))}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="component-block__scrollable" data-ref="designs-scrollable">
+        <div class="component-promo-bar component-promo-bar--flush is-hidden" data-ref="designs-pro-banner">
+          <span class="component-promo-bar__text">
+            <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#show_chart"></use></svg>
+            <span>${escapeHtml(i18n.t('designs.pro_banner_text'))}</span>
+          </span>
+          <button type="button" class="component-button component-button--h34 component-button--black" data-ref="btn-designs-get-pro">
+            ${escapeHtml(i18n.t('designs.pro_banner_cta'))}
+          </button>
+        </div>
+        <div class="component-table-wrapper component-table-wrapper--flush" data-ref="designs-content">
+          <div class="component-empty-state" data-ref="designs-loading">${escapeHtml(i18n.t('designs.loading'))}</div>
+        </div>
+      </div>
     </div>
   `;
 
-  const tableBlock = document.createElement('div');
-  tableBlock.className = 'component-block component-block--align-stretch component-block--plain';
-  tableBlock.setAttribute('data-ref', 'designs-table-block');
-  tableBlock.innerHTML = `
-    <div class="component-promo-bar is-hidden" data-ref="designs-pro-banner">
-      <span class="component-promo-bar__text">
-        <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#show_chart"></use></svg>
-        <span>${escapeHtml(i18n.t('designs.pro_banner_text'))}</span>
-      </span>
-      <button type="button" class="component-button component-button--h34 component-button--black" data-ref="btn-designs-get-pro">
-        ${escapeHtml(i18n.t('designs.pro_banner_cta'))}
-      </button>
-    </div>
-    <div data-ref="designs-content">
-      <div class="component-empty-state" data-ref="designs-loading">${escapeHtml(i18n.t('designs.loading'))}</div>
-    </div>
-  `;
-
-  container.appendChild(headerBlock);
-  container.appendChild(tableBlock);
   renderIcons(container);
 
-  const logoLink = headerBlock.querySelector<HTMLAnchorElement>('[data-ref="header-logo-link"]');
-  logoLink?.addEventListener('click', (e: MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (navigate) {
-      navigate('/');
-    } else {
-      window.location.href = '/';
-    }
-  });
+  const toolbarEl = container.querySelector<HTMLElement>('[data-ref="designs-selection-toolbar"]');
+  const selectionCountEl = container.querySelector<HTMLElement>('[data-ref="designs-selection-count"]');
+  const exportPdfBtn = container.querySelector<HTMLButtonElement>('[data-ref="btn-designs-export-pdf"]');
+  const editBtn = container.querySelector<HTMLButtonElement>('[data-ref="btn-designs-edit"]');
+  const deleteBtn = container.querySelector<HTMLButtonElement>('[data-ref="btn-designs-delete"]');
+  const deleteBtnLabel = container.querySelector<HTMLElement>('[data-ref="btn-designs-delete-label"]');
 
-  const toolbarEl = headerBlock.querySelector<HTMLElement>('[data-ref="designs-selection-toolbar"]');
-  const selectionCountEl = headerBlock.querySelector<HTMLElement>('[data-ref="designs-selection-count"]');
-  const exportPdfBtn = headerBlock.querySelector<HTMLButtonElement>('[data-ref="btn-designs-export-pdf"]');
-  const editBtn = headerBlock.querySelector<HTMLButtonElement>('[data-ref="btn-designs-edit"]');
-  const deleteBtn = headerBlock.querySelector<HTMLButtonElement>('[data-ref="btn-designs-delete"]');
-  const deleteBtnLabel = headerBlock.querySelector<HTMLElement>('[data-ref="btn-designs-delete-label"]');
-
-  const proBannerEl = tableBlock.querySelector<HTMLElement>('[data-ref="designs-pro-banner"]');
-  const proBannerBtn = tableBlock.querySelector<HTMLButtonElement>('[data-ref="btn-designs-get-pro"]');
-  const contentEl = tableBlock.querySelector<HTMLElement>('[data-ref="designs-content"]');
+  const proBannerEl = container.querySelector<HTMLElement>('[data-ref="designs-pro-banner"]');
+  const proBannerBtn = container.querySelector<HTMLButtonElement>('[data-ref="btn-designs-get-pro"]');
+  const contentEl = container.querySelector<HTMLElement>('[data-ref="designs-content"]');
 
   proBannerBtn?.addEventListener('click', () => {
     if (navigate) {
@@ -127,6 +114,10 @@ async function createDesignsView(navigate?: (path: string) => void): Promise<HTM
     if (count === 0) {
       toolbarEl.classList.add('is-hidden');
       editBtn?.classList.add('is-hidden');
+      selectionCountEl?.classList.add('is-hidden');
+      if (selectionCountEl) {
+        selectionCountEl.textContent = '';
+      }
       return;
     }
 
@@ -134,6 +125,7 @@ async function createDesignsView(navigate?: (path: string) => void): Promise<HTM
     editBtn?.classList.toggle('is-hidden', count !== 1);
 
     if (selectionCountEl) {
+      selectionCountEl.classList.remove('is-hidden');
       selectionCountEl.textContent = count === 1
         ? i18n.t('designs.selected_count_single')
         : i18n.t('designs.selected_count_plural', { count });
@@ -191,7 +183,7 @@ async function createDesignsView(navigate?: (path: string) => void): Promise<HTM
 
         return `
           <tr data-ref="design-row" data-placement-uuid="${escapeHtml(d.uuid)}" data-selectable="true" class="${isSelected ? 'is-selected' : ''}">
-            <td>
+            <td class="component-table__cell--pl20">
               <div class="component-table__design">
                 <div class="component-thumb" data-ref="design-row-thumb">
                   <img
@@ -211,30 +203,28 @@ async function createDesignsView(navigate?: (path: string) => void): Promise<HTM
             <td class="component-table__cell--url">${urlHtml}</td>
             <td class="component-table__cell--num" data-ref="design-stat-hovers">${renderStatCell(d.hover_count)}</td>
             <td class="component-table__cell--num" data-ref="design-stat-clicks">${renderStatCell(d.click_count)}</td>
-            <td class="component-table__cell--num" data-ref="design-stat-redirects">${renderStatCell(d.redirect_count)}</td>
+            <td class="component-table__cell--num component-table__cell--pr20" data-ref="design-stat-redirects">${renderStatCell(d.redirect_count)}</td>
           </tr>
         `;
       })
       .join('');
 
     contentEl.innerHTML = `
-      <div class="component-table-wrapper" data-ref="designs-table-wrapper">
-        <table class="component-table" data-ref="designs-table">
-          <thead>
-            <tr>
-              <th>${escapeHtml(i18n.t('designs.col_design'))}</th>
-              <th>${escapeHtml(i18n.t('designs.col_title'))}</th>
-              <th>${escapeHtml(i18n.t('designs.col_url'))}</th>
-              <th class="component-table__cell--num">${escapeHtml(i18n.t('designs.col_hovers'))}</th>
-              <th class="component-table__cell--num">${escapeHtml(i18n.t('designs.col_clicks'))}</th>
-              <th class="component-table__cell--num">${escapeHtml(i18n.t('designs.col_redirects'))}</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${rowsHtml}
-          </tbody>
-        </table>
-      </div>
+      <table class="component-table component-table--flush" data-ref="designs-table">
+        <thead>
+          <tr>
+            <th class="component-table__cell--pl20">${escapeHtml(i18n.t('designs.col_design'))}</th>
+            <th>${escapeHtml(i18n.t('designs.col_title'))}</th>
+            <th>${escapeHtml(i18n.t('designs.col_url'))}</th>
+            <th class="component-table__cell--num">${escapeHtml(i18n.t('designs.col_hovers'))}</th>
+            <th class="component-table__cell--num">${escapeHtml(i18n.t('designs.col_clicks'))}</th>
+            <th class="component-table__cell--num component-table__cell--pr20">${escapeHtml(i18n.t('designs.col_redirects'))}</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rowsHtml}
+        </tbody>
+      </table>
     `;
 
     contentEl.querySelectorAll<HTMLTableRowElement>('[data-ref="design-row"]').forEach((rowEl) => {
@@ -256,6 +246,18 @@ async function createDesignsView(navigate?: (path: string) => void): Promise<HTM
 
     syncSelectionToolbar();
   };
+
+  const handleDocumentKeyDown = (e: KeyboardEvent) => {
+    if (!container.isConnected) {
+      document.removeEventListener('keydown', handleDocumentKeyDown);
+      return;
+    }
+    if (e.key === 'Escape' && selectedUuids.size > 0) {
+      selectedUuids.clear();
+      renderTable();
+    }
+  };
+  document.addEventListener('keydown', handleDocumentKeyDown);
 
   let isExportingPdf = false;
   exportPdfBtn?.addEventListener('click', async () => {
@@ -403,7 +405,17 @@ async function createDesignsView(navigate?: (path: string) => void): Promise<HTM
           );
 
           if (!updateRes.ok || !updateRes.design) {
-            modal.showError(updateRes.error || i18n.t('designs.edit_error'));
+            let errorMsg = updateRes.error || i18n.t('designs.edit_error');
+            if (updateRes.code === 'CONTENT_POLICY_VIOLATION') {
+              errorMsg = i18n.t('canvas.moderation_rejected_error');
+            } else if (updateRes.code === 'MODERATION_RATE_LIMITED') {
+              errorMsg = i18n.t('canvas.moderation_rate_limit_error');
+            } else if (updateRes.code === 'MODERATION_COOLDOWN') {
+              errorMsg = i18n.t('canvas.moderation_cooldown_error');
+            } else if (updateRes.code === 'MODERATION_UNAVAILABLE') {
+              errorMsg = i18n.t('canvas.moderation_unavailable_error');
+            }
+            modal.showError(errorMsg);
             modal.setConfirmLoading(false);
             return false;
           }

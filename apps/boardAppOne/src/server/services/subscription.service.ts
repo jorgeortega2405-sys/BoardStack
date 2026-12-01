@@ -4,7 +4,7 @@ import { config } from '../config/env.config.js';
 import { ensureUserAppProfile, invalidateUserCache } from './user.service.js';
 import { getRedisClient } from '../config/redis.config.js';
 import { logger } from '../utils/logger.js';
-import type { RowDataPacket } from 'mysql2';
+import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import Stripe from 'stripe';
 
 const stripe = new Stripe(config.stripe.secretKey || '', {
@@ -183,9 +183,10 @@ async function createSubscriptionPaymentIntent(
 
 async function confirmSubscriptionPayment(
   userId: number,
-  paymentIntentId: string
+  paymentIntentId: string,
+  verifiedIntent?: Stripe.PaymentIntent
 ): Promise<{ ok: boolean; periodEnd: Date; status: string; tier: string }> {
-  const intent = await stripe.paymentIntents.retrieve(paymentIntentId);
+  const intent = verifiedIntent || await stripe.paymentIntents.retrieve(paymentIntentId);
 
   if (intent.metadata?.userId && intent.metadata.userId !== String(userId)) {
     throw new Error('Payment intent does not belong to this user.');
@@ -498,14 +499,184 @@ async function getPurchaseInvoice(userId: number, purchaseId: number | string): 
   };
 }
 
+async function findSubscriptionUserIdByPaymentIntent(paymentIntentId: string): Promise<number | null> {
+  const [rows] = await appPool.query<RowDataPacket[]>(
+    'SELECT user_id FROM subscriptions WHERE stripe_payment_intent_id = ? LIMIT 1',
+    [paymentIntentId]
+  );
+
+  if (!rows || rows.length === 0) {
+    return null;
+  }
+
+  return Number(rows[0].user_id) || null;
+}
+
+async function handleSubscriptionFailedOrCancelledByPaymentIntent(
+  paymentIntentId: string,
+  nextStatus: 'cancelled' | 'failed'
+): Promise<boolean> {
+  const [result] = await appPool.query<ResultSetHeader>(
+    'UPDATE subscriptions SET status = ? WHERE stripe_payment_intent_id = ? AND status = ?',
+    [nextStatus, paymentIntentId, 'pending']
+  );
+
+  return Number(result.affectedRows || 0) > 0;
+}
+
+async function handleSubscriptionRefundByPaymentIntent(
+  paymentIntentId: string,
+  isFullRefund: boolean
+): Promise<boolean> {
+  const conn = await appPool.getConnection();
+  let rollbackHandled = false;
+  let downgradedUserId: number | null = null;
+  let updatedAny = false;
+
+  try {
+    await conn.beginTransaction();
+
+    const [purchaseRes] = await conn.query<ResultSetHeader>(
+      'UPDATE purchases SET status = ? WHERE stripe_payment_intent_id = ?',
+      [isFullRefund ? 'refunded' : 'partially_refunded', paymentIntentId]
+    );
+    if (Number(purchaseRes.affectedRows || 0) > 0) {
+      updatedAny = true;
+    }
+
+    const [subRows] = await conn.query<RowDataPacket[]>(
+      'SELECT id, user_id, status FROM subscriptions WHERE stripe_payment_intent_id = ? LIMIT 1 FOR UPDATE',
+      [paymentIntentId]
+    );
+
+    if (subRows.length > 0) {
+      updatedAny = true;
+      const sub = subRows[0];
+      const subId = Number(sub.id);
+      const userId = Number(sub.user_id);
+
+      if (isFullRefund) {
+        if (sub.status !== 'refunded') {
+          await conn.query('UPDATE subscriptions SET status = ? WHERE id = ?', ['refunded', subId]);
+        }
+
+        const [otherActive] = await conn.query<RowDataPacket[]>(
+          'SELECT id FROM subscriptions WHERE user_id = ? AND status = ? AND current_period_end > NOW() AND id != ? LIMIT 1',
+          [userId, 'active', subId]
+        );
+
+        if (otherActive.length === 0) {
+          await conn.query(
+            `UPDATE user_app_profiles
+             SET subscription_tier = 'free', subscription_status = 'inactive', subscription_period_end = NULL, cancel_at_period_end = FALSE
+             WHERE user_id = ?`,
+            [userId]
+          );
+          downgradedUserId = userId;
+        }
+      }
+    }
+
+    await conn.commit();
+
+    if (downgradedUserId !== null) {
+      await invalidateUserCache(downgradedUserId);
+    }
+
+    return updatedAny;
+  } catch (err) {
+    if (!rollbackHandled) {
+      try {
+        await conn.rollback();
+      } catch {}
+    }
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+async function handleStripeSubscriptionStatusSync(stripeSub: Stripe.Subscription): Promise<boolean> {
+  const subscriptionId = stripeSub.id;
+  if (!subscriptionId) {
+    return false;
+  }
+
+  let userId: number | null = null;
+  const [profileRows] = await appPool.query<RowDataPacket[]>(
+    'SELECT user_id FROM user_app_profiles WHERE stripe_subscription_id = ? LIMIT 1',
+    [subscriptionId]
+  );
+  if (profileRows.length > 0) {
+    userId = Number(profileRows[0].user_id) || null;
+  }
+
+  if (userId === null) {
+    const [subRows] = await appPool.query<RowDataPacket[]>(
+      'SELECT user_id FROM subscriptions WHERE stripe_subscription_id = ? LIMIT 1',
+      [subscriptionId]
+    );
+    if (subRows.length > 0) {
+      userId = Number(subRows[0].user_id) || null;
+    }
+  }
+
+  if (userId === null && stripeSub.metadata?.userId) {
+    const metaUserId = Number(stripeSub.metadata.userId);
+    if (Number.isInteger(metaUserId) && metaUserId > 0) {
+      userId = metaUserId;
+    }
+  }
+
+  if (userId === null) {
+    return false;
+  }
+
+  const rawStatus = stripeSub.status;
+  let localStatus = 'inactive';
+  let localTier = 'free';
+  if (rawStatus === 'active' || rawStatus === 'trialing') {
+    localStatus = 'active';
+    localTier = 'pro';
+  } else if (rawStatus === 'past_due') {
+    localStatus = 'past_due';
+    localTier = 'pro';
+  }
+
+  const cancelAtPeriodEnd = Boolean(stripeSub.cancel_at_period_end);
+  const periodEndUnix = Number((stripeSub as any).current_period_end || stripeSub.items?.data?.[0]?.current_period_end || 0);
+  const periodEndDate = periodEndUnix > 0 ? new Date(periodEndUnix * 1000) : null;
+
+  await appPool.query(
+    `UPDATE subscriptions
+     SET status = ?, cancel_at_period_end = ?, current_period_end = COALESCE(?, current_period_end)
+     WHERE stripe_subscription_id = ? AND user_id = ?`,
+    [localStatus, cancelAtPeriodEnd ? 1 : 0, periodEndDate, subscriptionId, userId]
+  );
+
+  await appPool.query(
+    `UPDATE user_app_profiles
+     SET subscription_tier = ?, subscription_status = ?, cancel_at_period_end = ?, subscription_period_end = CASE WHEN ? = 'inactive' THEN NULL ELSE COALESCE(?, subscription_period_end) END
+     WHERE user_id = ?`,
+    [localTier, localStatus, cancelAtPeriodEnd ? 1 : 0, localStatus, periodEndDate, userId]
+  );
+
+  await invalidateUserCache(userId);
+  return true;
+}
+
 export {
   confirmSubscriptionPayment,
   createSubscriptionPaymentIntent,
+  findSubscriptionUserIdByPaymentIntent,
   getBillingDetails,
   getOrCreateStripeCustomer,
   getPurchaseInvoice,
   getUserPurchases,
   getUserSubscriptionInfo,
+  handleStripeSubscriptionStatusSync,
+  handleSubscriptionFailedOrCancelledByPaymentIntent,
+  handleSubscriptionRefundByPaymentIntent,
   updateSubscriptionRenewal
 };
 

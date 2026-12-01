@@ -15,14 +15,17 @@ import {
   updateUserCanvasDesignMetadata,
 } from '../services/canvas.service.js';
 import type { CanvasPlacementEventType } from '../types/canvas.types.js';
+import { ContentModerationError } from '../services/moderation.service.js';
 import { FileSanitizationError } from '../utils/sanitizer.util.js';
+import { getClientIp } from '../utils/ip.util.js';
 import { getCurrentUser } from '../middlewares/auth.middleware.js';
 import { logger } from '../utils/logger.js';
 import type { Request, Response } from 'express';
 import { sendError, sendSuccess } from '../utils/response.util.js';
 
-async function listCanvasesHandler(_req: Request, res: Response): Promise<void> {
-  const canvases = await listPublicCanvases();
+async function listCanvasesHandler(req: Request, res: Response): Promise<void> {
+  const lang = typeof req.query.lang === 'string' ? req.query.lang.trim().toLowerCase() : undefined;
+  const canvases = await listPublicCanvases(lang);
   sendSuccess(res, { canvases });
 }
 
@@ -33,7 +36,8 @@ async function getCanvasByUuidHandler(req: Request, res: Response): Promise<void
     return;
   }
 
-  const result = await getCanvasWithPixelsByUuid(uuid);
+  const lang = typeof req.query.lang === 'string' ? req.query.lang.trim().toLowerCase() : undefined;
+  const result = await getCanvasWithPixelsByUuid(uuid, lang);
   if (!result) {
     sendError(res, 'Canvas not found.', 404);
     return;
@@ -100,6 +104,7 @@ async function createCanvasPlacementIntentHandler(req: Request, res: Response): 
     const result = await createCanvasPlacementIntent({
       canvasUuid: uuid,
       fileBuffer: file.buffer,
+      ipAddress: getClientIp(req),
       linkUrl: req.body?.linkUrl,
       originalName: file.originalname || 'logo',
       pixels: parsedPixels,
@@ -113,6 +118,10 @@ async function createCanvasPlacementIntentHandler(req: Request, res: Response): 
   } catch (err: any) {
     if (err instanceof FileSanitizationError) {
       sendError(res, err.message, 400, { code: err.code });
+      return;
+    }
+    if (err instanceof ContentModerationError) {
+      sendError(res, err.message, err.statusCode, { code: err.code });
       return;
     }
     if (err instanceof CanvasPlacementError) {
@@ -247,6 +256,7 @@ async function updateMyDesignMetadataHandler(req: Request, res: Response): Promi
 
   try {
     const result = await updateUserCanvasDesignMetadata({
+      ipAddress: getClientIp(req),
       linkUrl: req.body?.linkUrl,
       placementUuid,
       title: req.body?.title,
@@ -254,6 +264,10 @@ async function updateMyDesignMetadataHandler(req: Request, res: Response): Promi
     });
     sendSuccess(res, result);
   } catch (err: any) {
+    if (err instanceof ContentModerationError) {
+      sendError(res, err.message, err.statusCode, { code: err.code });
+      return;
+    }
     if (err instanceof CanvasPlacementError) {
       sendError(res, err.message, err.statusCode, { code: err.code });
       return;

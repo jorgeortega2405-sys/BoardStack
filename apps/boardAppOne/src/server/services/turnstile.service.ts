@@ -19,6 +19,14 @@ async function verifyTurnstileToken(
     return { success: true };
   }
 
+  if (!config.turnstile.secretKey) {
+    logger.system.error('[Turnstile] CLOUDFLARE_TURNSTILE_SECRET_KEY is not configured while Turnstile is enabled');
+    return {
+      error: 'Security verification is misconfigured.',
+      success: false,
+    };
+  }
+
   if (!token || typeof token !== 'string' || token.trim().length === 0) {
     logger.auth.warn(`[Turnstile] Missing turnstile token from IP ${remoteIp || 'unknown'}`);
     return {
@@ -41,6 +49,7 @@ async function verifyTurnstileToken(
         'Content-Type': 'application/x-www-form-urlencoded',
       },
       method: 'POST',
+      signal: AbortSignal.timeout(8000),
     });
 
     if (!res.ok) {

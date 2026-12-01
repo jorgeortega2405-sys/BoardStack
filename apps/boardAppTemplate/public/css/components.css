@@ -1759,7 +1759,7 @@ html.no-user-session [data-ref="rail-item-login"] {
   justify-content: space-between;
   width: 100%;
   height: 56px;
-  padding: 8px 12px;
+  padding: 8px 8px;
   flex-shrink: 0;
   box-sizing: border-box;
   border-bottom: 1px solid var(--border-color, #e5e7eb);
@@ -1768,6 +1768,7 @@ html.no-user-session [data-ref="rail-item-login"] {
 .component-title-badge {
   display: inline-flex;
   align-items: center;
+  gap: 8px;
   height: 40px;
   padding: 0 16px;
   background-color: var(--bg-surface, #ffffff);
@@ -1791,6 +1792,18 @@ html.no-user-session [data-ref="rail-item-login"] {
   align-items: center;
   gap: 8px;
   margin-left: auto;
+}
+
+.component-block__actions .component-group--actions {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  max-width: none;
+}
+
+.component-block__actions .component-group--actions.is-hidden {
+  display: none;
 }
 
 .component-floating-search {

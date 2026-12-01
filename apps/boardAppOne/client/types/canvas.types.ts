@@ -16,13 +16,23 @@ interface CanvasPlacementPublic {
   y: number;
 }
 
+interface CanvasTranslationEntry {
+  description: string | null;
+  name: string;
+}
+
+type CanvasTranslationsMap = Record<string, CanvasTranslationEntry>;
+
 interface CanvasSummary {
   background_color: string;
+  closed_at?: string | null;
   created_at: string;
   description: string | null;
   height: number;
+  is_closed?: boolean;
   name: string;
   price_per_pixel_cents: number;
+  translations?: CanvasTranslationsMap;
   updated_at: string;
   uuid: string;
   width: number;
@@ -84,7 +94,9 @@ interface CanvasDrawerState {
   isAuthenticated: boolean;
   isInvalidLink: boolean;
   isOutOfBounds: boolean;
+  isOverPixelLimit: boolean;
   linkUrl: string;
+  maxPixels: number;
   overlapCount: number;
   pixelCount: number;
   pricePerPixelCents: number;
@@ -157,6 +169,8 @@ export type {
   CanvasPlacementIntentResponse,
   CanvasPlacementPublic,
   CanvasSummary,
+  CanvasTranslationEntry,
+  CanvasTranslationsMap,
   DeleteUserCanvasDesignsResponse,
   UpdateUserCanvasDesignResponse,
   UserCanvasDesignItem,

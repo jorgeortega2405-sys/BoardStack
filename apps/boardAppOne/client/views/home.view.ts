@@ -54,7 +54,7 @@ async function createHomeView(navigate?: (path: string) => void): Promise<HTMLEl
   container.appendChild(canvasesBlock);
 
   try {
-    const res = await getApi<CanvasListResponse>('/api/canvases');
+    const res = await getApi<CanvasListResponse>(`/api/canvases?lang=${encodeURIComponent(i18n.getLanguage())}`);
     if (!res.ok) {
       gridEl.className = 'component-empty-state';
       gridEl.textContent = i18n.t('home.canvases_error');
@@ -77,7 +77,13 @@ async function createHomeView(navigate?: (path: string) => void): Promise<HTMLEl
                     loading="lazy"
                   />
                 </div>
-                <span class="component-tile__title" data-ref="canvas-card-title">${escapeHtml(canvas.name)}</span>
+                <div class="component-tile__body" data-ref="canvas-card-body">
+                  <div class="component-tile__head" data-ref="canvas-card-head">
+                    <span class="component-tile__title" data-ref="canvas-card-title">${escapeHtml(canvas.name)}</span>
+                    ${canvas.is_closed ? `<span class="component-badge component-badge--neutral component-badge--sm" data-ref="canvas-card-closed-badge">${escapeHtml(i18n.t('canvas.closed_badge'))}</span>` : ''}
+                  </div>
+                  ${canvas.description && canvas.description.trim() ? `<p class="component-tile__desc" data-ref="canvas-card-desc">${escapeHtml(canvas.description.trim())}</p>` : ''}
+                </div>
               </a>
             `
           )
