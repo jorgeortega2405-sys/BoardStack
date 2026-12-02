@@ -18,6 +18,7 @@ import type {
   CanvasTranslationsMap,
   CanvasType,
   DeleteUserCanvasDesignsResult,
+  PlaceSessionResult,
   UpdateUserCanvasDesignResult,
   UserCanvasDesignItem,
   UserCanvasDesignsResult,
@@ -65,6 +66,25 @@ const MAX_SECRET_MESSAGE_LENGTH_PRO = 2500;
 const MAX_SECRET_RGB_MEMORY_ENTRIES = 3;
 const MAX_STRIPE_CENTS = 99999900;
 const MIN_STRIPE_CENTS = 50;
+const PLACE_FREE_MAX_BATCH = 5;
+const PLACE_FREE_RECHARGE_SECONDS = 45;
+const PLACE_PALETTE_COLORS = [
+  '#000000',
+  '#FFFFFF',
+  '#6B7280',
+  '#EF4444',
+  '#F97316',
+  '#FACC15',
+  '#22C55E',
+  '#06B6D4',
+  '#3B82F6',
+  '#8B5CF6',
+  '#EC4899',
+  '#92400E',
+];
+const PLACE_PRO_MAX_BATCH = 15;
+const PLACE_PRO_RECHARGE_SECONDS = 15;
+const PLACE_TOKEN_TTL_SECONDS = 7200;
 const RESERVATION_TTL_MINUTES = 10;
 
 const secretRgbMemoryCache = new Map<string, Uint8Array>();
@@ -139,7 +159,16 @@ function normalizeSecretMessage(raw: unknown): string {
 }
 
 function resolveCanvasType(raw: unknown): CanvasType {
-  return String(raw || '').trim().toLowerCase() === 'secret' ? 'secret' : 'logo';
+  const norm = String(raw || '').trim().toLowerCase();
+  if (norm === 'place') return 'place';
+  if (norm === 'secret') return 'secret';
+  return 'logo';
+}
+
+function resolveCanvasPriceCents(raw: unknown, canvasType: CanvasType): number {
+  if (canvasType === 'place') return 0;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : DEFAULT_PRICE_PER_PIXEL_CENTS;
 }
 
 function normalizePlacementLinkUrl(raw: unknown): string | null {
@@ -304,9 +333,10 @@ async function listPublicCanvases(lang?: string): Promise<CanvasSummary[]> {
   const canvases: CanvasSummary[] = rows.map((row) => {
     const baseName = String(row.name);
     const baseDesc = row.description ? String(row.description) : null;
+    const canvasType = resolveCanvasType(row.canvas_type);
     return {
       background_color: '#FFFFFF',
-      canvas_type: resolveCanvasType(row.canvas_type),
+      canvas_type: canvasType,
       closed_at: row.closed_at ? String(row.closed_at) : null,
       created_at: String(row.created_at),
       description: baseDesc,
@@ -314,7 +344,7 @@ async function listPublicCanvases(lang?: string): Promise<CanvasSummary[]> {
       height: Number(row.height),
       is_closed: Boolean(row.is_closed),
       name: baseName,
-      price_per_pixel_cents: Number(row.price_per_pixel_cents) || DEFAULT_PRICE_PER_PIXEL_CENTS,
+      price_per_pixel_cents: resolveCanvasPriceCents(row.price_per_pixel_cents, canvasType),
       translations: parseStoredTranslations(row.translations_json, baseName, baseDesc),
       updated_at: String(row.updated_at),
       uuid: String(row.uuid),
@@ -391,7 +421,7 @@ async function getCanvasSummaryByUuid(
     height: Number(row.height),
     is_closed: Boolean(row.is_closed),
     name: baseName,
-    price_per_pixel_cents: Number(row.price_per_pixel_cents) || DEFAULT_PRICE_PER_PIXEL_CENTS,
+    price_per_pixel_cents: resolveCanvasPriceCents(row.price_per_pixel_cents, resolveCanvasType(row.canvas_type)),
     translations: parseStoredTranslations(row.translations_json, baseName, baseDesc),
     updated_at: String(row.updated_at),
     uuid: String(row.uuid),
@@ -493,7 +523,7 @@ async function getCanvasWithPixelsByUuid(
       height: Number(row.height),
       is_closed: Boolean(row.is_closed),
       name: baseName,
-      price_per_pixel_cents: Number(row.price_per_pixel_cents) || DEFAULT_PRICE_PER_PIXEL_CENTS,
+      price_per_pixel_cents: resolveCanvasPriceCents(row.price_per_pixel_cents, resolveCanvasType(row.canvas_type)),
       translations: parseStoredTranslations(row.translations_json, baseName, baseDesc),
       updated_at: String(row.updated_at),
       uuid: String(row.uuid),
@@ -652,7 +682,7 @@ async function getCanvasMetaAndPlacementsByUuid(
     height: Number(row.height),
     is_closed: Boolean(row.is_closed),
     name: baseName,
-    price_per_pixel_cents: Number(row.price_per_pixel_cents) || DEFAULT_PRICE_PER_PIXEL_CENTS,
+    price_per_pixel_cents: resolveCanvasPriceCents(row.price_per_pixel_cents, resolveCanvasType(row.canvas_type)),
     translations: parseStoredTranslations(row.translations_json, baseName, baseDesc),
     updated_at: String(row.updated_at),
     uuid: String(row.uuid),
@@ -1021,9 +1051,9 @@ async function createCanvasPlacementIntent(params: {
   }
 
   const preCanvas = preCanvasRows[0];
-  if (resolveCanvasType(preCanvas.canvas_type) === 'secret') {
+  if (resolveCanvasType(preCanvas.canvas_type) !== 'logo') {
     throw new CanvasPlacementError(
-      'This canvas only accepts single-pixel secret unlocks.',
+      'This canvas does not accept logo image purchases.',
       'INVALID_CANVAS_TYPE',
       400
     );
@@ -3065,6 +3095,61 @@ async function voteCanvasPlacement(params: {
   };
 }
 
+async function createPlaceSessionForCanvas(params: {
+  canvasUuid: string;
+  userId?: number | null;
+}): Promise<PlaceSessionResult> {
+  if (!isValidCanvasUuid(params.canvasUuid)) {
+    throw new CanvasPlacementError('Invalid canvas identifier.', 'INVALID_CANVAS_UUID', 400);
+  }
+
+  const [rows] = await appPool.execute<RowDataPacket[]>(
+    'SELECT uuid, canvas_type, is_active FROM canvases WHERE uuid = ? AND is_active = TRUE LIMIT 1',
+    [params.canvasUuid]
+  );
+
+  if (rows.length === 0) {
+    throw new CanvasPlacementError('Canvas not found.', 'CANVAS_NOT_FOUND', 404);
+  }
+
+  if (resolveCanvasType(rows[0].canvas_type) !== 'place') {
+    throw new CanvasPlacementError('This canvas is not a collaborative place canvas.', 'INVALID_CANVAS_TYPE', 400);
+  }
+
+  let authenticated = false;
+  let isPro = false;
+  let token: string | null = null;
+
+  if (params.userId && Number.isInteger(params.userId) && params.userId > 0) {
+    const subInfo = await getUserSubscriptionInfo(params.userId);
+    isPro = Boolean(subInfo.is_active && subInfo.tier === 'pro');
+    authenticated = true;
+
+    const secret = config.sessionSecret || '';
+    if (secret) {
+      const payload = {
+        canvas_uuid: String(rows[0].uuid).toLowerCase(),
+        exp: Math.floor(Date.now() / 1000) + PLACE_TOKEN_TTL_SECONDS,
+        tier: isPro ? 'pro' : 'free',
+        uid: params.userId,
+      };
+      const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+      const sigB64 = crypto.createHmac('sha256', secret).update(payloadB64).digest('base64url');
+      token = `${payloadB64}.${sigB64}`;
+    }
+  }
+
+  return {
+    authenticated,
+    isPro,
+    maxBatch: isPro ? PLACE_PRO_MAX_BATCH : PLACE_FREE_MAX_BATCH,
+    palette: [...PLACE_PALETTE_COLORS],
+    rechargeSeconds: isPro ? PLACE_PRO_RECHARGE_SECONDS : PLACE_FREE_RECHARGE_SECONDS,
+    token,
+    wsUrl: config.placeWsUrl || '',
+  };
+}
+
 export {
   CanvasPlacementError,
   calculateCanvasPlacementPricing,
@@ -3072,6 +3157,7 @@ export {
   cleanupExpiredPendingPlacements,
   confirmCanvasPlacementPayment,
   createCanvasPlacementIntent,
+  createPlaceSessionForCanvas,
   createSecretPixelIntent,
   deleteUserCanvasDesigns,
   findCanvasPlacementIdentifiersByPaymentIntent,

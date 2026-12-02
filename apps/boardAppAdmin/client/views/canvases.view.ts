@@ -14,7 +14,7 @@ interface CanvasTranslationDraft {
 
 interface AdminCanvasItem {
   background_color: string;
-  canvas_type?: 'logo' | 'secret';
+  canvas_type?: 'logo' | 'place' | 'secret';
   closed_at: string | null;
   created_at: string;
   description: string | null;
@@ -204,13 +204,16 @@ async function createCanvasesView(): Promise<HTMLElement> {
 
   const openCanvasFormModal = (existingCanvas: AdminCanvasItem | null) => {
     const isEdit = existingCanvas !== null;
-    const initialType: 'logo' | 'secret' = existingCanvas?.canvas_type === 'secret' ? 'secret' : 'logo';
+    const initialType: 'logo' | 'place' | 'secret' = existingCanvas?.canvas_type === 'secret'
+      ? 'secret'
+      : (existingCanvas?.canvas_type === 'place' ? 'place' : 'logo');
     const typeLocked = Boolean(isEdit && (existingCanvas?.placed_pixels || 0) > 0);
     const initialName = existingCanvas?.name || '';
     const initialDesc = existingCanvas?.description || '';
     const initialWidth = existingCanvas?.width ?? 100;
     const initialHeight = existingCanvas?.height ?? 100;
-    const initialPriceUsd = ((existingCanvas?.price_per_pixel_cents ?? (initialType === 'secret' ? 100 : 50)) / 100).toFixed(2);
+    const defaultPriceCents = initialType === 'place' ? 0 : (initialType === 'secret' ? 100 : 50);
+    const initialPriceUsd = ((existingCanvas?.price_per_pixel_cents ?? defaultPriceCents) / 100).toFixed(2);
     const initialPublic = existingCanvas ? existingCanvas.is_public : true;
     const initialActive = existingCanvas ? existingCanvas.is_active : true;
     const initialClosed = existingCanvas ? existingCanvas.is_closed : false;
@@ -290,6 +293,7 @@ async function createCanvasesView(): Promise<HTMLElement> {
           <span class="component-form-label">${escapeHtml(i18n.t('admin.canvases.field_type'))}</span>
           <select class="component-input" data-ref="select-canvas-type" ${typeLocked ? 'disabled' : ''}>
             <option value="logo" ${initialType === 'logo' ? 'selected' : ''}>${escapeHtml(i18n.t('admin.canvases.type_logo'))}</option>
+            <option value="place" ${initialType === 'place' ? 'selected' : ''}>${escapeHtml(i18n.t('admin.canvases.type_place'))}</option>
             <option value="secret" ${initialType === 'secret' ? 'selected' : ''}>${escapeHtml(i18n.t('admin.canvases.type_secret'))}</option>
           </select>
         </label>
@@ -307,7 +311,7 @@ async function createCanvasesView(): Promise<HTMLElement> {
 
         <label class="component-form-group">
           <span class="component-form-label">${escapeHtml(i18n.t('admin.canvases.field_price_usd'))}</span>
-          <input type="number" class="component-input" data-ref="input-canvas-price" min="0.01" max="1000" step="0.01" value="${escapeHtml(initialPriceUsd)}" />
+          <input type="number" class="component-input" data-ref="input-canvas-price" min="0" max="1000" step="0.01" value="${escapeHtml(initialPriceUsd)}" ${initialType === 'place' ? 'disabled' : ''} />
         </label>
 
         <label class="component-checkbox-row">
@@ -346,9 +350,10 @@ async function createCanvasesView(): Promise<HTMLElement> {
         const widthVal = Number(inst.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-width"]')?.value);
         const heightVal = Number(inst.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-height"]')?.value);
         const priceUsdVal = Number(inst.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-price"]')?.value);
-        const canvasTypeVal = inst.body.querySelector<HTMLSelectElement>('[data-ref="select-canvas-type"]')?.value === 'secret'
+        const selectedTypeVal = inst.body.querySelector<HTMLSelectElement>('[data-ref="select-canvas-type"]')?.value;
+        const canvasTypeVal = selectedTypeVal === 'secret'
           ? 'secret'
-          : 'logo';
+          : (selectedTypeVal === 'place' ? 'place' : 'logo');
         const isPublicVal = Boolean(inst.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-public"]')?.checked);
         const isActiveVal = Boolean(inst.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-active"]')?.checked);
         const isClosedVal = Boolean(inst.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-closed"]')?.checked);
@@ -362,8 +367,8 @@ async function createCanvasesView(): Promise<HTMLElement> {
           inst.showError(i18n.t('admin.canvases.error_invalid_dimensions'));
           return false;
         }
-        const priceCents = Math.round(priceUsdVal * 100);
-        if (!Number.isFinite(priceUsdVal) || priceCents < 1 || priceCents > 100000) {
+        const priceCents = canvasTypeVal === 'place' ? 0 : Math.round(priceUsdVal * 100);
+        if (canvasTypeVal !== 'place' && (!Number.isFinite(priceUsdVal) || priceCents < 1 || priceCents > 100000)) {
           inst.showError(i18n.t('admin.canvases.error_invalid_price'));
           return false;
         }
@@ -431,12 +436,18 @@ async function createCanvasesView(): Promise<HTMLElement> {
     const typeSelectEl = modal.body.querySelector<HTMLSelectElement>('[data-ref="select-canvas-type"]');
     const priceInputEl = modal.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-price"]');
 
-    if (!isEdit && typeSelectEl && priceInputEl) {
+    if (typeSelectEl && priceInputEl) {
       typeSelectEl.addEventListener('change', () => {
-        if (typeSelectEl.value === 'secret') {
-          priceInputEl.value = '1.00';
-        } else if (priceInputEl.value === '1.00') {
-          priceInputEl.value = '0.50';
+        if (typeSelectEl.value === 'place') {
+          priceInputEl.value = '0.00';
+          priceInputEl.disabled = true;
+        } else {
+          priceInputEl.disabled = false;
+          if (typeSelectEl.value === 'secret') {
+            priceInputEl.value = '1.00';
+          } else if (priceInputEl.value === '1.00' || priceInputEl.value === '0.00') {
+            priceInputEl.value = '0.50';
+          }
         }
       });
     }
@@ -623,8 +634,16 @@ async function createCanvasesView(): Promise<HTMLElement> {
       const visibilityBadgeClass = canvas.is_public ? 'component-badge--info' : 'component-badge--neutral';
       const visibilityLabel = canvas.is_public ? i18n.t('admin.canvases.visibility_public') : i18n.t('admin.canvases.visibility_hidden');
       const isSecret = canvas.canvas_type === 'secret';
-      const typeBadgeClass = isSecret ? 'component-badge--info' : 'component-badge--neutral';
-      const typeLabel = isSecret ? i18n.t('admin.canvases.type_secret') : i18n.t('admin.canvases.type_logo');
+      const isPlace = canvas.canvas_type === 'place';
+      const typeBadgeClass = isSecret
+        ? 'component-badge--info'
+        : (isPlace ? 'component-badge--success' : 'component-badge--neutral');
+      const typeLabel = isSecret
+        ? i18n.t('admin.canvases.type_secret')
+        : (isPlace ? i18n.t('admin.canvases.type_place') : i18n.t('admin.canvases.type_logo'));
+      const priceBadgeText = isPlace
+        ? i18n.t('admin.canvases.price_free')
+        : `${formatUsdCents(canvas.price_per_pixel_cents)} USD`;
       const secretImgStatusHtml = isSecret
         ? `<div class="component-table__subtext">${escapeHtml(canvas.has_secret_image ? i18n.t('admin.canvases.secret_image_ready') : i18n.t('admin.canvases.secret_image_missing'))}</div>`
         : '';
@@ -645,7 +664,7 @@ async function createCanvasesView(): Promise<HTMLElement> {
             <div class="component-table__subtext">${escapeHtml(i18n.t('admin.canvases.occupancy_meta', { logos: canvas.placement_count, placed: canvas.placed_pixels }))}</div>
           </td>
           <td>
-            <span class="component-badge component-badge--neutral component-badge--pill">${escapeHtml(`${formatUsdCents(canvas.price_per_pixel_cents)} USD`)}</span>
+            <span class="component-badge component-badge--neutral component-badge--pill">${escapeHtml(priceBadgeText)}</span>
           </td>
           <td>
             <span class="component-badge component-badge--pill ${visibilityBadgeClass}">${escapeHtml(visibilityLabel)}</span>

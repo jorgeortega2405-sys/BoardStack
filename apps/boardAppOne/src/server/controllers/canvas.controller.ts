@@ -3,6 +3,7 @@ import {
   cancelCanvasPlacementIntent,
   confirmCanvasPlacementPayment,
   createCanvasPlacementIntent,
+  createPlaceSessionForCanvas,
   createSecretPixelIntent,
   deleteUserCanvasDesigns,
   generateUserDesignsAnalyticsPdf,
@@ -584,6 +585,31 @@ async function voteCanvasPlacementHandler(req: Request, res: Response): Promise<
   }
 }
 
+async function getPlaceSessionHandler(req: Request, res: Response): Promise<void> {
+  const uuid = String(req.params.uuid || '').trim();
+  if (!isValidCanvasUuid(uuid)) {
+    sendError(res, 'Invalid canvas identifier.', 400, { code: 'INVALID_CANVAS_UUID' });
+    return;
+  }
+
+  const user = await getValidatedCurrentUser(req, res);
+
+  try {
+    const result = await createPlaceSessionForCanvas({
+      canvasUuid: uuid,
+      userId: user?.id ?? null,
+    });
+    sendSuccess(res, result);
+  } catch (err: any) {
+    if (err instanceof CanvasPlacementError) {
+      sendError(res, err.message, err.statusCode, { code: err.code });
+      return;
+    }
+    logger.app.error('[Canvas] Error creating place session:', err);
+    sendError(res, 'Failed to initialize live place session.', 500, { code: 'PLACE_SESSION_ERROR' });
+  }
+}
+
 export {
   cancelCanvasPlacementHandler,
   confirmCanvasPlacementHandler,
@@ -595,6 +621,7 @@ export {
   getCanvasGridHandler,
   getCanvasPreviewHandler,
   getMyDesignPreviewHandler,
+  getPlaceSessionHandler,
   listCanvasesHandler,
   listMyDesignsHandler,
   recordCanvasPlacementEventHandler,

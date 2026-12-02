@@ -2,6 +2,8 @@ import type {
   CanvasDrawerHandlers,
   CanvasDrawerState,
   CanvasType,
+  PlaceDrawerHandlers,
+  PlaceDrawerState,
   SecretPixelDrawerHandlers,
   SecretPixelDrawerState,
 } from '../types/canvas.types.js';
@@ -82,6 +84,8 @@ class LayoutNavController {
   private loadingPath: string = '';
   private mainWrapper: HTMLElement | null = null;
   private navigationSeq = 0;
+  private placeDrawerHandlers: PlaceDrawerHandlers | null = null;
+  private placeDrawerState: PlaceDrawerState | null = null;
   private secretDrawerHandlers: SecretPixelDrawerHandlers | null = null;
   private secretDrawerState: SecretPixelDrawerState | null = null;
   private sidebarEl: HTMLElement | null = null;
@@ -520,12 +524,16 @@ class LayoutNavController {
     this.secretDrawerHandlers = handlers;
   }
 
+  public setPlaceDrawerHandlers(handlers: PlaceDrawerHandlers | null): void {
+    this.placeDrawerHandlers = handlers;
+  }
+
   public setCanvasMode(mode: CanvasType): void {
     this.canvasMode = mode;
     if (!this.drawerBodyEl || this.currentDrawerMode !== 'canvas') return;
     const uploadBtn = this.drawerBodyEl.querySelector<HTMLButtonElement>('[data-ref="btn-canvas-upload-file"]');
     if (uploadBtn) {
-      uploadBtn.classList.toggle('is-hidden', this.isCanvasClosed || this.canvasMode === 'secret');
+      uploadBtn.classList.toggle('is-hidden', this.isCanvasClosed || this.canvasMode !== 'logo');
     }
     this.syncCanvasDrawerPanel();
   }
@@ -535,7 +543,7 @@ class LayoutNavController {
     if (!this.drawerBodyEl || this.currentDrawerMode !== 'canvas') return;
     const uploadBtn = this.drawerBodyEl.querySelector<HTMLButtonElement>('[data-ref="btn-canvas-upload-file"]');
     if (uploadBtn) {
-      uploadBtn.classList.toggle('is-hidden', this.isCanvasClosed || this.canvasMode === 'secret');
+      uploadBtn.classList.toggle('is-hidden', this.isCanvasClosed || this.canvasMode !== 'logo');
     }
     this.syncCanvasDrawerPanel();
   }
@@ -548,6 +556,119 @@ class LayoutNavController {
   public updateSecretDrawerState(state: SecretPixelDrawerState | null): void {
     this.secretDrawerState = state;
     this.syncCanvasDrawerPanel();
+  }
+
+  public updatePlaceDrawerState(state: PlaceDrawerState | null): void {
+    this.placeDrawerState = state;
+    this.syncCanvasDrawerPanel();
+  }
+
+  private syncPlaceDrawerPanel(panelEl: HTMLElement): void {
+    const state = this.placeDrawerState;
+    if (!state) {
+      if (this.isCanvasClosed) {
+        panelEl.innerHTML = `<p class="component-drawer__hint" data-ref="drawer-canvas-closed-notice">${escapeHtml(t('canvas.closed_drawer_notice'))}</p>`;
+      } else {
+        panelEl.innerHTML = `<p class="component-drawer__hint" data-ref="drawer-place-hint">${escapeHtml(t('canvas.place_drawer_hint'))}</p>`;
+      }
+      return;
+    }
+
+    const hasPaletteGrid = Boolean(panelEl.querySelector('[data-ref="place-palette-grid"]'));
+    if (!hasPaletteGrid) {
+      const swatchesHtml = state.palette
+        .map((color, idx) => {
+          const colorName = t(`canvas.place_color_${idx}`);
+          return `
+            <button
+              type="button"
+              class="component-palette-swatch"
+              data-ref="place-swatch-${idx}"
+              data-color-index="${idx}"
+              data-color-hex="${escapeHtml(color)}"
+              data-tooltip="${escapeHtml(colorName)}"
+              aria-label="${escapeHtml(colorName)}"
+            ></button>
+          `;
+        })
+        .join('');
+
+      panelEl.innerHTML = `
+        <p class="component-drawer__hint" data-ref="drawer-place-hint">${escapeHtml(t('canvas.place_drawer_hint'))}</p>
+        <div class="component-drawer__fields" data-ref="drawer-place-palette-box">
+          <div class="component-drawer__field-head">
+            <span class="component-drawer__field-label">${escapeHtml(t('canvas.place_palette_label'))}</span>
+          </div>
+          <div class="component-palette-selected-row" data-ref="place-selected-row">
+            <span class="component-palette-selected-dot" data-ref="place-selected-dot" data-color-index="0"></span>
+            <span data-ref="place-selected-name"></span>
+          </div>
+          <div class="component-palette-grid" data-ref="place-palette-grid">
+            ${swatchesHtml}
+          </div>
+        </div>
+        <div class="component-drawer__meta-list" data-ref="drawer-place-meta-list">
+          <div class="component-drawer__meta-row">
+            <span class="component-drawer__meta-label">${escapeHtml(t('canvas.place_batch_info'))}</span>
+            <span class="component-drawer__meta-value" data-ref="drawer-place-batch-val"></span>
+          </div>
+          <div class="component-drawer__meta-row">
+            <span class="component-drawer__meta-label">${escapeHtml(t('canvas.place_recharge_label'))}</span>
+            <span class="component-drawer__meta-value" data-ref="drawer-place-recharge-val"></span>
+          </div>
+        </div>
+        <p class="component-drawer__hint" data-ref="drawer-place-pro-hint">${escapeHtml(
+          t('canvas.place_pro_hint', { freeMax: 5, freeSec: 45, proMax: 15, proSec: 15 })
+        )}</p>
+        <div class="component-drawer__actions" data-ref="drawer-place-actions">
+          <button type="button" class="component-button component-button--h34 component-button--w-full" data-ref="btn-place-drawer-clear">
+            ${escapeHtml(t('canvas.place_clear_selection'))}
+          </button>
+        </div>
+      `;
+
+      panelEl.querySelectorAll<HTMLButtonElement>('.component-palette-swatch').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.getAttribute('data-color-index'));
+          const hex = btn.getAttribute('data-color-hex') || '';
+          if (Number.isInteger(idx) && hex) {
+            this.placeDrawerHandlers?.onSelectColor(idx, hex);
+          }
+        });
+      });
+
+      const clearBtn = panelEl.querySelector<HTMLButtonElement>('[data-ref="btn-place-drawer-clear"]');
+      clearBtn?.addEventListener('click', () => {
+        this.placeDrawerHandlers?.onClearSelection();
+      });
+    }
+
+    const selectedDot = panelEl.querySelector<HTMLElement>('[data-ref="place-selected-dot"]');
+    const selectedNameEl = panelEl.querySelector<HTMLElement>('[data-ref="place-selected-name"]');
+    const batchValEl = panelEl.querySelector<HTMLElement>('[data-ref="drawer-place-batch-val"]');
+    const rechargeValEl = panelEl.querySelector<HTMLElement>('[data-ref="drawer-place-recharge-val"]');
+    const clearBtn = panelEl.querySelector<HTMLButtonElement>('[data-ref="btn-place-drawer-clear"]');
+
+    if (selectedDot) {
+      selectedDot.setAttribute('data-color-index', String(state.selectedColorIndex));
+    }
+    if (selectedNameEl) {
+      selectedNameEl.textContent = t(`canvas.place_color_${state.selectedColorIndex}`);
+    }
+    if (batchValEl) {
+      batchValEl.textContent = `${state.available} / ${state.max}`;
+    }
+    if (rechargeValEl) {
+      rechargeValEl.textContent = t('canvas.place_recharge_value', { seconds: state.rechargeSeconds });
+    }
+    if (clearBtn) {
+      clearBtn.disabled = state.selectedCount === 0;
+    }
+
+    panelEl.querySelectorAll<HTMLButtonElement>('.component-palette-swatch').forEach((btn) => {
+      const idx = Number(btn.getAttribute('data-color-index'));
+      btn.classList.toggle('is-selected', idx === state.selectedColorIndex);
+    });
   }
 
   private syncSecretDrawerPanel(panelEl: HTMLElement): void {
@@ -721,6 +842,10 @@ class LayoutNavController {
 
     if (this.canvasMode === 'secret') {
       this.syncSecretDrawerPanel(panelEl);
+      return;
+    }
+    if (this.canvasMode === 'place') {
+      this.syncPlaceDrawerPanel(panelEl);
       return;
     }
 
@@ -1082,7 +1207,7 @@ class LayoutNavController {
       html += `<div class="component-drawer__title">${escapeHtml(t('drawer.canvas_tools'))}</div>`;
       html += `
         <input type="file" accept=".png,.svg,image/png,image/svg+xml" class="is-hidden" data-ref="input-canvas-file" />
-        <button type="button" class="component-menu__item menu-item component-menu__item--bordered menu-item--bordered${this.isCanvasClosed || this.canvasMode === 'secret' ? ' is-hidden' : ''}" data-ref="btn-canvas-upload-file">
+        <button type="button" class="component-menu__item menu-item component-menu__item--bordered menu-item--bordered${this.isCanvasClosed || this.canvasMode !== 'logo' ? ' is-hidden' : ''}" data-ref="btn-canvas-upload-file">
           <div class="component-menu__item-icon tool-item__mini-icon">
             <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#upload_file"></use></svg>
           </div>

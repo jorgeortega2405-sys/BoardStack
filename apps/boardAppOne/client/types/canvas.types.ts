@@ -6,7 +6,7 @@ interface CanvasPixel {
 }
 
 type CanvasPlacementVoteValue = 'dislike' | 'like' | null;
-type CanvasType = 'logo' | 'secret';
+type CanvasType = 'logo' | 'place' | 'secret';
 
 interface CanvasPlacementPublic {
   author_name?: string | null;
@@ -205,6 +205,38 @@ interface CanvasPlacementVoteResponse {
   userVote?: CanvasPlacementVoteValue;
 }
 
+interface PlaceSessionResponse {
+  authenticated?: boolean;
+  error?: string;
+  isPro?: boolean;
+  maxBatch?: number;
+  ok: boolean;
+  palette?: string[];
+  rechargeSeconds?: number;
+  token?: string | null;
+  wsUrl?: string;
+}
+
+interface PlaceDrawerState {
+  available: number;
+  isAuthenticated: boolean;
+  isClosed: boolean;
+  isPro: boolean;
+  max: number;
+  nextRechargeMs: number;
+  onlineCount: number;
+  palette: string[];
+  rechargeSeconds: number;
+  selectedColor: string;
+  selectedColorIndex: number;
+  selectedCount: number;
+}
+
+interface PlaceDrawerHandlers {
+  onClearSelection: () => void;
+  onSelectColor: (index: number, color: string) => void;
+}
+
 export type {
   CanvasDetailResponse,
   CanvasDrawerHandlers,
@@ -221,6 +253,9 @@ export type {
   CanvasTranslationsMap,
   CanvasType,
   DeleteUserCanvasDesignsResponse,
+  PlaceDrawerHandlers,
+  PlaceDrawerState,
+  PlaceSessionResponse,
   SecretPixelDrawerHandlers,
   SecretPixelDrawerState,
   UpdateUserCanvasDesignResponse,

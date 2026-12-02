@@ -10,6 +10,7 @@ import {
   getCanvasGridHandler,
   getCanvasPreviewHandler,
   getMyDesignPreviewHandler,
+  getPlaceSessionHandler,
   listCanvasesHandler,
   listMyDesignsHandler,
   recordCanvasPlacementEventHandler,
@@ -85,6 +86,7 @@ router.post('/canvases/placements/:placementUuid/vote', canvasEventRateLimiter, 
 
 router.get('/canvases', canvasReadRateLimiter, asyncHandler(listCanvasesHandler));
 router.get('/canvases/:uuid', canvasReadRateLimiter, asyncHandler(getCanvasByUuidHandler));
+router.get('/canvases/:uuid/place-session', canvasReadRateLimiter, asyncHandler(getPlaceSessionHandler));
 router.get('/canvases/:uuid/grid', canvasReadRateLimiter, asyncHandler(getCanvasGridHandler));
 router.get('/canvases/:uuid/preview', canvasReadRateLimiter, asyncHandler(getCanvasPreviewHandler));
 router.post(

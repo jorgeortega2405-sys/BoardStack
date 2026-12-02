@@ -13,7 +13,7 @@ interface CanvasPlacementRect {
 }
 
 type CanvasPlacementVoteValue = 'dislike' | 'like' | null;
-type CanvasType = 'logo' | 'secret';
+type CanvasType = 'logo' | 'place' | 'secret';
 
 interface CanvasPlacementPublic {
   author_name: string | null;
@@ -151,6 +151,16 @@ interface CanvasPlacementVoteResult {
   userVote: CanvasPlacementVoteValue;
 }
 
+interface PlaceSessionResult {
+  authenticated: boolean;
+  isPro: boolean;
+  maxBatch: number;
+  palette: string[];
+  rechargeSeconds: number;
+  token: string | null;
+  wsUrl: string;
+}
+
 export type {
   CanvasPixel,
   CanvasPlacementConfirmResult,
@@ -167,6 +177,7 @@ export type {
   CanvasTranslationsMap,
   CanvasType,
   DeleteUserCanvasDesignsResult,
+  PlaceSessionResult,
   UpdateUserCanvasDesignResult,
   UserCanvasDesignItem,
   UserCanvasDesignsResult

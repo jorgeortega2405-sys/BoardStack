@@ -35,6 +35,7 @@ interface AppConfig {
     userMinuteLimit: number;
   };
   nodeEnv: string;
+  placeWsUrl: string;
   port: number;
   redis: {
     host: string;
@@ -112,6 +113,7 @@ const config: AppConfig = {
     userMinuteLimit: Number(process.env.MODERATION_USER_MINUTE_LIMIT) || 3,
   },
   nodeEnv: process.env.NODE_ENV || 'production',
+  placeWsUrl: process.env.PLACE_WS_URL || '',
   port: Number(process.env.PORT) || 3002,
   redis: {
     host: process.env.REDIS_HOST || '',

@@ -118,9 +118,9 @@ function parseDimension(raw: unknown): number | null {
   return num;
 }
 
-function parsePriceCents(raw: unknown): number | null {
+function parsePriceCents(raw: unknown, minPrice = MIN_PRICE_CENTS): number | null {
   const num = Number(raw);
-  if (!Number.isInteger(num) || num < MIN_PRICE_CENTS || num > MAX_PRICE_CENTS) {
+  if (!Number.isInteger(num) || num < minPrice || num > MAX_PRICE_CENTS) {
     return null;
   }
   return num;
@@ -186,13 +186,20 @@ function parseStoredTranslations(
   return parseTranslationsPayload(parsed, fallbackName, fallbackDescription);
 }
 
-function parseCanvasType(raw: unknown): 'logo' | 'secret' | null {
+function parseCanvasType(raw: unknown): 'logo' | 'place' | 'secret' | null {
   if (raw === undefined || raw === null || raw === '') return 'logo';
   const norm = String(raw).trim().toLowerCase();
-  if (norm === 'logo' || norm === 'secret') {
+  if (norm === 'logo' || norm === 'place' || norm === 'secret') {
     return norm;
   }
   return null;
+}
+
+function resolveAdminCanvasType(raw: unknown): 'logo' | 'place' | 'secret' {
+  const norm = String(raw || '').trim().toLowerCase();
+  if (norm === 'place') return 'place';
+  if (norm === 'secret') return 'secret';
+  return 'logo';
 }
 
 async function invalidateCanvasCache(canvasUuid?: string): Promise<void> {
@@ -220,9 +227,10 @@ async function invalidateCanvasCache(canvasUuid?: string): Promise<void> {
 function mapCanvasRow(row: CanvasRow) {
   const baseName = String(row.name || '');
   const baseDesc = row.description ? String(row.description) : null;
+  const canvasType = resolveAdminCanvasType(row.canvas_type);
   return {
     background_color: DEFAULT_CANVAS_BACKGROUND,
-    canvas_type: String(row.canvas_type || '').toLowerCase() === 'secret' ? 'secret' : 'logo',
+    canvas_type: canvasType,
     closed_at: row.closed_at ? String(row.closed_at) : null,
     created_at: String(row.created_at || ''),
     description: baseDesc,
@@ -235,7 +243,7 @@ function mapCanvasRow(row: CanvasRow) {
     name: baseName,
     placed_pixels: Number(row.placed_pixels || 0),
     placement_count: Number(row.placement_count || 0),
-    price_per_pixel_cents: Number(row.price_per_pixel_cents || 50),
+    price_per_pixel_cents: canvasType === 'place' ? 0 : (Number(row.price_per_pixel_cents || 50)),
     revenue_cents: Number(row.revenue_cents || 0),
     translations: parseStoredTranslations(row.translations_json, baseName, baseDesc),
     updated_at: String(row.updated_at || ''),
@@ -329,7 +337,7 @@ async function createAdminCanvasHandler(req: Request, res: Response): Promise<vo
 
     const canvasType = parseCanvasType(req.body?.canvasType);
     if (!canvasType) {
-      sendError(res, 'Invalid canvas type. Expected "logo" or "secret".', 400);
+      sendError(res, 'Invalid canvas type. Expected "logo", "place", or "secret".', 400);
       return;
     }
 
@@ -343,8 +351,10 @@ async function createAdminCanvasHandler(req: Request, res: Response): Promise<vo
 
     const backgroundColor = DEFAULT_CANVAS_BACKGROUND;
 
-    const defaultPriceCents = canvasType === 'secret' ? 100 : 50;
-    const pricePerPixelCents = parsePriceCents(req.body?.pricePerPixelCents ?? defaultPriceCents);
+    const defaultPriceCents = canvasType === 'place' ? 0 : (canvasType === 'secret' ? 100 : 50);
+    const pricePerPixelCents = canvasType === 'place'
+      ? 0
+      : parsePriceCents(req.body?.pricePerPixelCents ?? defaultPriceCents, MIN_PRICE_CENTS);
     if (pricePerPixelCents === null) {
       sendError(res, 'Price per pixel must be between 1 and 100000 cents.', 400);
       return;
@@ -463,10 +473,10 @@ async function updateAdminCanvasHandler(req: Request, res: Response): Promise<vo
     }
 
     const existing = existingRows[0];
-    const existingCanvasType = String(existing.canvas_type || '').toLowerCase() === 'secret' ? 'secret' : 'logo';
+    const existingCanvasType = resolveAdminCanvasType(existing.canvas_type);
     const nextCanvasType = req.body?.canvasType !== undefined ? parseCanvasType(req.body.canvasType) : existingCanvasType;
     if (!nextCanvasType) {
-      sendError(res, 'Invalid canvas type. Expected "logo" or "secret".', 400);
+      sendError(res, 'Invalid canvas type. Expected "logo", "place", or "secret".', 400);
       return;
     }
 
@@ -502,9 +512,11 @@ async function updateAdminCanvasHandler(req: Request, res: Response): Promise<vo
 
     const backgroundColor = DEFAULT_CANVAS_BACKGROUND;
 
-    const pricePerPixelCents = req.body?.pricePerPixelCents !== undefined
-      ? parsePriceCents(req.body.pricePerPixelCents)
-      : Number(existing.price_per_pixel_cents);
+    const pricePerPixelCents = nextCanvasType === 'place'
+      ? 0
+      : (req.body?.pricePerPixelCents !== undefined
+        ? parsePriceCents(req.body.pricePerPixelCents, MIN_PRICE_CENTS)
+        : (Number(existing.price_per_pixel_cents) || 50));
     if (pricePerPixelCents === null) {
       sendError(res, 'Price per pixel must be between 1 and 100000 cents.', 400);
       return;

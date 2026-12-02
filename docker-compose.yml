@@ -128,6 +128,7 @@ services:
       APP_DB_NAME: ${APP_ONE_DB_NAME}
       SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME_ONE}
       GOOGLE_CALLBACK_URL: ${APP_ONE_GOOGLE_CALLBACK_URL}
+      PLACE_WS_URL: ${PLACE_WS_URL}
     healthcheck:
       test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3002/api/ready').then(r => r.ok ? process.exit(0) : process.exit(1)).catch(() => process.exit(1))\""]
       interval: 15s
@@ -166,6 +167,33 @@ services:
       GOOGLE_CALLBACK_URL: ${ADMIN_GOOGLE_CALLBACK_URL}
     healthcheck:
       test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3001/api/ready').then(r => r.ok ? process.exit(0) : process.exit(1)).catch(() => process.exit(1))\""]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  board-place-ws:
+    image: boardstack-place-ws:latest
+    build:
+      context: ./apps/boardPlaceWs
+      dockerfile: Dockerfile
+    container_name: boardstack-place-ws
+    restart: unless-stopped
+    ports:
+      - "3003:3003"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      HOST: 0.0.0.0
+      PLACE_WS_PORT: ${PLACE_WS_PORT}
+      APP_DB_NAME: ${APP_ONE_DB_NAME}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:3003/health || exit 1"]
       interval: 15s
       timeout: 3s
       retries: 3
