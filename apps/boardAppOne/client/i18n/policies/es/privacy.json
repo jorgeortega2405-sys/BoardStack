@@ -94,7 +94,7 @@
     {
       "id": "derechos-usuario",
       "callout": {
-        "body": "Desde Configuración → Cuenta puedes actualizar tu perfil, cambiar tu correo electrónico mediante verificación en dos pasos, gestionar tu seguridad 2FA y solicitar la eliminación de tu cuenta. Asimismo, puedes exportar un reporte PDF de tus diseños desde la vista Mis diseños.",
+        "body": "Desde Configuración → Cuenta puedes actualizar tu perfil, cambiar tu correo electrónico mediante verificación en dos pasos, gestionar tu seguridad 2FA y solicitar la eliminación de tu cuenta. Asimismo, puedes exportar un reporte PDF de tus diseños y mensajes desde la vista Mis publicaciones.",
         "title": "Ejercicio Directo en la Plataforma",
         "tone": "info"
       },

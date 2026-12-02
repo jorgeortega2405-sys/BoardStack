@@ -91,7 +91,7 @@ router.post(
   '/admin/canvases/:uuid/secret-image',
   adminActionLimiter,
   requireScopedPermission('operations:manage'),
-  express.raw({ limit: '15mb', type: 'image/png' }),
+  express.raw({ limit: '20mb', type: 'image/png' }),
   asyncHandler(uploadAdminCanvasSecretImageHandler)
 );
 

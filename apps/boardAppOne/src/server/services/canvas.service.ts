@@ -43,14 +43,18 @@ import Stripe from 'stripe';
 import zlib from 'zlib';
 
 const CANVAS_CACHE_TTL_SECONDS = 300;
+const CANVAS_CHUNK_CACHE_PREFIX = 'canvas:chunk:v1:';
+const CANVAS_CHUNK_MAGIC = 0x42534332;
+const CANVAS_CHUNK_SIZE = 256;
 const CANVAS_DATA_CACHE_MAX_BYTES = 10 * 1024 * 1024;
 const CANVAS_DATA_CACHE_PREFIX = 'canvas:data:v2:';
-const CANVAS_GRID_CACHE_MAX_BYTES = 16 * 1024 * 1024;
+const CANVAS_GRID_CACHE_MAX_BYTES = 32 * 1024 * 1024;
 const CANVAS_GRID_CACHE_PREFIX = 'canvas:grid:v1:';
 const CANVAS_GRID_MAGIC = 0x42534331;
 const CANVAS_GRID_STRIP_WIDTH = 200;
 const CANVAS_LIST_CACHE_KEY = 'canvas:list:public:v1';
 const CANVAS_LOCK_TTL_MS = 12000;
+const CANVAS_MAX_PREVIEW_DIM = 600;
 const CANVAS_META_CACHE_PREFIX = 'canvas:meta:v1:';
 const CANVAS_META_PLACEMENTS_CACHE_PREFIX = 'canvas:metapl:v1:';
 const CANVAS_PREVIEW_CACHE_PREFIX = 'canvas:preview:v1:';
@@ -87,6 +91,8 @@ const PLACE_PRO_RECHARGE_SECONDS = 15;
 const PLACE_TOKEN_TTL_SECONDS = 7200;
 const RESERVATION_TTL_MINUTES = 10;
 
+const inFlightChunkBuilds = new Map<string, Promise<{ etag: string; gzipped: Buffer } | null>>();
+const inFlightGridBuilds = new Map<string, Promise<{ etag: string; gzipped: Buffer } | null>>();
 const secretRgbMemoryCache = new Map<string, Uint8Array>();
 
 const stripe = new Stripe(config.stripe.secretKey || '', {
@@ -151,6 +157,15 @@ function normalizeSecretAuthorName(raw: unknown): string | null {
   const cleaned = raw.replace(/[\0\r\n\t]+/g, ' ').trim();
   if (!cleaned) return null;
   return cleaned.slice(0, 60);
+}
+
+function normalizeSecretCountryCode(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim().toUpperCase();
+  if (!trimmed || trimmed === 'GLOBAL' || !/^[A-Z]{2}$/.test(trimmed)) {
+    return null;
+  }
+  return trimmed;
 }
 
 function normalizeSecretMessage(raw: unknown): string {
@@ -287,6 +302,11 @@ async function invalidateCanvasCache(...canvasUuids: string[]): Promise<void> {
           `${CANVAS_PREVIEW_CACHE_PREFIX}${uuid}`,
           `${CANVAS_SECRET_RGB_CACHE_PREFIX}${uuid}`
         );
+        for (let cy = 0; cy < 8; cy += 1) {
+          for (let cx = 0; cx < 8; cx += 1) {
+            keys.push(`${CANVAS_CHUNK_CACHE_PREFIX}${uuid}:${cx}:${cy}`);
+          }
+        }
       }
     }
     await redis.del(...keys);
@@ -552,7 +572,7 @@ async function getCanvasWithPixelsByUuid(
       [canvasId]
     ),
     appPool.execute<RowDataPacket[]>(
-      'SELECT id, uuid, author_name, is_anonymous, title, link_url, x, y, width, height, likes_count, dislikes_count FROM canvas_placements WHERE canvas_id = ? AND status = ? AND is_hidden = FALSE ORDER BY id ASC',
+      'SELECT id, uuid, author_name, is_anonymous, country_code, title, link_url, x, y, width, height, likes_count, dislikes_count FROM canvas_placements WHERE canvas_id = ? AND status = ? AND is_hidden = FALSE ORDER BY id ASC',
       [canvasId, 'completed']
     ),
   ]);
@@ -561,6 +581,7 @@ async function getCanvasWithPixelsByUuid(
     const isAnon = Boolean(pl.is_anonymous);
     return {
       author_name: isAnon ? null : (pl.author_name ? String(pl.author_name) : null),
+      country_code: pl.country_code ? String(pl.country_code).toUpperCase() : null,
       dislikes_count: Number(pl.dislikes_count) || 0,
       height: Number(pl.height),
       id: Number(pl.id),
@@ -690,7 +711,7 @@ async function getCanvasMetaAndPlacementsByUuid(
   };
 
   const [placementRows] = await appPool.execute<RowDataPacket[]>(
-    'SELECT id, uuid, author_name, is_anonymous, title, link_url, x, y, width, height, likes_count, dislikes_count FROM canvas_placements WHERE canvas_id = ? AND status = ? AND is_hidden = FALSE ORDER BY id ASC',
+    'SELECT id, uuid, author_name, is_anonymous, country_code, title, link_url, x, y, width, height, likes_count, dislikes_count FROM canvas_placements WHERE canvas_id = ? AND status = ? AND is_hidden = FALSE ORDER BY id ASC',
     [canvasId, 'completed']
   );
 
@@ -698,6 +719,7 @@ async function getCanvasMetaAndPlacementsByUuid(
     const isAnon = Boolean(pl.is_anonymous);
     return {
       author_name: isAnon ? null : (pl.author_name ? String(pl.author_name) : null),
+      country_code: pl.country_code ? String(pl.country_code).toUpperCase() : null,
       dislikes_count: Number(pl.dislikes_count) || 0,
       height: Number(pl.height),
       id: Number(pl.id),
@@ -766,49 +788,181 @@ async function getCanvasBinaryGridByUuid(
     } catch {}
   }
 
-  const [canvasRows] = await appPool.execute<RowDataPacket[]>(
-    'SELECT id, width, height FROM canvases WHERE uuid = ? AND is_active = TRUE LIMIT 1',
-    [uuid]
-  );
+  const existingFlight = inFlightGridBuilds.get(uuid);
+  if (existingFlight) {
+    return existingFlight;
+  }
 
-  if (canvasRows.length === 0) {
+  const buildPromise = (async (): Promise<{ etag: string; gzipped: Buffer } | null> => {
+    const [canvasRows] = await appPool.execute<RowDataPacket[]>(
+      'SELECT id, width, height FROM canvases WHERE uuid = ? AND is_active = TRUE LIMIT 1',
+      [uuid]
+    );
+
+    if (canvasRows.length === 0) {
+      return null;
+    }
+
+    const canvasId = Number(canvasRows[0].id);
+    const width = Math.max(1, Math.floor(Number(canvasRows[0].width) || 1));
+    const height = Math.max(1, Math.floor(Number(canvasRows[0].height) || 1));
+    const totalPixels = width * height;
+
+    const arrayBuffer = new ArrayBuffer(16 + totalPixels * 8);
+    const rawBuffer = Buffer.from(arrayBuffer);
+    rawBuffer.writeUInt32LE(CANVAS_GRID_MAGIC, 0);
+    rawBuffer.writeUInt32LE(width, 4);
+    rawBuffer.writeUInt32LE(height, 8);
+    rawBuffer.writeUInt32LE(0, 12);
+
+    const rgbaView = new Uint8Array(arrayBuffer, 16, totalPixels * 4);
+    const placementIdView = new Int32Array(arrayBuffer, 16 + totalPixels * 4, totalPixels);
+
+    for (let startX = 0; startX < width; startX += CANVAS_GRID_STRIP_WIDTH) {
+      const endX = Math.min(width, startX + CANVAS_GRID_STRIP_WIDTH);
+      const [rows] = await appPool.execute<RowDataPacket[]>(
+        `SELECT cp.x, cp.y, cp.color, cp.placement_id, COALESCE(pl.is_hidden, FALSE) AS is_hidden
+         FROM canvas_pixels cp
+         LEFT JOIN canvas_placements pl ON pl.id = cp.placement_id
+         WHERE cp.canvas_id = ?
+           AND cp.x >= ? AND cp.x < ?
+           AND (cp.placement_id IS NULL OR pl.status = 'completed')`,
+        [canvasId, startX, endX]
+      );
+
+      for (const row of rows) {
+        const px = Number(row.x);
+        const py = Number(row.y);
+        if (px < 0 || px >= width || py < 0 || py >= height) {
+          continue;
+        }
+        const flatIdx = py * width + px;
+        if (Boolean(row.is_hidden)) {
+          placementIdView[flatIdx] = -1;
+        } else {
+          const [r, g, b] = parseHexColorToRgb(String(row.color));
+          const rgbaOffset = flatIdx * 4;
+          rgbaView[rgbaOffset] = r;
+          rgbaView[rgbaOffset + 1] = g;
+          rgbaView[rgbaOffset + 2] = b;
+          rgbaView[rgbaOffset + 3] = 255;
+          if (row.placement_id) {
+            placementIdView[flatIdx] = Number(row.placement_id);
+          }
+        }
+      }
+    }
+
+    const gzipped = zlib.gzipSync(rawBuffer, { level: 6 });
+
+    if (isRedisReady() && gzipped.length <= CANVAS_GRID_CACHE_MAX_BYTES) {
+      try {
+        await getRedisClient().set(gridCacheKey, gzipped, 'EX', CANVAS_CACHE_TTL_SECONDS);
+      } catch {}
+    }
+
+    const etag = `W/"grid-${crypto.createHash('sha256').update(gzipped).digest('hex').slice(0, 16)}"`;
+    return {
+      etag,
+      gzipped,
+    };
+  })();
+
+  inFlightGridBuilds.set(uuid, buildPromise);
+  try {
+    return await buildPromise;
+  } finally {
+    inFlightGridBuilds.delete(uuid);
+  }
+}
+
+async function getCanvasBinaryChunkByUuid(
+  uuid: string,
+  cx: number,
+  cy: number
+): Promise<{ etag: string; gzipped: Buffer } | null> {
+  if (!Number.isInteger(cx) || !Number.isInteger(cy) || cx < 0 || cy < 0 || cx >= 8 || cy >= 8) {
     return null;
   }
 
-  const canvasId = Number(canvasRows[0].id);
-  const width = Math.max(1, Math.floor(Number(canvasRows[0].width) || 1));
-  const height = Math.max(1, Math.floor(Number(canvasRows[0].height) || 1));
-  const totalPixels = width * height;
+  const chunkCacheKey = `${CANVAS_CHUNK_CACHE_PREFIX}${uuid}:${cx}:${cy}`;
 
-  const arrayBuffer = new ArrayBuffer(16 + totalPixels * 8);
-  const rawBuffer = Buffer.from(arrayBuffer);
-  rawBuffer.writeUInt32LE(CANVAS_GRID_MAGIC, 0);
-  rawBuffer.writeUInt32LE(width, 4);
-  rawBuffer.writeUInt32LE(height, 8);
-  rawBuffer.writeUInt32LE(0, 12);
+  if (isRedisReady()) {
+    try {
+      const cachedGzip = await getRedisClient().getBuffer(chunkCacheKey);
+      if (cachedGzip && cachedGzip.length > 0) {
+        const etag = `W/"chunk-${crypto.createHash('sha256').update(cachedGzip).digest('hex').slice(0, 16)}"`;
+        return {
+          etag,
+          gzipped: cachedGzip,
+        };
+      }
+    } catch {}
+  }
 
-  const rgbaView = new Uint8Array(arrayBuffer, 16, totalPixels * 4);
-  const placementIdView = new Int32Array(arrayBuffer, 16 + totalPixels * 4, totalPixels);
+  const flightKey = `${uuid}:${cx}:${cy}`;
+  const existingFlight = inFlightChunkBuilds.get(flightKey);
+  if (existingFlight) {
+    return existingFlight;
+  }
 
-  for (let startX = 0; startX < width; startX += CANVAS_GRID_STRIP_WIDTH) {
-    const endX = Math.min(width, startX + CANVAS_GRID_STRIP_WIDTH);
+  const buildPromise = (async (): Promise<{ etag: string; gzipped: Buffer } | null> => {
+    const [canvasRows] = await appPool.execute<RowDataPacket[]>(
+      'SELECT id, width, height FROM canvases WHERE uuid = ? AND is_active = TRUE LIMIT 1',
+      [uuid]
+    );
+
+    if (canvasRows.length === 0) {
+      return null;
+    }
+
+    const canvasId = Number(canvasRows[0].id);
+    const width = Math.max(1, Math.floor(Number(canvasRows[0].width) || 1));
+    const height = Math.max(1, Math.floor(Number(canvasRows[0].height) || 1));
+
+    const startX = cx * CANVAS_CHUNK_SIZE;
+    const startY = cy * CANVAS_CHUNK_SIZE;
+    if (startX >= width || startY >= height) {
+      return null;
+    }
+
+    const chunkW = Math.min(CANVAS_CHUNK_SIZE, width - startX);
+    const chunkH = Math.min(CANVAS_CHUNK_SIZE, height - startY);
+    const endX = startX + chunkW;
+    const endY = startY + chunkH;
+    const chunkTotal = chunkW * chunkH;
+
+    const arrayBuffer = new ArrayBuffer(28 + chunkTotal * 8);
+    const rawBuffer = Buffer.from(arrayBuffer);
+    rawBuffer.writeUInt32LE(CANVAS_CHUNK_MAGIC, 0);
+    rawBuffer.writeUInt32LE(cx, 4);
+    rawBuffer.writeUInt32LE(cy, 8);
+    rawBuffer.writeUInt32LE(startX, 12);
+    rawBuffer.writeUInt32LE(startY, 16);
+    rawBuffer.writeUInt32LE(chunkW, 20);
+    rawBuffer.writeUInt32LE(chunkH, 24);
+
+    const rgbaView = new Uint8Array(arrayBuffer, 28, chunkTotal * 4);
+    const placementIdView = new Int32Array(arrayBuffer, 28 + chunkTotal * 4, chunkTotal);
+
     const [rows] = await appPool.execute<RowDataPacket[]>(
       `SELECT cp.x, cp.y, cp.color, cp.placement_id, COALESCE(pl.is_hidden, FALSE) AS is_hidden
        FROM canvas_pixels cp
        LEFT JOIN canvas_placements pl ON pl.id = cp.placement_id
        WHERE cp.canvas_id = ?
          AND cp.x >= ? AND cp.x < ?
+         AND cp.y >= ? AND cp.y < ?
          AND (cp.placement_id IS NULL OR pl.status = 'completed')`,
-      [canvasId, startX, endX]
+      [canvasId, startX, endX, startY, endY]
     );
 
     for (const row of rows) {
       const px = Number(row.x);
       const py = Number(row.y);
-      if (px < 0 || px >= width || py < 0 || py >= height) {
+      if (px < startX || px >= endX || py < startY || py >= endY) {
         continue;
       }
-      const flatIdx = py * width + px;
+      const flatIdx = (py - startY) * chunkW + (px - startX);
       if (Boolean(row.is_hidden)) {
         placementIdView[flatIdx] = -1;
       } else {
@@ -823,21 +977,28 @@ async function getCanvasBinaryGridByUuid(
         }
       }
     }
+
+    const gzipped = zlib.gzipSync(rawBuffer, { level: 6 });
+
+    if (isRedisReady()) {
+      try {
+        await getRedisClient().set(chunkCacheKey, gzipped, 'EX', CANVAS_CACHE_TTL_SECONDS);
+      } catch {}
+    }
+
+    const etag = `W/"chunk-${crypto.createHash('sha256').update(gzipped).digest('hex').slice(0, 16)}"`;
+    return {
+      etag,
+      gzipped,
+    };
+  })();
+
+  inFlightChunkBuilds.set(flightKey, buildPromise);
+  try {
+    return await buildPromise;
+  } finally {
+    inFlightChunkBuilds.delete(flightKey);
   }
-
-  const gzipped = zlib.gzipSync(rawBuffer, { level: 6 });
-
-  if (isRedisReady() && gzipped.length <= CANVAS_GRID_CACHE_MAX_BYTES) {
-    try {
-      await getRedisClient().set(gridCacheKey, gzipped, 'EX', CANVAS_CACHE_TTL_SECONDS);
-    } catch {}
-  }
-
-  const etag = `W/"grid-${crypto.createHash('sha256').update(gzipped).digest('hex').slice(0, 16)}"`;
-  return {
-    etag,
-    gzipped,
-  };
 }
 
 async function renderCanvasPreviewPngByUuid(
@@ -870,25 +1031,34 @@ async function renderCanvasPreviewPngByUuid(
   const rawBuf = zlib.gunzipSync(grid.gzipped);
   const width = Math.max(1, rawBuf.readUInt32LE(4));
   const height = Math.max(1, rawBuf.readUInt32LE(8));
-  const totalPixels = width * height;
   const [bgR, bgG, bgB] = parseHexColorToRgb(summary.background_color);
-  const rgbBuffer = new Uint8Array(totalPixels * 3);
 
-  for (let i = 0; i < totalPixels; i += 1) {
-    const rgbaOffset = 16 + i * 4;
-    const rgbOffset = i * 3;
-    if (rawBuf[rgbaOffset + 3] === 255) {
-      rgbBuffer[rgbOffset] = rawBuf[rgbaOffset];
-      rgbBuffer[rgbOffset + 1] = rawBuf[rgbaOffset + 1];
-      rgbBuffer[rgbOffset + 2] = rawBuf[rgbaOffset + 2];
-    } else {
-      rgbBuffer[rgbOffset] = bgR;
-      rgbBuffer[rgbOffset + 1] = bgG;
-      rgbBuffer[rgbOffset + 2] = bgB;
+  const scaleDown = Math.max(width, height) > CANVAS_MAX_PREVIEW_DIM
+    ? CANVAS_MAX_PREVIEW_DIM / Math.max(width, height)
+    : 1;
+  const outWidth = Math.max(1, Math.round(width * scaleDown));
+  const outHeight = Math.max(1, Math.round(height * scaleDown));
+  const rgbBuffer = new Uint8Array(outWidth * outHeight * 3);
+
+  for (let oy = 0; oy < outHeight; oy += 1) {
+    const sy = scaleDown < 1 ? Math.min(height - 1, Math.floor((oy * height) / outHeight)) : oy;
+    for (let ox = 0; ox < outWidth; ox += 1) {
+      const sx = scaleDown < 1 ? Math.min(width - 1, Math.floor((ox * width) / outWidth)) : ox;
+      const rgbaOffset = 16 + (sy * width + sx) * 4;
+      const rgbOffset = (oy * outWidth + ox) * 3;
+      if (rawBuf[rgbaOffset + 3] === 255) {
+        rgbBuffer[rgbOffset] = rawBuf[rgbaOffset];
+        rgbBuffer[rgbOffset + 1] = rawBuf[rgbaOffset + 1];
+        rgbBuffer[rgbOffset + 2] = rawBuf[rgbaOffset + 2];
+      } else {
+        rgbBuffer[rgbOffset] = bgR;
+        rgbBuffer[rgbOffset + 1] = bgG;
+        rgbBuffer[rgbOffset + 2] = bgB;
+      }
     }
   }
 
-  const png = encodeRgbPng(width, height, rgbBuffer);
+  const png = encodeRgbPng(outWidth, outHeight, rgbBuffer);
   if (isRedisReady()) {
     try {
       await getRedisClient().set(previewCacheKey, png, 'EX', CANVAS_CACHE_TTL_SECONDS);
@@ -1446,6 +1616,7 @@ async function getSecretPixelColorHex(params: {
 async function createSecretPixelIntent(params: {
   authorName?: unknown;
   canvasUuid: string;
+  countryCode?: unknown;
   ipAddress?: string;
   isAnonymous?: unknown;
   message?: unknown;
@@ -1471,6 +1642,7 @@ async function createSecretPixelIntent(params: {
 
   const requestedAnonymous = Boolean(params.isAnonymous);
   const normalizedAuthor = requestedAnonymous ? null : normalizeSecretAuthorName(params.authorName);
+  const normalizedCountryCode = normalizeSecretCountryCode(params.countryCode);
   const effectiveAnonymous = requestedAnonymous || normalizedAuthor === null;
 
   if (!Number.isInteger(params.x) || !Number.isInteger(params.y) || params.x < 0 || params.y < 0) {
@@ -1685,14 +1857,15 @@ async function createSecretPixelIntent(params: {
 
       await conn.query(
         `INSERT INTO canvas_placements
-         (uuid, canvas_id, user_id, author_name, is_anonymous, title, link_url, original_filename, mime_type, s3_key, s3_url, file_size_bytes, x, y, width, height, pixel_count, price_per_pixel_cents, subtotal_cents, discount_percent, amount_cents, currency, status, stripe_payment_intent_id, pixels_json, reserved_until)
-         VALUES (?, ?, ?, ?, ?, ?, NULL, 'secret-pixel', 'text/plain', '', '', 0, ?, ?, 1, 1, 1, ?, ?, ?, ?, 'USD', 'pending', ?, ?, DATE_ADD(NOW(), INTERVAL ? MINUTE))`,
+         (uuid, canvas_id, user_id, author_name, is_anonymous, country_code, title, link_url, original_filename, mime_type, s3_key, s3_url, file_size_bytes, x, y, width, height, pixel_count, price_per_pixel_cents, subtotal_cents, discount_percent, amount_cents, currency, status, stripe_payment_intent_id, pixels_json, reserved_until)
+         VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'secret-pixel', 'text/plain', '', '', 0, ?, ?, 1, 1, 1, ?, ?, ?, ?, 'USD', 'pending', ?, ?, DATE_ADD(NOW(), INTERVAL ? MINUTE))`,
         [
           placementUuid,
           canvasId,
           params.userId,
           normalizedAuthor,
           effectiveAnonymous,
+          normalizedCountryCode,
           normalizedMessage,
           params.x,
           params.y,
@@ -1842,7 +2015,7 @@ async function confirmCanvasPlacementPayment(params: {
       const lockedCanvas = canvasLockRows[0];
 
       const [placementRows] = await conn.query<RowDataPacket[]>(
-        `SELECT p.id, p.uuid, p.canvas_id, p.user_id, p.author_name, p.is_anonymous, p.title, p.link_url, p.x, p.y, p.width, p.height, p.status, p.s3_key, p.s3_url, p.amount_cents, p.currency, p.stripe_payment_intent_id, p.pixels_json, c.name AS canvas_name
+        `SELECT p.id, p.uuid, p.canvas_id, p.user_id, p.author_name, p.is_anonymous, p.country_code, p.title, p.link_url, p.x, p.y, p.width, p.height, p.status, p.s3_key, p.s3_url, p.amount_cents, p.currency, p.stripe_payment_intent_id, p.pixels_json, c.name AS canvas_name
          FROM canvas_placements p
          INNER JOIN canvases c ON c.id = p.canvas_id
          WHERE p.uuid = ? AND c.uuid = ?
@@ -1895,6 +2068,7 @@ async function confirmCanvasPlacementPayment(params: {
       const isAnon = Boolean(placement.is_anonymous);
       const publicPlacement: CanvasPlacementPublic = {
         author_name: isAnon ? null : (placement.author_name ? String(placement.author_name) : null),
+        country_code: placement.country_code ? String(placement.country_code).toUpperCase() : null,
         dislikes_count: 0,
         height: Number(placement.height),
         id: placementId,
@@ -2567,6 +2741,9 @@ async function listUserCanvasDesigns(userId: number): Promise<UserCanvasDesignsR
   const [rows] = await appPool.execute<RowDataPacket[]>(
     `SELECT
        p.uuid,
+       p.author_name,
+       p.is_anonymous,
+       p.country_code,
        p.title,
        p.link_url,
        p.x,
@@ -2578,6 +2755,8 @@ async function listUserCanvasDesigns(userId: number): Promise<UserCanvasDesignsR
        p.amount_cents,
        p.is_hidden,
        p.hidden_reason,
+       p.likes_count,
+       p.dislikes_count,
        p.hover_count,
        p.click_count,
        p.redirect_count,
@@ -2595,17 +2774,22 @@ async function listUserCanvasDesigns(userId: number): Promise<UserCanvasDesignsR
 
   const designs: UserCanvasDesignItem[] = rows.map((row) => ({
     amount_cents: Number(row.amount_cents) || 0,
+    author_name: row.author_name ? String(row.author_name) : null,
     canvas_name: String(row.canvas_name || ''),
     canvas_type: resolveCanvasType(row.canvas_type),
     canvas_uuid: String(row.canvas_uuid || ''),
     click_count: isPro ? Number(row.click_count) || 0 : null,
     completed_at: row.completed_at ? String(row.completed_at) : null,
+    country_code: row.country_code ? String(row.country_code).toUpperCase() : null,
     created_at: String(row.created_at || ''),
     discount_percent: Number(row.discount_percent) || 0,
+    dislikes_count: Number(row.dislikes_count) || 0,
     height: Number(row.height) || 1,
     hidden_reason: row.hidden_reason ? String(row.hidden_reason) : null,
     hover_count: isPro ? Number(row.hover_count) || 0 : null,
+    is_anonymous: Boolean(row.is_anonymous),
     is_hidden: Boolean(row.is_hidden),
+    likes_count: Number(row.likes_count) || 0,
     link_url: row.link_url ? String(row.link_url) : null,
     pixel_count: Number(row.pixel_count) || 0,
     redirect_count: isPro ? Number(row.redirect_count) || 0 : null,
@@ -2785,7 +2969,10 @@ async function deleteUserCanvasDesigns(
 }
 
 async function updateUserCanvasDesignMetadata(params: {
+  authorName?: unknown;
+  countryCode?: unknown;
   ipAddress?: string;
+  isAnonymous?: unknown;
   linkUrl?: unknown;
   placementUuid: string;
   title?: unknown;
@@ -2802,7 +2989,7 @@ async function updateUserCanvasDesignMetadata(params: {
   }
 
   const [rows] = await appPool.execute<RowDataPacket[]>(
-    `SELECT p.id, p.uuid, p.canvas_id, p.author_name, p.is_hidden, c.uuid AS canvas_uuid, c.canvas_type
+    `SELECT p.id, p.uuid, p.canvas_id, p.author_name, p.is_anonymous, p.country_code, p.is_hidden, c.uuid AS canvas_uuid, c.canvas_type
      FROM canvas_placements p
      INNER JOIN canvases c ON c.id = p.canvas_id
      WHERE p.uuid = ? AND p.user_id = ? AND p.status = ?
@@ -2821,6 +3008,9 @@ async function updateUserCanvasDesignMetadata(params: {
   const isSecretPlacement = resolveCanvasType(rows[0].canvas_type) === 'secret';
   let normalizedTitle: string | null = null;
   let normalizedLinkUrl: string | null = null;
+  let updatedAuthorName: string | null | undefined = undefined;
+  let updatedIsAnonymous: boolean | undefined = undefined;
+  let updatedCountryCode: string | null | undefined = undefined;
 
   if (isSecretPlacement) {
     const cleanSecretMessage = normalizeSecretMessage(params.title);
@@ -2834,15 +3024,35 @@ async function updateUserCanvasDesignMetadata(params: {
         400
       );
     }
+    const requestedAnonymous = params.isAnonymous !== undefined
+      ? Boolean(params.isAnonymous)
+      : Boolean(rows[0].is_anonymous);
+    const normalizedAuthor = requestedAnonymous
+      ? null
+      : normalizeSecretAuthorName(params.authorName !== undefined ? params.authorName : rows[0].author_name);
+    const effectiveAnonymous = requestedAnonymous || normalizedAuthor === null;
+    const normalizedCountry = params.countryCode !== undefined
+      ? normalizeSecretCountryCode(params.countryCode)
+      : (rows[0].country_code ? String(rows[0].country_code).toUpperCase() : null);
+
     normalizedTitle = cleanSecretMessage;
     normalizedLinkUrl = null;
+    updatedAuthorName = normalizedAuthor;
+    updatedIsAnonymous = effectiveAnonymous;
+    updatedCountryCode = normalizedCountry;
+
     await moderateSecretPixelText({
-      authorName: rows[0].author_name ? String(rows[0].author_name) : null,
+      authorName: normalizedAuthor,
       canvasId: Number(rows[0].canvas_id),
       ipAddress: params.ipAddress || '',
       message: cleanSecretMessage,
       userId: params.userId,
     });
+
+    await appPool.execute(
+      'UPDATE canvas_placements SET title = ?, link_url = NULL, author_name = ?, is_anonymous = ?, country_code = ? WHERE id = ?',
+      [normalizedTitle, normalizedAuthor, effectiveAnonymous ? 1 : 0, normalizedCountry, Number(rows[0].id)]
+    );
   } else {
     normalizedTitle = normalizePlacementTitle(params.title);
     normalizedLinkUrl = normalizePlacementLinkUrl(params.linkUrl);
@@ -2853,12 +3063,12 @@ async function updateUserCanvasDesignMetadata(params: {
       title: normalizedTitle,
       userId: params.userId,
     });
-  }
 
-  await appPool.execute(
-    'UPDATE canvas_placements SET title = ?, link_url = ? WHERE id = ?',
-    [normalizedTitle, normalizedLinkUrl, Number(rows[0].id)]
-  );
+    await appPool.execute(
+      'UPDATE canvas_placements SET title = ?, link_url = ? WHERE id = ?',
+      [normalizedTitle, normalizedLinkUrl, Number(rows[0].id)]
+    );
+  }
 
   if (rows[0].canvas_uuid) {
     await invalidateCanvasMetadataCache(String(rows[0].canvas_uuid));
@@ -2866,6 +3076,13 @@ async function updateUserCanvasDesignMetadata(params: {
 
   return {
     design: {
+      ...(isSecretPlacement
+        ? {
+            author_name: updatedAuthorName ?? null,
+            country_code: updatedCountryCode ?? null,
+            is_anonymous: Boolean(updatedIsAnonymous),
+          }
+        : {}),
       link_url: normalizedLinkUrl,
       title: normalizedTitle,
       uuid: String(rows[0].uuid),
@@ -2911,12 +3128,15 @@ async function generateUserDesignsAnalyticsPdf(params: {
     `SELECT
        p.title,
        p.link_url,
+       p.x,
+       p.y,
        p.width,
        p.height,
        p.hover_count,
        p.click_count,
        p.redirect_count,
-       c.name AS canvas_name
+       c.name AS canvas_name,
+       c.canvas_type AS canvas_type
      FROM canvas_placements p
      INNER JOIN canvases c ON c.id = p.canvas_id
      WHERE p.user_id = ? AND p.status = ? AND p.uuid IN (${placeholders})
@@ -2934,15 +3154,20 @@ async function generateUserDesignsAnalyticsPdf(params: {
   );
   const userInfo = userRows[0] || {};
 
-  const pdfRows: DesignsAnalyticsPdfRow[] = rows.map((row) => ({
-    canvasName: String(row.canvas_name || ''),
-    clicks: Number(row.click_count) || 0,
-    dimensionsLabel: `${Number(row.width) || 1}x${Number(row.height) || 1} px`,
-    impressions: Number(row.hover_count) || 0,
-    linkUrl: row.link_url ? String(row.link_url) : null,
-    title: row.title ? String(row.title) : '',
-    visits: Number(row.redirect_count) || 0,
-  }));
+  const pdfRows: DesignsAnalyticsPdfRow[] = rows.map((row) => {
+    const isSecret = resolveCanvasType(row.canvas_type) === 'secret';
+    return {
+      canvasName: String(row.canvas_name || ''),
+      clicks: Number(row.click_count) || 0,
+      dimensionsLabel: isSecret
+        ? `(${Number(row.x) || 0}, ${Number(row.y) || 0})`
+        : `${Number(row.width) || 1}x${Number(row.height) || 1} px`,
+      impressions: Number(row.hover_count) || 0,
+      linkUrl: isSecret ? null : (row.link_url ? String(row.link_url) : null),
+      title: row.title ? String(row.title) : '',
+      visits: isSecret ? 0 : (Number(row.redirect_count) || 0),
+    };
+  });
 
   return buildDesignsAnalyticsPdf({
     customerEmail: String(userInfo.email || ''),
@@ -3162,6 +3387,7 @@ export {
   deleteUserCanvasDesigns,
   findCanvasPlacementIdentifiersByPaymentIntent,
   generateUserDesignsAnalyticsPdf,
+  getCanvasBinaryChunkByUuid,
   getCanvasBinaryGridByUuid,
   getCanvasMetaAndPlacementsByUuid,
   getCanvasSummaryByUuid,

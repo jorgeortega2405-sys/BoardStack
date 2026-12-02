@@ -1,35 +1,51 @@
 use crate::auth::{current_epoch_seconds, verify_place_token, AuthenticatedSession};
+use crate::cluster::publish_cluster_frame;
 use crate::config::AppConfig;
 use crate::palette::{normalize_palette_color, PALETTE_COLORS};
+use crate::persistence::{PendingPixelWrite, PersistenceHandle};
 use crate::quota::{
-    compute_quota_snapshot, consume_charges, current_epoch_ms, load_bucket_state,
-    save_bucket_state, FREE_MAX_CHARGES, FREE_RECHARGE_MS, QuotaSnapshot,
+    consume_charges_redis, current_epoch_ms, get_quota_redis, FREE_MAX_CHARGES, FREE_RECHARGE_MS,
+    QuotaSnapshot,
 };
 use axum::extract::ws::{Message, WebSocket};
 use axum::extract::{Path, Query, State, WebSocketUpgrade};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use futures_util::{SinkExt, StreamExt};
-use redis::AsyncCommands;
 use serde::{Deserialize, Serialize};
 use sqlx::mysql::MySqlPool;
-use sqlx::{QueryBuilder, Row};
+use sqlx::Row;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
-use tokio::sync::{broadcast, RwLock};
+use std::time::{Duration, Instant};
+use tokio::sync::{broadcast, mpsc, Mutex, RwLock};
+
+const CANVAS_META_TTL_SECS: u64 = 5;
 
 #[derive(Clone)]
 pub struct AppState {
+    pub active_connections: Arc<AtomicUsize>,
+    pub canvas_meta_cache: Arc<RwLock<HashMap<String, CachedCanvasMeta>>>,
     pub config: AppConfig,
     pub db: MySqlPool,
-    pub redis: redis::Client,
+    pub persistence: PersistenceHandle,
+    pub redis: redis::aio::ConnectionManager,
     pub rooms: Arc<RwLock<HashMap<String, Arc<RoomState>>>>,
+    pub total_frames_broadcast: Arc<AtomicU64>,
 }
 
 pub struct RoomState {
+    pub broadcaster_started: std::sync::atomic::AtomicBool,
     pub online: AtomicUsize,
-    pub tx: broadcast::Sender<String>,
+    pub pending: Mutex<Vec<IncomingPixel>>,
+    pub tx: broadcast::Sender<Arc<String>>,
+}
+
+#[derive(Clone)]
+pub struct CachedCanvasMeta {
+    pub fetched_at: Instant,
+    pub meta: Option<CanvasMeta>,
 }
 
 #[derive(Deserialize)]
@@ -58,7 +74,6 @@ struct InitMessage {
     authenticated: bool,
     canvas_uuid: String,
     is_closed: bool,
-    online_count: usize,
     palette: [&'static str; 12],
     quota: QuotaSnapshot,
     #[serde(rename = "type")]
@@ -69,6 +84,13 @@ struct InitMessage {
 struct ErrorMessage {
     code: &'static str,
     message: String,
+    #[serde(rename = "type")]
+    msg_type: &'static str,
+}
+
+#[derive(Serialize)]
+struct PlaceAckMessage {
+    count: usize,
     #[serde(rename = "type")]
     msg_type: &'static str,
 }
@@ -88,22 +110,14 @@ struct PixelBatchBroadcast {
     pixels: Vec<IncomingPixel>,
     #[serde(rename = "type")]
     msg_type: &'static str,
-    user_id: u64,
-}
-
-#[derive(Serialize)]
-struct OnlineCountBroadcast {
-    count: usize,
-    #[serde(rename = "type")]
-    msg_type: &'static str,
 }
 
 #[derive(Clone)]
-struct CanvasMeta {
-    height: u32,
-    id: i32,
-    is_closed: bool,
-    width: u32,
+pub struct CanvasMeta {
+    pub height: u32,
+    pub id: i32,
+    pub is_closed: bool,
+    pub width: u32,
 }
 
 pub fn is_valid_uuid(raw: &str) -> bool {
@@ -123,59 +137,150 @@ pub fn is_valid_uuid(raw: &str) -> bool {
     true
 }
 
-async fn fetch_place_canvas(db: &MySqlPool, uuid: &str) -> Result<Option<CanvasMeta>, sqlx::Error> {
+async fn fetch_place_canvas_cached(
+    state: &AppState,
+    uuid: &str,
+) -> Result<Option<CanvasMeta>, sqlx::Error> {
+    {
+        let cache = state.canvas_meta_cache.read().await;
+        if let Some(entry) = cache.get(uuid) {
+            if entry.fetched_at.elapsed().as_secs() < CANVAS_META_TTL_SECS {
+                return Ok(entry.meta.clone());
+            }
+        }
+    }
+
     let row = sqlx::query(
         "SELECT id, canvas_type, width, height, is_active, is_closed FROM canvases WHERE uuid = ? LIMIT 1",
     )
     .bind(uuid)
-    .fetch_optional(db)
+    .fetch_optional(&state.db)
     .await?;
 
-    let Some(row) = row else {
-        return Ok(None);
+    let resolved_meta = match row {
+        Some(row) => {
+            let canvas_type: String = row.try_get("canvas_type").unwrap_or_default();
+            let is_active: i8 = row.try_get("is_active").unwrap_or(0);
+            if !canvas_type.eq_ignore_ascii_case("place") || is_active == 0 {
+                None
+            } else {
+                Some(CanvasMeta {
+                    height: row.try_get("height")?,
+                    id: row.try_get("id")?,
+                    is_closed: row.try_get::<i8, _>("is_closed").unwrap_or(0) != 0,
+                    width: row.try_get("width")?,
+                })
+            }
+        }
+        None => None,
     };
 
-    let canvas_type: String = row.try_get("canvas_type").unwrap_or_default();
-    let is_active: i8 = row.try_get("is_active").unwrap_or(0);
-    if !canvas_type.eq_ignore_ascii_case("place") || is_active == 0 {
-        return Ok(None);
+    {
+        let mut cache = state.canvas_meta_cache.write().await;
+        cache.insert(
+            uuid.to_string(),
+            CachedCanvasMeta {
+                fetched_at: Instant::now(),
+                meta: resolved_meta.clone(),
+            },
+        );
     }
 
-    let id: i32 = row.try_get("id")?;
-    let width: u32 = row.try_get("width")?;
-    let height: u32 = row.try_get("height")?;
-    let is_closed_num: i8 = row.try_get("is_closed").unwrap_or(0);
-
-    Ok(Some(CanvasMeta {
-        height,
-        id,
-        is_closed: is_closed_num != 0,
-        width,
-    }))
+    Ok(resolved_meta)
 }
 
-async fn get_or_create_room(
-    rooms: &Arc<RwLock<HashMap<String, Arc<RoomState>>>>,
-    canvas_uuid: &str,
-) -> Arc<RoomState> {
+async fn get_or_create_room(state: &AppState, canvas_uuid: &str) -> Arc<RoomState> {
     {
-        let guard = rooms.read().await;
+        let guard = state.rooms.read().await;
         if let Some(room) = guard.get(canvas_uuid) {
             return Arc::clone(room);
         }
     }
 
-    let mut guard = rooms.write().await;
+    let mut guard = state.rooms.write().await;
     if let Some(room) = guard.get(canvas_uuid) {
         return Arc::clone(room);
     }
-    let (tx, _rx) = broadcast::channel(512);
+    let (tx, _rx) = broadcast::channel(1024);
     let room = Arc::new(RoomState {
+        broadcaster_started: std::sync::atomic::AtomicBool::new(false),
         online: AtomicUsize::new(0),
+        pending: Mutex::new(Vec::new()),
         tx,
     });
     guard.insert(canvas_uuid.to_string(), Arc::clone(&room));
+    ensure_room_broadcaster(state, canvas_uuid.to_string(), Arc::clone(&room));
     room
+}
+
+fn ensure_room_broadcaster(state: &AppState, canvas_uuid: String, room: Arc<RoomState>) {
+    if room
+        .broadcaster_started
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return;
+    }
+
+    let interval_ms = state.config.broadcast_interval_ms;
+    let redis_conn = state.redis.clone();
+    let origin_node = state.config.node_id.clone();
+    let frames_counter = Arc::clone(&state.total_frames_broadcast);
+
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(Duration::from_millis(interval_ms));
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+
+        loop {
+            ticker.tick().await;
+
+            let batch = {
+                let mut guard = room.pending.lock().await;
+                if guard.is_empty() {
+                    if room.online.load(Ordering::Relaxed) == 0 {
+                        room.broadcaster_started.store(false, Ordering::SeqCst);
+                        break;
+                    }
+                    continue;
+                }
+                std::mem::take(&mut *guard)
+            };
+
+            let mut dedup: HashMap<(u32, u32), String> = HashMap::with_capacity(batch.len());
+            let mut order: Vec<(u32, u32)> = Vec::with_capacity(batch.len());
+            for px in batch {
+                let key = (px.x, px.y);
+                if !dedup.contains_key(&key) {
+                    order.push(key);
+                }
+                dedup.insert(key, px.color);
+            }
+
+            let coalesced: Vec<IncomingPixel> = order
+                .into_iter()
+                .filter_map(|(x, y)| {
+                    dedup
+                        .remove(&(x, y))
+                        .map(|color| IncomingPixel { color, x, y })
+                })
+                .collect();
+
+            if coalesced.is_empty() {
+                continue;
+            }
+
+            if let Ok(json_str) = serde_json::to_string(&PixelBatchBroadcast {
+                canvas_uuid: canvas_uuid.clone(),
+                msg_type: "pixel_batch",
+                pixels: coalesced.clone(),
+            }) {
+                let _ = room.tx.send(Arc::new(json_str));
+                frames_counter.fetch_add(1, Ordering::Relaxed);
+            }
+
+            publish_cluster_frame(&redis_conn, &canvas_uuid, &origin_node, &coalesced).await;
+        }
+    });
 }
 
 async fn cleanup_empty_room(
@@ -184,10 +289,16 @@ async fn cleanup_empty_room(
     room: &Arc<RoomState>,
 ) {
     if room.online.load(Ordering::SeqCst) == 0 {
-        let mut guard = rooms.write().await;
-        if let Some(current) = guard.get(canvas_uuid) {
-            if Arc::ptr_eq(current, room) && current.online.load(Ordering::SeqCst) == 0 {
-                guard.remove(canvas_uuid);
+        let has_pending = {
+            let guard = room.pending.lock().await;
+            !guard.is_empty()
+        };
+        if !has_pending {
+            let mut guard = rooms.write().await;
+            if let Some(current) = guard.get(canvas_uuid) {
+                if Arc::ptr_eq(current, room) && current.online.load(Ordering::SeqCst) == 0 {
+                    guard.remove(canvas_uuid);
+                }
             }
         }
     }
@@ -204,7 +315,7 @@ pub async fn ws_handler(
         return (StatusCode::BAD_REQUEST, "Invalid canvas UUID.").into_response();
     }
 
-    let canvas_meta = match fetch_place_canvas(&state.db, &clean_uuid).await {
+    let canvas_meta = match fetch_place_canvas_cached(&state, &clean_uuid).await {
         Ok(Some(meta)) => meta,
         Ok(None) => return (StatusCode::NOT_FOUND, "Place canvas not found.").into_response(),
         Err(err) => {
@@ -254,61 +365,19 @@ async fn build_quota_for_session(
     };
 
     let now_ms = current_epoch_ms();
-    match state.redis.get_multiplexed_async_connection().await {
-        Ok(mut conn) => {
-            let stored = load_bucket_state(&mut conn, canvas_uuid, auth.user_id).await;
-            let (_bucket, snapshot) = compute_quota_snapshot(stored, now_ms, auth.is_pro);
-            snapshot
-        }
+    let mut conn = state.redis.clone();
+    match get_quota_redis(&mut conn, canvas_uuid, auth.user_id, now_ms, auth.is_pro).await {
+        Ok(snapshot) => snapshot,
         Err(err) => {
             tracing::warn!("Redis unavailable while reading quota: {err}");
-            let (_bucket, snapshot) = compute_quota_snapshot(None, now_ms, auth.is_pro);
-            snapshot
+            QuotaSnapshot {
+                available: if auth.is_pro { 15 } else { 5 },
+                max: if auth.is_pro { 15 } else { 5 },
+                next_recharge_ms: 0,
+                recharge_seconds: if auth.is_pro { 15 } else { 45 },
+            }
         }
     }
-}
-
-async fn persist_placed_pixels(
-    state: &AppState,
-    canvas_id: i32,
-    canvas_uuid: &str,
-    user_id: u64,
-    pixels: &[IncomingPixel],
-) -> Result<(), sqlx::Error> {
-    let mut builder: QueryBuilder<'_, sqlx::MySql> = QueryBuilder::new(
-        "INSERT INTO canvas_pixels (canvas_id, x, y, color, user_id, placement_id) ",
-    );
-    builder.push_values(pixels, |mut b, px| {
-        b.push_bind(canvas_id)
-            .push_bind(px.x)
-            .push_bind(px.y)
-            .push_bind(&px.color)
-            .push_bind(user_id)
-            .push_bind(None::<i32>);
-    });
-    builder.push(
-        " ON DUPLICATE KEY UPDATE color = VALUES(color), user_id = VALUES(user_id), placement_id = NULL, updated_at = CURRENT_TIMESTAMP",
-    );
-
-    let mut tx = state.db.begin().await?;
-    builder.build().execute(&mut *tx).await?;
-    sqlx::query("UPDATE canvases SET updated_at = CURRENT_TIMESTAMP WHERE id = ?")
-        .bind(canvas_id)
-        .execute(&mut *tx)
-        .await?;
-    tx.commit().await?;
-
-    if let Ok(mut conn) = state.redis.get_multiplexed_async_connection().await {
-        let keys = vec![
-            format!("canvas:grid:v1:{canvas_uuid}"),
-            format!("canvas:preview:v1:{canvas_uuid}"),
-            format!("canvas:data:v2:{canvas_uuid}"),
-            "canvas:list:public:v1".to_string(),
-        ];
-        let _: Result<(), redis::RedisError> = conn.del(keys).await;
-    }
-
-    Ok(())
 }
 
 async fn handle_socket(
@@ -318,19 +387,13 @@ async fn handle_socket(
     canvas_meta: CanvasMeta,
     session: Option<AuthenticatedSession>,
 ) {
-    let room = get_or_create_room(&state.rooms, &canvas_uuid).await;
-    let online_count = room.online.fetch_add(1, Ordering::SeqCst) + 1;
+    let room = get_or_create_room(&state, &canvas_uuid).await;
+    room.online.fetch_add(1, Ordering::SeqCst);
+    state.active_connections.fetch_add(1, Ordering::Relaxed);
 
     let mut broadcast_rx = room.tx.subscribe();
-    let online_msg = serde_json::to_string(&OnlineCountBroadcast {
-        count: online_count,
-        msg_type: "online_count",
-    })
-    .unwrap_or_default();
-    let _ = room.tx.send(online_msg);
-
     let (mut ws_sender, mut ws_receiver) = socket.split();
-    let (direct_tx, mut direct_rx) = tokio::sync::mpsc::channel::<String>(128);
+    let (direct_tx, mut direct_rx) = mpsc::channel::<String>(64);
 
     let initial_quota = build_quota_for_session(&state, &canvas_uuid, session.as_ref()).await;
     let init_payload = serde_json::to_string(&InitMessage {
@@ -338,7 +401,6 @@ async fn handle_socket(
         canvas_uuid: canvas_uuid.clone(),
         is_closed: canvas_meta.is_closed,
         msg_type: "init",
-        online_count,
         palette: PALETTE_COLORS,
         quota: initial_quota,
     })
@@ -346,6 +408,7 @@ async fn handle_socket(
 
     if ws_sender.send(Message::Text(init_payload)).await.is_err() {
         room.online.fetch_sub(1, Ordering::SeqCst);
+        state.active_connections.fetch_sub(1, Ordering::Relaxed);
         cleanup_empty_room(&state.rooms, &canvas_uuid, &room).await;
         return;
     }
@@ -361,7 +424,7 @@ async fn handle_socket(
                 room_res = broadcast_rx.recv() => {
                     match room_res {
                         Ok(room_msg) => {
-                            if ws_sender.send(Message::Text(room_msg)).await.is_err() {
+                            if ws_sender.send(Message::Text((*room_msg).clone())).await.is_err() {
                                 break;
                             }
                         }
@@ -416,7 +479,7 @@ async fn handle_socket(
                             continue;
                         };
 
-                        let latest_meta = match fetch_place_canvas(&state.db, &canvas_uuid).await {
+                        let latest_meta = match fetch_place_canvas_cached(&state, &canvas_uuid).await {
                             Ok(Some(meta)) => meta,
                             _ => {
                                 let err_json = serde_json::to_string(&ErrorMessage {
@@ -493,9 +556,7 @@ async fn handle_socket(
                         if deduped_order.len() > max_allowed {
                             let err_json = serde_json::to_string(&ErrorMessage {
                                 code: "BATCH_TOO_LARGE",
-                                message: format!(
-                                    "Maximum batch size is {max_allowed} pixels."
-                                ),
+                                message: format!("Maximum batch size is {max_allowed} pixels."),
                                 msg_type: "error",
                             })
                             .unwrap_or_default();
@@ -514,11 +575,39 @@ async fn handle_socket(
                             })
                             .collect();
 
-                        let mut redis_conn = match state.redis.get_multiplexed_async_connection().await
+                        let count = normalized_pixels.len() as u32;
+                        let now_ms = current_epoch_ms();
+                        let mut redis_conn = state.redis.clone();
+
+                        let next_quota = match consume_charges_redis(
+                            &mut redis_conn,
+                            &canvas_uuid,
+                            auth.user_id,
+                            count,
+                            now_ms,
+                            auth.is_pro,
+                        )
+                        .await
                         {
-                            Ok(conn) => conn,
+                            Ok(Ok(quota)) => quota,
+                            Ok(Err(current_quota)) => {
+                                let quota_json = serde_json::to_string(&QuotaMessage {
+                                    msg_type: "quota",
+                                    quota: current_quota,
+                                })
+                                .unwrap_or_default();
+                                let _ = direct_tx.send(quota_json).await;
+                                let err_json = serde_json::to_string(&ErrorMessage {
+                                    code: "INSUFFICIENT_CHARGES",
+                                    message: "Not enough available pixel charges yet.".to_string(),
+                                    msg_type: "error",
+                                })
+                                .unwrap_or_default();
+                                let _ = direct_tx.send(err_json).await;
+                                continue;
+                            }
                             Err(err) => {
-                                tracing::error!("Redis unavailable for quota consumption: {err}");
+                                tracing::error!("Redis Lua quota script failed: {err}");
                                 let err_json = serde_json::to_string(&ErrorMessage {
                                     code: "SERVICE_UNAVAILABLE",
                                     message: "Rate limiter storage is temporarily unavailable."
@@ -531,49 +620,24 @@ async fn handle_socket(
                             }
                         };
 
-                        let stored_bucket =
-                            load_bucket_state(&mut redis_conn, &canvas_uuid, auth.user_id).await;
-                        let now_ms = current_epoch_ms();
-                        let count = normalized_pixels.len() as u32;
+                        let pending_db_rows: Vec<PendingPixelWrite> = normalized_pixels
+                            .iter()
+                            .map(|px| PendingPixelWrite {
+                                canvas_id: latest_meta.id,
+                                canvas_uuid: canvas_uuid.clone(),
+                                color: px.color.clone(),
+                                user_id: auth.user_id,
+                                x: px.x,
+                                y: px.y,
+                            })
+                            .collect();
 
-                        let (next_bucket, next_quota) = match consume_charges(
-                            stored_bucket,
-                            count,
-                            now_ms,
-                            auth.is_pro,
-                        ) {
-                            Ok(res) => res,
-                            Err(current_quota) => {
-                                let quota_json = serde_json::to_string(&QuotaMessage {
-                                    msg_type: "quota",
-                                    quota: current_quota,
-                                })
-                                .unwrap_or_default();
-                                let _ = direct_tx.send(quota_json).await;
-                                let err_json = serde_json::to_string(&ErrorMessage {
-                                    code: "INSUFFICIENT_CHARGES",
-                                    message: "Not enough available pixel charges yet."
-                                        .to_string(),
-                                    msg_type: "error",
-                                })
-                                .unwrap_or_default();
-                                let _ = direct_tx.send(err_json).await;
-                                continue;
-                            }
-                        };
-
-                        if let Err(err) = save_bucket_state(
-                            &mut redis_conn,
-                            &canvas_uuid,
-                            auth.user_id,
-                            &next_bucket,
-                        )
-                        .await
-                        {
-                            tracing::error!("Failed saving Redis quota state: {err}");
+                        if let Err(err) = state.persistence.enqueue_pixels(pending_db_rows).await {
+                            tracing::error!("Persistence queue saturation: {err}");
                             let err_json = serde_json::to_string(&ErrorMessage {
                                 code: "SERVICE_UNAVAILABLE",
-                                message: "Unable to persist quota update.".to_string(),
+                                message: "Server write queue is saturated; please retry."
+                                    .to_string(),
                                 msg_type: "error",
                             })
                             .unwrap_or_default();
@@ -581,34 +645,18 @@ async fn handle_socket(
                             continue;
                         }
 
-                        if let Err(err) = persist_placed_pixels(
-                            &state,
-                            latest_meta.id,
-                            &canvas_uuid,
-                            auth.user_id,
-                            &normalized_pixels,
-                        )
-                        .await
                         {
-                            tracing::error!("Failed persisting placed pixels to MySQL: {err}");
-                            let err_json = serde_json::to_string(&ErrorMessage {
-                                code: "PERSISTENCE_FAILED",
-                                message: "Failed saving placed pixels.".to_string(),
-                                msg_type: "error",
-                            })
-                            .unwrap_or_default();
-                            let _ = direct_tx.send(err_json).await;
-                            continue;
+                            ensure_room_broadcaster(&state, canvas_uuid.clone(), Arc::clone(&room));
+                            let mut guard = room.pending.lock().await;
+                            guard.extend(normalized_pixels.iter().cloned());
                         }
 
-                        let batch_msg = serde_json::to_string(&PixelBatchBroadcast {
-                            canvas_uuid: canvas_uuid.clone(),
-                            msg_type: "pixel_batch",
-                            pixels: normalized_pixels,
-                            user_id: auth.user_id,
+                        let ack_json = serde_json::to_string(&PlaceAckMessage {
+                            count: normalized_pixels.len(),
+                            msg_type: "place_ack",
                         })
                         .unwrap_or_default();
-                        let _ = room.tx.send(batch_msg);
+                        let _ = direct_tx.send(ack_json).await;
 
                         let quota_json = serde_json::to_string(&QuotaMessage {
                             msg_type: "quota",
@@ -625,12 +673,7 @@ async fn handle_socket(
     }
 
     send_task.abort();
-    let remaining = room.online.fetch_sub(1, Ordering::SeqCst).saturating_sub(1);
-    let left_msg = serde_json::to_string(&OnlineCountBroadcast {
-        count: remaining,
-        msg_type: "online_count",
-    })
-    .unwrap_or_default();
-    let _ = room.tx.send(left_msg);
+    room.online.fetch_sub(1, Ordering::SeqCst);
+    state.active_connections.fetch_sub(1, Ordering::Relaxed);
     cleanup_empty_room(&state.rooms, &canvas_uuid, &room).await;
 }

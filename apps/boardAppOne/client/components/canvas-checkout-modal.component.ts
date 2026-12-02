@@ -6,6 +6,7 @@ import type {
   CanvasPlacementPublic,
 } from '../types/canvas.types.js';
 import { escapeHtml } from '../utils/dom.util.js';
+import { getCountryDisplayName } from '../utils/countries.util.js';
 import { getStripeAppearance, loadStripeSdk } from '../services/stripe.service.js';
 import { i18n } from '../i18n/i18n.service.js';
 import { openModal } from './modal.component.js';
@@ -28,6 +29,7 @@ interface SecretPixelCheckoutModalParams {
   authorName: string;
   canvasName: string;
   canvasUuid: string;
+  countryCode: string;
   isAnonymous: boolean;
   maxMessageLength?: number;
   message: string;
@@ -339,6 +341,7 @@ async function openSecretPixelCheckoutModal(params: SecretPixelCheckoutModalPara
   const cleanAuthor = params.isAnonymous || !params.authorName.trim()
     ? i18n.t('canvas.secret_anonymous')
     : params.authorName.trim();
+  const cleanCountry = getCountryDisplayName(params.countryCode, i18n.getLanguage());
 
   const bodyHtml = `
     <div class="component-secret-message-box component-secret-message-box--preview" data-ref="secret-checkout-message-preview">${escapeHtml(cleanMessage)}</div>
@@ -350,6 +353,10 @@ async function openSecretPixelCheckoutModal(params: SecretPixelCheckoutModalPara
       <div class="component-modal-summary__row" data-ref="secret-checkout-row-author">
         <span class="component-modal-summary__label">${escapeHtml(i18n.t('canvas.secret_modal_author'))}</span>
         <span class="component-modal-summary__value">${escapeHtml(cleanAuthor)}</span>
+      </div>
+      <div class="component-modal-summary__row" data-ref="secret-checkout-row-country">
+        <span class="component-modal-summary__label">${escapeHtml(i18n.t('canvas.secret_modal_country'))}</span>
+        <span class="component-modal-summary__value">${escapeHtml(cleanCountry)}</span>
       </div>
       <div class="component-modal-summary__row component-modal-summary__row--total" data-ref="secret-checkout-row-total">
         <span class="component-modal-summary__label">${escapeHtml(i18n.t('canvas.checkout_total_label'))}</span>
@@ -525,6 +532,7 @@ async function openSecretPixelCheckoutModal(params: SecretPixelCheckoutModalPara
       `/api/canvases/${encodeURIComponent(params.canvasUuid)}/placements/create-secret-intent`,
       {
         authorName: params.authorName.trim(),
+        countryCode: params.countryCode || '',
         isAnonymous: params.isAnonymous,
         message: cleanMessage,
         x: params.x,

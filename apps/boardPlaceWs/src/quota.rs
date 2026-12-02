@@ -1,12 +1,83 @@
-use redis::AsyncCommands;
 use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const BUCKET_TTL_SECONDS: i64 = 86400;
+pub const BUCKET_TTL_SECONDS: u64 = 86400;
 pub const FREE_MAX_CHARGES: u32 = 5;
 pub const FREE_RECHARGE_MS: u64 = 45_000;
 pub const PRO_MAX_CHARGES: u32 = 15;
 pub const PRO_RECHARGE_MS: u64 = 15_000;
+
+const CONSUME_QUOTA_LUA: &str = r#"
+local raw = redis.call('GET', KEYS[1])
+local max_charges = tonumber(ARGV[1])
+local recharge_ms = tonumber(ARGV[2])
+local now_ms = tonumber(ARGV[3])
+local count = tonumber(ARGV[4])
+local ttl_secs = tonumber(ARGV[5])
+
+local charges = max_charges
+local last_refill = now_ms
+
+if raw then
+  local sep = string.find(raw, ':')
+  if sep then
+    local c = tonumber(string.sub(raw, 1, sep - 1))
+    local l = tonumber(string.sub(raw, sep + 1))
+    if c and l then
+      charges = c
+      last_refill = l
+    end
+  end
+end
+
+if charges >= max_charges then
+  charges = max_charges
+  last_refill = now_ms
+else
+  local elapsed = now_ms - last_refill
+  if elapsed > 0 then
+    local gained = math.floor(elapsed / recharge_ms)
+    if gained > 0 then
+      local next_charges = charges + gained
+      if next_charges >= max_charges then
+        charges = max_charges
+        last_refill = now_ms
+      else
+        charges = next_charges
+        last_refill = last_refill + (gained * recharge_ms)
+      end
+    end
+  end
+end
+
+if count == 0 then
+  local next_ms = 0
+  if charges < max_charges then
+    next_ms = math.max(0, recharge_ms - math.max(0, now_ms - last_refill))
+  end
+  return { 1, charges, next_ms }
+end
+
+if charges < count then
+  local next_ms = 0
+  if charges < max_charges then
+    next_ms = math.max(0, recharge_ms - math.max(0, now_ms - last_refill))
+  end
+  return { 0, charges, next_ms }
+end
+
+if charges >= max_charges then
+  last_refill = now_ms
+end
+charges = charges - count
+redis.call('SETEX', KEYS[1], ttl_secs, tostring(charges) .. ':' .. tostring(last_refill))
+
+local next_ms = 0
+if charges < max_charges then
+  next_ms = math.max(0, recharge_ms - math.max(0, now_ms - last_refill))
+end
+return { 1, charges, next_ms }
+"#;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct BucketState {
@@ -142,33 +213,74 @@ pub fn bucket_redis_key(canvas_uuid: &str, user_id: u64) -> String {
     format!("place:bucket:v1:{canvas_uuid}:{user_id}")
 }
 
-pub async fn load_bucket_state(
-    conn: &mut redis::aio::MultiplexedConnection,
+pub async fn get_quota_redis(
+    conn: &mut redis::aio::ConnectionManager,
     canvas_uuid: &str,
     user_id: u64,
-) -> Option<BucketState> {
+    now_ms: u64,
+    is_pro: bool,
+) -> Result<QuotaSnapshot, redis::RedisError> {
+    let (max_charges, recharge_ms) = tier_limits(is_pro);
     let key = bucket_redis_key(canvas_uuid, user_id);
-    let raw: Option<String> = conn.get(key).await.ok()?;
-    raw.and_then(|s| serde_json::from_str::<BucketState>(&s).ok())
+    let script = redis::Script::new(CONSUME_QUOTA_LUA);
+    let result: (i64, i64, i64) = script
+        .key(key)
+        .arg(max_charges)
+        .arg(recharge_ms)
+        .arg(now_ms)
+        .arg(0u32)
+        .arg(BUCKET_TTL_SECONDS)
+        .invoke_async(conn)
+        .await?;
+
+    Ok(QuotaSnapshot {
+        available: result.1.max(0) as u32,
+        max: max_charges,
+        next_recharge_ms: result.2.max(0) as u64,
+        recharge_seconds: recharge_ms / 1000,
+    })
 }
 
-pub async fn save_bucket_state(
-    conn: &mut redis::aio::MultiplexedConnection,
+pub async fn consume_charges_redis(
+    conn: &mut redis::aio::ConnectionManager,
     canvas_uuid: &str,
     user_id: u64,
-    state: &BucketState,
-) -> Result<(), redis::RedisError> {
+    count: u32,
+    now_ms: u64,
+    is_pro: bool,
+) -> Result<Result<QuotaSnapshot, QuotaSnapshot>, redis::RedisError> {
+    let (max_charges, recharge_ms) = tier_limits(is_pro);
     let key = bucket_redis_key(canvas_uuid, user_id);
-    let payload = serde_json::to_string(state).unwrap_or_default();
-    let _: () = conn
-        .set_ex(key, payload, BUCKET_TTL_SECONDS as u64)
+    let script = redis::Script::new(CONSUME_QUOTA_LUA);
+    let result: (i64, i64, i64) = script
+        .key(key)
+        .arg(max_charges)
+        .arg(recharge_ms)
+        .arg(now_ms)
+        .arg(count)
+        .arg(BUCKET_TTL_SECONDS)
+        .invoke_async(conn)
         .await?;
-    Ok(())
+
+    let snapshot = QuotaSnapshot {
+        available: result.1.max(0) as u32,
+        max: max_charges,
+        next_recharge_ms: result.2.max(0) as u64,
+        recharge_seconds: recharge_ms / 1000,
+    };
+
+    if result.0 == 1 {
+        Ok(Ok(snapshot))
+    } else {
+        Ok(Err(snapshot))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
+    use std::time::Instant;
 
     #[test]
     fn free_bucket_starts_full_and_recharges_every_45s() {
@@ -204,5 +316,27 @@ mod tests {
         let (_b2, q2) = compute_quota_snapshot(Some(b1), now + 31_000, true);
         assert_eq!(q2.available, 2);
         assert_eq!(q2.next_recharge_ms, 14_000);
+    }
+
+    #[test]
+    fn simulates_one_million_user_quota_and_coalescing_ops() {
+        let start = Instant::now();
+        let mut coalesced: HashMap<(u32, u32), usize> = HashMap::with_capacity(4096);
+        let now = 5_000_000u64;
+
+        for uid in 0u64..1_000_000 {
+            let is_pro = (uid % 5) == 0;
+            let req_count = if is_pro { 3 } else { 2 };
+            let (bucket, snap) = consume_charges(None, req_count, now + (uid % 10_000), is_pro).unwrap();
+            assert_eq!(snap.available, if is_pro { 12 } else { 3 });
+            let (_refilled, _) = compute_quota_snapshot(Some(bucket), now + 60_000, is_pro);
+            let x = (uid % 2000) as u32;
+            let y = ((uid / 2000) % 2000) as u32;
+            coalesced.insert((x, y), (uid % 12) as usize);
+        }
+
+        let elapsed = start.elapsed();
+        assert!(coalesced.len() <= 1_000_000);
+        assert!(elapsed.as_secs_f64() < 10.0);
     }
 }

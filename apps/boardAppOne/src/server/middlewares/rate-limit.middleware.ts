@@ -236,6 +236,14 @@ const canvasEventRateLimiter = createRateLimiter({
   windowSeconds: 60,
 });
 
+const canvasChunkRateLimiter = createRateLimiter({
+  keyGenerator: getUserOrIpKey,
+  keyPrefix: 'rl:canvas:chunk',
+  maxRequests: 600,
+  message: 'Too many chunk requests. Please wait a moment before trying again.',
+  windowSeconds: 60,
+});
+
 const canvasReadRateLimiter = createRateLimiter({
   keyGenerator: getUserOrIpKey,
   keyPrefix: 'rl:canvas:read',
@@ -268,6 +276,7 @@ export {
   authRegisterVerifyRateLimiter,
   authResendCodeRateLimiter,
   authResetPasswordRateLimiter,
+  canvasChunkRateLimiter,
   canvasEventRateLimiter,
   canvasPaymentRateLimiter,
   canvasReadRateLimiter,

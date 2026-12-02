@@ -7,6 +7,7 @@ import {
   deleteMyDesignsHandler,
   exportMyDesignsPdfHandler,
   getCanvasByUuidHandler,
+  getCanvasChunkHandler,
   getCanvasGridHandler,
   getCanvasPreviewHandler,
   getMyDesignPreviewHandler,
@@ -17,7 +18,12 @@ import {
   updateMyDesignMetadataHandler,
   voteCanvasPlacementHandler,
 } from '../controllers/canvas.controller.js';
-import { canvasEventRateLimiter, canvasPaymentRateLimiter, canvasReadRateLimiter } from '../middlewares/rate-limit.middleware.js';
+import {
+  canvasChunkRateLimiter,
+  canvasEventRateLimiter,
+  canvasPaymentRateLimiter,
+  canvasReadRateLimiter,
+} from '../middlewares/rate-limit.middleware.js';
 import multer from 'multer';
 import { requireAuth } from '../middlewares/auth.middleware.js';
 import { Router, type NextFunction, type Request, type Response } from 'express';
@@ -76,6 +82,12 @@ function handleCanvasLogoUpload(req: Request, res: Response, next: NextFunction)
   });
 }
 
+router.get('/canvases/my-publications', canvasReadRateLimiter, requireAuth, asyncHandler(listMyDesignsHandler));
+router.post('/canvases/my-publications/report-pdf', canvasReadRateLimiter, requireAuth, asyncHandler(exportMyDesignsPdfHandler));
+router.get('/canvases/my-publications/:placementUuid/preview', canvasReadRateLimiter, requireAuth, asyncHandler(getMyDesignPreviewHandler));
+router.patch('/canvases/my-publications/:placementUuid', canvasPaymentRateLimiter, requireAuth, asyncHandler(updateMyDesignMetadataHandler));
+router.delete('/canvases/my-publications', canvasPaymentRateLimiter, requireAuth, asyncHandler(deleteMyDesignsHandler));
+
 router.get('/canvases/my-designs', canvasReadRateLimiter, requireAuth, asyncHandler(listMyDesignsHandler));
 router.post('/canvases/my-designs/report-pdf', canvasReadRateLimiter, requireAuth, asyncHandler(exportMyDesignsPdfHandler));
 router.get('/canvases/my-designs/:placementUuid/preview', canvasReadRateLimiter, requireAuth, asyncHandler(getMyDesignPreviewHandler));
@@ -87,6 +99,7 @@ router.post('/canvases/placements/:placementUuid/vote', canvasEventRateLimiter, 
 router.get('/canvases', canvasReadRateLimiter, asyncHandler(listCanvasesHandler));
 router.get('/canvases/:uuid', canvasReadRateLimiter, asyncHandler(getCanvasByUuidHandler));
 router.get('/canvases/:uuid/place-session', canvasReadRateLimiter, asyncHandler(getPlaceSessionHandler));
+router.get('/canvases/:uuid/chunks/:cx/:cy', canvasChunkRateLimiter, asyncHandler(getCanvasChunkHandler));
 router.get('/canvases/:uuid/grid', canvasReadRateLimiter, asyncHandler(getCanvasGridHandler));
 router.get('/canvases/:uuid/preview', canvasReadRateLimiter, asyncHandler(getCanvasPreviewHandler));
 router.post(

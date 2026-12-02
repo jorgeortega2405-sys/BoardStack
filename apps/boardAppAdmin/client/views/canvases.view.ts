@@ -308,6 +308,7 @@ async function createCanvasesView(): Promise<HTMLElement> {
             <input type="number" class="component-input" data-ref="input-canvas-height" min="10" max="2000" step="1" value="${escapeHtml(String(initialHeight))}" />
           </label>
         </div>
+        <p class="component-form-hint" data-ref="canvas-dimensions-hint">${escapeHtml(i18n.t('admin.canvases.field_dimensions_hint'))}</p>
 
         <label class="component-form-group">
           <span class="component-form-label">${escapeHtml(i18n.t('admin.canvases.field_price_usd'))}</span>

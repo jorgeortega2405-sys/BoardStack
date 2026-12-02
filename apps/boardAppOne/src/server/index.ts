@@ -154,6 +154,7 @@ app.get('/robots.txt', (req: Request, res: Response) => {
     'Disallow: /api/',
     'Disallow: /*/settings',
     'Disallow: /*/checkout',
+    'Disallow: /*/publications',
     'Disallow: /*/designs',
     'Disallow: /*/login',
     'Disallow: /*/register',
@@ -292,6 +293,10 @@ const ROUTE_SEO: Record<string, RouteSeo> = {
     description: 'Conoce los planes y opciones de suscripción de BoardStack para creadores y desarrolladores.',
     title: 'Planes y Precios - BoardStack',
   },
+  '/publications': {
+    description: 'Administra tus diseños de marca y mensajes secretos publicados en los lienzos y consulta sus estadísticas.',
+    title: 'Mis Publicaciones - BoardStack',
+  },
   '/register': {
     description: 'Regístrate gratis en BoardStack y disfruta de una experiencia modular avanzada.',
     title: 'Crear una Cuenta - BoardStack',
@@ -404,6 +409,11 @@ app.get('*', async (req: Request, res: Response) => {
   const remainingRoute = '/' + segments.slice(1).join('/');
   const normRoute = remainingRoute.replace(/\/+$/, '') || '/';
 
+  if (normRoute === '/designs') {
+    const queryString = req.url.includes('?') ? '?' + req.url.split('?')[1] : '';
+    return res.redirect(301, `/${lang}/publications${queryString}`);
+  }
+
   const indexData = getIndexTemplate();
   if (!indexData) {
     return res.status(404).send('BoardStack: index.html not found');
@@ -487,7 +497,7 @@ app.get('*', async (req: Request, res: Response) => {
 
     if (user) {
       html = html.replace('class="component-rail__item" data-ref="rail-item-login"', 'class="component-rail__item is-hidden" data-ref="rail-item-login"');
-      html = html.replace('class="component-rail__item is-hidden" data-ref="rail-item-designs"', 'class="component-rail__item" data-ref="rail-item-designs"');
+      html = html.replace('class="component-rail__item is-hidden" data-ref="rail-item-publications"', 'class="component-rail__item" data-ref="rail-item-publications"');
       html = html.replace('class="component-rail__user-box is-hidden" data-ref="avatar-container"', 'class="component-rail__user-box" data-ref="avatar-container"');
 
       const avatarSrc = (user.avatar_url && user.avatar_url.trim() !== '')

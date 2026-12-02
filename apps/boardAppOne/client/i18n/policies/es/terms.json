@@ -37,7 +37,7 @@
         "Cálculo de precio: el importe se calcula multiplicando la cantidad exacta de píxeles no transparentes rasterizados sobre la cuadrícula del lienzo por la tarifa vigente por píxel del lienzo seleccionado, sujeto al cargo mínimo procesable de $0.50 USD establecido por la pasarela Stripe.",
         "Asignación definitiva: los píxeles quedan formalmente asignados al confirmarse el PaymentIntent en estado succeeded, registrándose la colocación, el historial de compra y los metadatos opcionales (título y URL de destino HTTP/HTTPS).",
         "Finalización o cierre del lienzo: los administradores pueden cerrar o desactivar un lienzo en cualquier momento para nuevas compras; en lienzos cerrados ya no se admiten colocaciones adicionales, manteniéndose la exhibición de las colocaciones válidas existentes salvo moderación o finalización legal.",
-        "Eliminación voluntaria: el usuario puede eliminar sus propios diseños desde el apartado \"Mis diseños\"; dicha acción libera los píxeles ocupados, elimina el archivo en AWS S3 y no es reversible ni genera derecho a reembolso."
+        "Eliminación voluntaria: el usuario puede eliminar sus propias publicaciones desde el apartado \"Mis publicaciones\"; dicha acción libera los píxeles ocupados, elimina el archivo asociado en AWS S3 cuando corresponda y no es reversible ni genera derecho a reembolso."
       ],
       "paragraphs": [
         "Los usuarios pueden cargar un logotipo o diseño, ajustarlo en coordenadas y escala dentro de áreas libres del lienzo, y adquirir de manera permanente los píxeles que ocupa dentro de dicho lienzo mientras este permanezca activo y el diseño cumpla estos Términos."

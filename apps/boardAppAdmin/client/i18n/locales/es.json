@@ -255,6 +255,7 @@
       "field_closed": "Finalizar lienzo (bloquear nuevas compras)",
       "field_description": "Descripción (opcional)",
       "field_description_placeholder": "Describe brevemente el propósito de este lienzo...",
+      "field_dimensions_hint": "Límite para todos los tipos de lienzo: mínimo 10 × 10 px, máximo 2,000 × 2,000 px.",
       "field_height": "Alto (px)",
       "field_language": "Idioma del contenido",
       "field_name": "Nombre del lienzo",

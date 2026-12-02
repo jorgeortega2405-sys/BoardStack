@@ -123,6 +123,16 @@
   max-width: 265px;
 }
 
+.component-dropdown--full {
+  max-width: none;
+}
+
+.component-dropdown--full .component-dropdown__trigger {
+  max-width: none;
+  height: 38px;
+  padding: 0 12px;
+}
+
 .component-dropdown.is-open,
 .dropdown-wrapper.is-open {
   z-index: 2100;
@@ -252,6 +262,7 @@
 .menu-panel--dropdown {
   position: absolute;
   top: calc(100% + 6px);
+  bottom: auto;
   left: 0;
   right: 0;
   width: 100%;
@@ -267,6 +278,12 @@
   transition: opacity var(--sl-transition-medium, 0.18s ease), visibility var(--sl-transition-medium, 0.18s ease), transform var(--sl-transition-medium, 0.18s cubic-bezier(0.16, 1, 0.3, 1));
 }
 
+.component-menu--dropdown-up {
+  top: auto;
+  bottom: calc(100% + 6px);
+  transform: scale(0.96) translateY(4px);
+}
+
 .component-menu-backdrop.is-open .component-menu--dropdown,
 .component-dropdown.is-open .component-menu--dropdown,
 .component-menu--dropdown.is-open,
@@ -278,6 +295,14 @@
   visibility: visible;
   pointer-events: auto;
   transform: scale(1) translateY(0);
+}
+
+.component-menu__item-code {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
 }
 
 .component-menu__list,
@@ -407,6 +432,7 @@
   .dropdown-wrapper .menu-panel--dropdown {
     position: absolute;
     top: calc(100% + 6px);
+    bottom: auto;
     left: 0;
     right: 0;
     width: 100%;
@@ -427,6 +453,17 @@
     pointer-events: none;
     transform: scale(0.96) translateY(-4px);
     transition: opacity 0.18s ease, visibility 0.18s ease, transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .component-dropdown .component-menu--dropdown.component-menu--dropdown-up,
+  .dropdown-wrapper .menu-panel--dropdown.component-menu--dropdown-up {
+    top: auto;
+    bottom: calc(100% + 6px);
+    transform: scale(0.96) translateY(4px);
+  }
+
+  .component-menu--dropdown-up .component-menu__list--scrollable {
+    max-height: 220px;
   }
 
   .component-dropdown .component-menu--dropdown.is-open,

@@ -7,6 +7,7 @@ import {
   createSecretPixelIntent,
   deleteUserCanvasDesigns,
   generateUserDesignsAnalyticsPdf,
+  getCanvasBinaryChunkByUuid,
   getCanvasBinaryGridByUuid,
   getCanvasMetaAndPlacementsByUuid,
   getCanvasWithPixelsByUuid,
@@ -221,6 +222,45 @@ async function getCanvasGridHandler(req: Request, res: Response): Promise<void> 
   res.status(200).send(zlib.gunzipSync(grid.gzipped));
 }
 
+async function getCanvasChunkHandler(req: Request, res: Response): Promise<void> {
+  const uuid = String(req.params.uuid || '').trim();
+  if (!isValidCanvasUuid(uuid)) {
+    sendError(res, 'Invalid canvas identifier.', 400);
+    return;
+  }
+
+  const cx = Number(req.params.cx);
+  const cy = Number(req.params.cy);
+  if (!Number.isInteger(cx) || !Number.isInteger(cy) || cx < 0 || cy < 0 || cx >= 8 || cy >= 8) {
+    sendError(res, 'Invalid chunk coordinates.', 400);
+    return;
+  }
+
+  const chunk = await getCanvasBinaryChunkByUuid(uuid, cx, cy);
+  if (!chunk) {
+    sendError(res, 'Canvas chunk not found.', 404);
+    return;
+  }
+
+  res.setHeader('ETag', chunk.etag);
+  res.setHeader('Cache-Control', 'public, max-age=5, stale-while-revalidate=30');
+  res.setHeader('Vary', 'Accept-Encoding');
+  res.setHeader('Content-Type', 'application/octet-stream');
+
+  if (isEtagMatch(req.headers['if-none-match'], chunk.etag)) {
+    res.status(304).end();
+    return;
+  }
+
+  if (req.acceptsEncodings('gzip')) {
+    res.setHeader('Content-Encoding', 'gzip');
+    res.status(200).send(chunk.gzipped);
+    return;
+  }
+
+  res.status(200).send(zlib.gunzipSync(chunk.gzipped));
+}
+
 async function getCanvasPreviewHandler(req: Request, res: Response): Promise<void> {
   const uuid = String(req.params.uuid || '').trim();
   if (!isValidCanvasUuid(uuid)) {
@@ -330,6 +370,7 @@ async function createSecretPixelIntentHandler(req: Request, res: Response): Prom
     const result = await createSecretPixelIntent({
       authorName: req.body?.authorName,
       canvasUuid: uuid,
+      countryCode: req.body?.countryCode,
       ipAddress: getClientIp(req),
       isAnonymous: req.body?.isAnonymous,
       message: req.body?.message,
@@ -477,7 +518,10 @@ async function updateMyDesignMetadataHandler(req: Request, res: Response): Promi
 
   try {
     const result = await updateUserCanvasDesignMetadata({
+      authorName: req.body?.authorName,
+      countryCode: req.body?.countryCode,
       ipAddress: getClientIp(req),
+      isAnonymous: req.body?.isAnonymous,
       linkUrl: req.body?.linkUrl,
       placementUuid,
       title: req.body?.title,
@@ -540,7 +584,7 @@ async function exportMyDesignsPdfHandler(req: Request, res: Response): Promise<v
     });
 
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', 'attachment; filename="boardstack-estadisticas-disenos.pdf"');
+    res.setHeader('Content-Disposition', 'attachment; filename="boardstack-estadisticas-publicaciones.pdf"');
     res.setHeader('Cache-Control', 'no-store');
     res.status(200).send(pdfBuffer);
   } catch (err: any) {
@@ -618,6 +662,7 @@ export {
   deleteMyDesignsHandler,
   exportMyDesignsPdfHandler,
   getCanvasByUuidHandler,
+  getCanvasChunkHandler,
   getCanvasGridHandler,
   getCanvasPreviewHandler,
   getMyDesignPreviewHandler,

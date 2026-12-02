@@ -17,6 +17,7 @@ type CanvasType = 'logo' | 'place' | 'secret';
 
 interface CanvasPlacementPublic {
   author_name: string | null;
+  country_code?: string | null;
   dislikes_count: number;
   height: number;
   id: number;
@@ -76,17 +77,22 @@ type CanvasPlacementEventType = 'click' | 'hover' | 'redirect';
 
 interface UserCanvasDesignItem {
   amount_cents: number;
+  author_name: string | null;
   canvas_name: string;
   canvas_type?: CanvasType;
   canvas_uuid: string;
   click_count: number | null;
   completed_at: string | null;
+  country_code?: string | null;
   created_at: string;
   discount_percent: number;
+  dislikes_count: number;
   height: number;
   hidden_reason?: string | null;
   hover_count: number | null;
+  is_anonymous: boolean;
   is_hidden?: boolean;
+  likes_count: number;
   link_url: string | null;
   pixel_count: number;
   redirect_count: number | null;
@@ -110,6 +116,9 @@ interface DeleteUserCanvasDesignsResult {
 
 interface UpdateUserCanvasDesignResult {
   design: {
+    author_name?: string | null;
+    country_code?: string | null;
+    is_anonymous?: boolean;
     link_url: string | null;
     title: string | null;
     uuid: string;

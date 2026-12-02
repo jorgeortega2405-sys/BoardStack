@@ -8,7 +8,7 @@ function setupUserMenu(onNavigate: (path: string, addToHistory?: boolean, forceR
   const avatarContainer = document.querySelector<HTMLElement>('[data-ref="avatar-container"]');
   const railItemLogin = document.querySelector<HTMLElement>('[data-ref="rail-item-login"]');
   const railItemSettings = document.querySelector<HTMLElement>('[data-ref="rail-item-settings"]');
-  const railItemDesigns = document.querySelector<HTMLElement>('[data-ref="rail-item-designs"]');
+  const railItemPublications = document.querySelector<HTMLElement>('[data-ref="rail-item-publications"]');
   const btnLogin = document.querySelector<HTMLElement>('[data-ref="btn-rail-login"]');
 
   if (!avatarContainer || !railItemLogin) {
@@ -190,7 +190,7 @@ function setupUserMenu(onNavigate: (path: string, addToHistory?: boolean, forceR
     if (currentUser) {
       railItemLogin.classList.add('is-hidden');
       if (railItemSettings) railItemSettings.classList.add('is-hidden');
-      if (railItemDesigns) railItemDesigns.classList.remove('is-hidden');
+      if (railItemPublications) railItemPublications.classList.remove('is-hidden');
       avatarContainer.classList.remove('is-hidden');
 
       const avatarUrl = getUserAvatarUrl(currentUser, 80);
@@ -231,7 +231,7 @@ function setupUserMenu(onNavigate: (path: string, addToHistory?: boolean, forceR
       avatarContainer.classList.add('is-hidden');
       railItemLogin.classList.remove('is-hidden');
       if (railItemSettings) railItemSettings.classList.remove('is-hidden');
-      if (railItemDesigns) railItemDesigns.classList.add('is-hidden');
+      if (railItemPublications) railItemPublications.classList.add('is-hidden');
       closeMenu();
     }
   };

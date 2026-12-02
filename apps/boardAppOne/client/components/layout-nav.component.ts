@@ -9,10 +9,10 @@ import type {
 } from '../types/canvas.types.js';
 import { createCanvasView } from '../views/canvas.view.js';
 import { createCheckoutView } from '../views/checkout.view.js';
-import { createDesignsView } from '../views/designs.view.js';
 import { createForgotPasswordView, createLoginView, createRegisterView, createResetPasswordView } from '../views/auth.view.js';
 import { createHomeView } from '../views/home.view.js';
 import { createPricingView } from '../views/pricing.view.js';
+import { createPublicationsView } from '../views/publications.view.js';
 import {
   createSettingsAccessibilityView,
   createSettingsAccountView,
@@ -22,9 +22,10 @@ import {
   createSettingsSecurityView,
 } from '../views/settings.view.js';
 import { currentUser, fetchCurrentUser, getCachedPreferences, onAuthChange } from '../services/api.service.js';
-import { escapeHtml, runViewCleanups, setupSheetDragToDismiss } from '../utils/dom.util.js';
+import { escapeHtml, runViewCleanups, setupDropdown, setupSheetDragToDismiss, type DropdownController } from '../utils/dom.util.js';
 import { finishNavigationProgress, startNavigationProgress } from '../services/navigation-progress.service.js';
 import { formatUnitUsdFromCents, formatUsdFromCents } from '../utils/canvas-pricing.util.js';
+import { getCountryDisplayName, getCountryOptions, normalizeCountryCode } from '../utils/countries.util.js';
 import type { HelpSection } from '../views/help.view.js';
 import { i18n, t } from '../i18n/i18n.service.js';
 import { renderIcons } from '../services/icon.service.js';
@@ -35,7 +36,7 @@ import { themeService } from '../services/theme.service.js';
 interface RouteConfig {
   canvasUuid?: string;
   path: string;
-  railId: 'designs' | 'help' | 'home' | 'login' | 'settings';
+  railId: 'help' | 'home' | 'login' | 'publications' | 'settings';
   titleKey: string;
 }
 
@@ -43,7 +44,6 @@ const ROUTES: Record<string, RouteConfig> = {
   '/': { path: '/', railId: 'home', titleKey: 'seo.home_title' },
   '/account': { path: '/account', railId: 'login', titleKey: 'seo.account_title' },
   '/checkout': { path: '/checkout', railId: 'home', titleKey: 'checkout.title' },
-  '/designs': { path: '/designs', railId: 'designs', titleKey: 'seo.designs_title' },
   '/forgot-password': { path: '/forgot-password', railId: 'login', titleKey: 'seo.forgot_password_title' },
   '/help': { path: '/help', railId: 'help', titleKey: 'seo.terms_title' },
   '/help/cookies': { path: '/help/cookies', railId: 'help', titleKey: 'seo.cookies_title' },
@@ -54,6 +54,7 @@ const ROUTES: Record<string, RouteConfig> = {
   '/help/terms': { path: '/help/terms', railId: 'help', titleKey: 'seo.terms_title' },
   '/login': { path: '/login', railId: 'login', titleKey: 'seo.login_title' },
   '/pricing': { path: '/pricing', railId: 'home', titleKey: 'seo.pricing_title' },
+  '/publications': { path: '/publications', railId: 'publications', titleKey: 'seo.publications_title' },
   '/register': { path: '/register', railId: 'login', titleKey: 'seo.register_title' },
   '/reset-password': { path: '/reset-password', railId: 'login', titleKey: 'seo.reset_password_title' },
   '/settings': { path: '/settings/account', railId: 'login', titleKey: 'seo.account_title' },
@@ -86,6 +87,7 @@ class LayoutNavController {
   private navigationSeq = 0;
   private placeDrawerHandlers: PlaceDrawerHandlers | null = null;
   private placeDrawerState: PlaceDrawerState | null = null;
+  private secretCountryDropdown: DropdownController | null = null;
   private secretDrawerHandlers: SecretPixelDrawerHandlers | null = null;
   private secretDrawerState: SecretPixelDrawerState | null = null;
   private sidebarEl: HTMLElement | null = null;
@@ -248,7 +250,7 @@ class LayoutNavController {
     }
 
     const railHome = document.querySelector<HTMLElement>('[data-ref="rail-item-home"]');
-    const railDesigns = document.querySelector<HTMLElement>('[data-ref="rail-item-designs"]');
+    const railPublications = document.querySelector<HTMLElement>('[data-ref="rail-item-publications"]');
     const railHelp = document.querySelector<HTMLElement>('[data-ref="rail-item-help"]');
     const railSettings = document.querySelector<HTMLElement>('[data-ref="rail-item-settings"]');
     const railLogin = document.querySelector<HTMLElement>('[data-ref="rail-item-login"]');
@@ -260,11 +262,11 @@ class LayoutNavController {
       void this.navigate('/');
     });
 
-    railDesigns?.addEventListener('click', (e: MouseEvent) => {
+    railPublications?.addEventListener('click', (e: MouseEvent) => {
       e.preventDefault();
       this.currentDrawerMode = 'general';
       this.setDrawerOpen(false);
-      void this.navigate('/designs');
+      void this.navigate('/publications');
     });
 
     railHelp?.addEventListener('click', (e: MouseEvent) => {
@@ -329,7 +331,11 @@ class LayoutNavController {
       cleanPath = '/login';
     }
 
-    if (cleanPath === '/designs' && !currentUser) {
+    if (cleanPath === '/designs') {
+      cleanPath = '/publications';
+    }
+
+    if (cleanPath === '/publications' && !currentUser) {
       cleanPath = '/login';
     }
 
@@ -447,8 +453,8 @@ class LayoutNavController {
           let nextView: HTMLElement | null = null;
           if (targetRoute.path === '/') {
             nextView = await createHomeView((p) => this.navigate(p));
-          } else if (targetRoute.path === '/designs') {
-            nextView = await createDesignsView((p) => this.navigate(p));
+          } else if (targetRoute.path === '/publications') {
+            nextView = await createPublicationsView((p) => this.navigate(p));
           } else if (targetRoute.canvasUuid) {
             nextView = await createCanvasView(targetRoute.canvasUuid, (p) => this.navigate(p));
           } else if (targetRoute.path.startsWith('/settings')) {
@@ -504,7 +510,7 @@ class LayoutNavController {
     }
   }
 
-  private updateRailActiveState(activeId: 'designs' | 'help' | 'home' | 'login' | 'settings'): void {
+  private updateRailActiveState(activeId: 'help' | 'home' | 'login' | 'publications' | 'settings'): void {
     const railItems = document.querySelectorAll<HTMLElement>('.component-rail__item');
     railItems.forEach((item) => {
       const id = item.getAttribute('data-rail-id');
@@ -599,31 +605,9 @@ class LayoutNavController {
           <div class="component-drawer__field-head">
             <span class="component-drawer__field-label">${escapeHtml(t('canvas.place_palette_label'))}</span>
           </div>
-          <div class="component-palette-selected-row" data-ref="place-selected-row">
-            <span class="component-palette-selected-dot" data-ref="place-selected-dot" data-color-index="0"></span>
-            <span data-ref="place-selected-name"></span>
-          </div>
           <div class="component-palette-grid" data-ref="place-palette-grid">
             ${swatchesHtml}
           </div>
-        </div>
-        <div class="component-drawer__meta-list" data-ref="drawer-place-meta-list">
-          <div class="component-drawer__meta-row">
-            <span class="component-drawer__meta-label">${escapeHtml(t('canvas.place_batch_info'))}</span>
-            <span class="component-drawer__meta-value" data-ref="drawer-place-batch-val"></span>
-          </div>
-          <div class="component-drawer__meta-row">
-            <span class="component-drawer__meta-label">${escapeHtml(t('canvas.place_recharge_label'))}</span>
-            <span class="component-drawer__meta-value" data-ref="drawer-place-recharge-val"></span>
-          </div>
-        </div>
-        <p class="component-drawer__hint" data-ref="drawer-place-pro-hint">${escapeHtml(
-          t('canvas.place_pro_hint', { freeMax: 5, freeSec: 45, proMax: 15, proSec: 15 })
-        )}</p>
-        <div class="component-drawer__actions" data-ref="drawer-place-actions">
-          <button type="button" class="component-button component-button--h34 component-button--w-full" data-ref="btn-place-drawer-clear">
-            ${escapeHtml(t('canvas.place_clear_selection'))}
-          </button>
         </div>
       `;
 
@@ -636,33 +620,6 @@ class LayoutNavController {
           }
         });
       });
-
-      const clearBtn = panelEl.querySelector<HTMLButtonElement>('[data-ref="btn-place-drawer-clear"]');
-      clearBtn?.addEventListener('click', () => {
-        this.placeDrawerHandlers?.onClearSelection();
-      });
-    }
-
-    const selectedDot = panelEl.querySelector<HTMLElement>('[data-ref="place-selected-dot"]');
-    const selectedNameEl = panelEl.querySelector<HTMLElement>('[data-ref="place-selected-name"]');
-    const batchValEl = panelEl.querySelector<HTMLElement>('[data-ref="drawer-place-batch-val"]');
-    const rechargeValEl = panelEl.querySelector<HTMLElement>('[data-ref="drawer-place-recharge-val"]');
-    const clearBtn = panelEl.querySelector<HTMLButtonElement>('[data-ref="btn-place-drawer-clear"]');
-
-    if (selectedDot) {
-      selectedDot.setAttribute('data-color-index', String(state.selectedColorIndex));
-    }
-    if (selectedNameEl) {
-      selectedNameEl.textContent = t(`canvas.place_color_${state.selectedColorIndex}`);
-    }
-    if (batchValEl) {
-      batchValEl.textContent = `${state.available} / ${state.max}`;
-    }
-    if (rechargeValEl) {
-      rechargeValEl.textContent = t('canvas.place_recharge_value', { seconds: state.rechargeSeconds });
-    }
-    if (clearBtn) {
-      clearBtn.disabled = state.selectedCount === 0;
     }
 
     panelEl.querySelectorAll<HTMLButtonElement>('.component-palette-swatch').forEach((btn) => {
@@ -674,6 +631,10 @@ class LayoutNavController {
   private syncSecretDrawerPanel(panelEl: HTMLElement): void {
     const state = this.secretDrawerState;
     if (!state) {
+      if (this.secretCountryDropdown) {
+        this.secretCountryDropdown.destroy();
+        this.secretCountryDropdown = null;
+      }
       if (this.isCanvasClosed) {
         panelEl.innerHTML = `<p class="component-drawer__hint" data-ref="drawer-canvas-closed-notice">${escapeHtml(t('canvas.closed_drawer_notice'))}</p>`;
       } else {
@@ -689,12 +650,20 @@ class LayoutNavController {
       warningText = t('canvas.secret_no_image_error');
     } else if (state.isOccupied) {
       warningText = t('canvas.secret_pixel_occupied');
-    } else if (!state.message.trim() || state.message.trim().length > maxLen) {
-      warningText = t('canvas.secret_message_required', { max: maxLen.toLocaleString() });
+    } else if (state.message.trim().length > maxLen) {
+      warningText = t('canvas.secret_message_too_long', { max: maxLen.toLocaleString() });
     }
 
     const hasSecretForm = Boolean(panelEl.querySelector('[data-ref="drawer-secret-meta-list"]'));
     if (!hasSecretForm) {
+      if (this.secretCountryDropdown) {
+        this.secretCountryDropdown.destroy();
+        this.secretCountryDropdown = null;
+      }
+
+      const activeCountryCode = normalizeCountryCode(state.countryCode);
+      const activeCountryLabel = getCountryDisplayName(activeCountryCode, i18n.getLanguage());
+
       panelEl.innerHTML = `
         <div class="component-drawer__meta-list" data-ref="drawer-secret-meta-list">
           <div class="component-drawer__meta-row">
@@ -723,6 +692,28 @@ class LayoutNavController {
             <span class="component-drawer__field-label">${escapeHtml(t('canvas.secret_author_label'))}</span>
             <input type="text" class="component-drawer__input" data-ref="input-secret-author" maxlength="60" placeholder="${escapeHtml(t('canvas.secret_author_placeholder'))}" />
           </label>
+          <div class="component-drawer__field" data-ref="secret-country-field">
+            <span class="component-drawer__field-label">${escapeHtml(t('canvas.secret_country_label'))}</span>
+            <div class="component-dropdown component-dropdown--full dropdown-wrapper" data-ref="dropdown-wrapper-secret-country">
+              <button type="button" class="component-dropdown__trigger dropdown-trigger" data-ref="btn-trigger-secret-country" aria-label="${escapeHtml(t('canvas.secret_country_label'))}">
+                <div class="component-dropdown__trigger-left dropdown-trigger__left">
+                  <svg class="component-icon component-dropdown__trigger-icon dropdown-trigger__icon" aria-hidden="true"><use href="/icons.svg#language"></use></svg>
+                  <span class="component-dropdown__trigger-text dropdown-trigger__text" data-ref="secret-country-selected-text">${escapeHtml(activeCountryLabel)}</span>
+                </div>
+                <svg class="component-icon component-dropdown__trigger-chevron dropdown-trigger__chevron" aria-hidden="true"><use href="/icons.svg#expand_more"></use></svg>
+              </button>
+              <div class="component-menu-backdrop dropdown-backdrop" data-ref="dropdown-backdrop-secret-country">
+                <div class="component-menu component-menu--dropdown component-menu--dropdown-up component-menu--w-full component-menu--h-auto menu-panel menu-panel--dropdown menu-panel--w-full menu-panel--h-auto" data-ref="dropdown-menu-secret-country">
+                  <div class="component-menu__search menu-panel__search" data-ref="search-wrapper-secret-country">
+                    <svg class="component-icon component-menu__search-icon menu-panel__search-icon" aria-hidden="true"><use href="/icons.svg#search"></use></svg>
+                    <input class="component-menu__search-input menu-panel__search-input" data-ref="input-search-secret-country" placeholder="${escapeHtml(t('canvas.secret_country_search'))}" type="text" maxlength="50" autocomplete="off" />
+                  </div>
+                  <div class="component-menu__list component-menu__list--scrollable menu-panel__list menu-panel__list--scrollable" data-ref="list-secret-countries"></div>
+                  <div class="component-menu__empty menu-panel__empty is-hidden" data-ref="empty-secret-countries">${escapeHtml(t('canvas.secret_country_empty'))}</div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
         <div class="component-banner component-banner--danger is-hidden" data-ref="drawer-secret-error"></div>
         <p class="component-drawer__hint component-drawer__hint--warn is-hidden" data-ref="drawer-secret-auth-hint">${escapeHtml(t('canvas.login_required_hint'))}</p>
@@ -739,16 +730,82 @@ class LayoutNavController {
       const messageInput = panelEl.querySelector<HTMLTextAreaElement>('[data-ref="input-secret-message"]');
       const anonInput = panelEl.querySelector<HTMLInputElement>('[data-ref="input-secret-anonymous"]');
       const authorInput = panelEl.querySelector<HTMLInputElement>('[data-ref="input-secret-author"]');
+      const countryWrapper = panelEl.querySelector<HTMLElement>('[data-ref="dropdown-wrapper-secret-country"]');
+      const countryListEl = panelEl.querySelector<HTMLElement>('[data-ref="list-secret-countries"]');
+      const countrySearchEl = panelEl.querySelector<HTMLInputElement>('[data-ref="input-search-secret-country"]');
+      const countryEmptyEl = panelEl.querySelector<HTMLElement>('[data-ref="empty-secret-countries"]');
+      const countryTextEl = panelEl.querySelector<HTMLElement>('[data-ref="secret-country-selected-text"]');
       const buyBtn = panelEl.querySelector<HTMLButtonElement>('[data-ref="btn-secret-buy-pixel"]');
       const clearBtn = panelEl.querySelector<HTMLButtonElement>('[data-ref="btn-secret-clear"]');
+
+      let currentCountryCode = activeCountryCode;
 
       const emitChange = () => {
         this.secretDrawerHandlers?.onSecretFormChange({
           authorName: authorInput?.value || '',
+          countryCode: currentCountryCode,
           isAnonymous: Boolean(anonInput?.checked),
           message: messageInput?.value || '',
         });
       };
+
+      const renderCountryOptions = (filter = '') => {
+        if (!countryListEl) return;
+        const cleanFilter = filter
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .trim();
+        const options = getCountryOptions(i18n.getLanguage()).filter(
+          (opt) => !cleanFilter || opt.searchKey.includes(cleanFilter)
+        );
+        if (countryEmptyEl) {
+          countryEmptyEl.classList.toggle('is-hidden', options.length > 0);
+        }
+        countryListEl.innerHTML = options
+          .map((opt) => {
+            const isActive = opt.code === currentCountryCode;
+            const codeBadgeHtml = opt.code
+              ? `<span class="component-menu__item-code">${escapeHtml(opt.code)}</span>`
+              : '';
+            return `
+              <button type="button" class="component-menu__item menu-item${isActive ? ' is-active' : ''}" data-value="${escapeHtml(opt.code)}">
+                <svg class="component-icon component-menu__item-icon menu-item__icon" aria-hidden="true"><use href="/icons.svg#language"></use></svg>
+                <span class="component-menu__item-text menu-item__text">${escapeHtml(opt.name)}</span>
+                ${codeBadgeHtml}
+              </button>
+            `;
+          })
+          .join('');
+        renderIcons(countryListEl);
+      };
+
+      renderCountryOptions();
+
+      countrySearchEl?.addEventListener('input', () => {
+        renderCountryOptions(countrySearchEl.value);
+      });
+
+      this.secretCountryDropdown = setupDropdown(countryWrapper, {
+        onClose: () => {
+          if (countrySearchEl) {
+            countrySearchEl.value = '';
+          }
+          renderCountryOptions();
+        },
+        onOpen: () => {
+          currentCountryCode = normalizeCountryCode(this.secretDrawerState?.countryCode);
+          renderCountryOptions(countrySearchEl?.value || '');
+        },
+        onSelect: (val) => {
+          const nextCode = normalizeCountryCode(val);
+          currentCountryCode = nextCode;
+          if (countryTextEl) {
+            countryTextEl.textContent = getCountryDisplayName(nextCode, i18n.getLanguage());
+          }
+          emitChange();
+        },
+      });
 
       messageInput?.addEventListener('input', emitChange);
       anonInput?.addEventListener('change', emitChange);
@@ -774,6 +831,7 @@ class LayoutNavController {
     const anonInputEl = panelEl.querySelector<HTMLInputElement>('[data-ref="input-secret-anonymous"]');
     const authorFieldEl = panelEl.querySelector<HTMLElement>('[data-ref="secret-author-field"]');
     const authorInputEl = panelEl.querySelector<HTMLInputElement>('[data-ref="input-secret-author"]');
+    const countrySelectedEl = panelEl.querySelector<HTMLElement>('[data-ref="secret-country-selected-text"]');
     const errorEl = panelEl.querySelector<HTMLElement>('[data-ref="drawer-secret-error"]');
     const authHintEl = panelEl.querySelector<HTMLElement>('[data-ref="drawer-secret-auth-hint"]');
     const buyBtnEl = panelEl.querySelector<HTMLButtonElement>('[data-ref="btn-secret-buy-pixel"]');
@@ -811,6 +869,9 @@ class LayoutNavController {
     }
     if (authorInputEl && document.activeElement !== authorInputEl) {
       authorInputEl.value = state.authorName;
+    }
+    if (countrySelectedEl) {
+      countrySelectedEl.textContent = getCountryDisplayName(state.countryCode, i18n.getLanguage());
     }
     if (errorEl) {
       if (warningText) {
@@ -1376,7 +1437,7 @@ class LayoutNavController {
     }
     switch (path) {
       case '/': return t('seo.home_title');
-      case '/designs': return t('seo.designs_title');
+      case '/publications': return t('seo.publications_title');
       case '/settings/account': return t('seo.account_title');
       case '/settings/security': return t('seo.security_title');
       case '/settings/accessibility': return t('seo.accessibility_title');
@@ -1406,7 +1467,7 @@ class LayoutNavController {
     }
     switch (path) {
       case '/': return t('seo.home_description');
-      case '/designs': return t('seo.designs_description');
+      case '/publications': return t('seo.publications_description');
       case '/pricing': return t('seo.pricing_description');
       case '/help':
       case '/help/terms': return t('seo.terms_description');

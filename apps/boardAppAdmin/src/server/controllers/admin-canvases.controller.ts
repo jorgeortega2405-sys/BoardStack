@@ -28,6 +28,7 @@ const DEFAULT_CANVAS_BACKGROUND = '#FFFFFF';
 const LANG_CODE_REGEX = /^[a-z]{2,5}$/i;
 const MAX_DIMENSION = 2000;
 const MAX_PRICE_CENTS = 100000;
+const MAX_TOTAL_PIXELS = 4000000;
 const MIN_DIMENSION = 10;
 const MIN_PRICE_CENTS = 1;
 
@@ -219,6 +220,11 @@ async function invalidateCanvasCache(canvasUuid?: string): Promise<void> {
         `${CANVAS_CACHE_PREVIEW_PREFIX}${canvasUuid}`,
         `${CANVAS_CACHE_SECRET_RGB_PREFIX}${canvasUuid}`
       );
+      for (let cy = 0; cy < 8; cy += 1) {
+        for (let cx = 0; cx < 8; cx += 1) {
+          keys.push(`canvas:chunk:v1:${canvasUuid}:${cx}:${cy}`);
+        }
+      }
     }
     await redis.del(...keys);
   } catch {}
@@ -344,8 +350,8 @@ async function createAdminCanvasHandler(req: Request, res: Response): Promise<vo
     const description = parseCanvasDescription(req.body?.description);
     const width = parseDimension(req.body?.width);
     const height = parseDimension(req.body?.height);
-    if (width === null || height === null) {
-      sendError(res, 'Width and height must be integers between 10 and 2000.', 400);
+    if (width === null || height === null || width * height > MAX_TOTAL_PIXELS) {
+      sendError(res, 'Width and height must be integers between 10 and 2000 for all canvas types.', 400);
       return;
     }
 
@@ -505,8 +511,8 @@ async function updateAdminCanvasHandler(req: Request, res: Response): Promise<vo
 
     const width = req.body?.width !== undefined ? parseDimension(req.body.width) : Number(existing.width);
     const height = req.body?.height !== undefined ? parseDimension(req.body.height) : Number(existing.height);
-    if (width === null || height === null) {
-      sendError(res, 'Width and height must be integers between 10 and 2000.', 400);
+    if (width === null || height === null || width * height > MAX_TOTAL_PIXELS) {
+      sendError(res, 'Width and height must be integers between 10 and 2000 for all canvas types.', 400);
       return;
     }
 
@@ -964,7 +970,7 @@ async function uploadAdminCanvasSecretImageHandler(req: Request, res: Response):
       allowedMimeTypes: ['image/png'],
       body: req.body,
       folder: `secret-canvases/${uuid}`,
-      maxSizeBytes: 15 * 1024 * 1024,
+      maxSizeBytes: 20 * 1024 * 1024,
       originalName: 'secret-image.png',
     });
 
