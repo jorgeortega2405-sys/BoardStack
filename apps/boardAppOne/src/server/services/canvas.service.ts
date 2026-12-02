@@ -60,6 +60,8 @@ const DEFAULT_CANVAS_LANGUAGE = 'es';
 const DEFAULT_PRICE_PER_PIXEL_CENTS = 50;
 const HEX_COLOR_REGEX = /^#[0-9a-f]{6}$/i;
 const MAX_PLACEMENT_PIXELS = 100000;
+const MAX_SECRET_MESSAGE_LENGTH_FREE = 500;
+const MAX_SECRET_MESSAGE_LENGTH_PRO = 2500;
 const MAX_SECRET_RGB_MEMORY_ENTRIES = 3;
 const MAX_STRIPE_CENTS = 99999900;
 const MIN_STRIPE_CENTS = 50;
@@ -133,7 +135,7 @@ function normalizeSecretAuthorName(raw: unknown): string | null {
 
 function normalizeSecretMessage(raw: unknown): string {
   if (typeof raw !== 'string') return '';
-  return raw.replace(/[\0\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return raw.replace(/\0/g, '').replace(/\r\n?/g, '\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 function resolveCanvasType(raw: unknown): CanvasType {
@@ -1430,8 +1432,11 @@ async function createSecretPixelIntent(params: {
   if (!normalizedMessage) {
     throw new CanvasPlacementError('A message is required for secret pixels.', 'MESSAGE_REQUIRED', 400);
   }
-  if (normalizedMessage.length > 280) {
-    throw new CanvasPlacementError('Message exceeds the maximum 280 characters.', 'MESSAGE_TOO_LONG', 400);
+  const subInfo = await getUserSubscriptionInfo(params.userId);
+  const isPro = Boolean(subInfo.is_active && subInfo.tier === 'pro');
+  const maxMessageLength = isPro ? MAX_SECRET_MESSAGE_LENGTH_PRO : MAX_SECRET_MESSAGE_LENGTH_FREE;
+  if (normalizedMessage.length > maxMessageLength) {
+    throw new CanvasPlacementError(`Message exceeds the maximum ${maxMessageLength} characters.`, 'MESSAGE_TOO_LONG', 400);
   }
 
   const requestedAnonymous = Boolean(params.isAnonymous);
@@ -2549,7 +2554,8 @@ async function listUserCanvasDesigns(userId: number): Promise<UserCanvasDesignsR
        p.created_at,
        p.completed_at,
        c.uuid AS canvas_uuid,
-       c.name AS canvas_name
+       c.name AS canvas_name,
+       c.canvas_type AS canvas_type
      FROM canvas_placements p
      INNER JOIN canvases c ON c.id = p.canvas_id
      WHERE p.user_id = ? AND p.status = ?
@@ -2560,6 +2566,7 @@ async function listUserCanvasDesigns(userId: number): Promise<UserCanvasDesignsR
   const designs: UserCanvasDesignItem[] = rows.map((row) => ({
     amount_cents: Number(row.amount_cents) || 0,
     canvas_name: String(row.canvas_name || ''),
+    canvas_type: resolveCanvasType(row.canvas_type),
     canvas_uuid: String(row.canvas_uuid || ''),
     click_count: isPro ? Number(row.click_count) || 0 : null,
     completed_at: row.completed_at ? String(row.completed_at) : null,
@@ -2764,11 +2771,8 @@ async function updateUserCanvasDesignMetadata(params: {
     throw new CanvasPlacementError('An active BoardStack Pro subscription is required to edit design details.', 'PRO_REQUIRED', 403);
   }
 
-  const normalizedTitle = normalizePlacementTitle(params.title);
-  const normalizedLinkUrl = normalizePlacementLinkUrl(params.linkUrl);
-
   const [rows] = await appPool.execute<RowDataPacket[]>(
-    `SELECT p.id, p.uuid, p.canvas_id, p.is_hidden, c.uuid AS canvas_uuid
+    `SELECT p.id, p.uuid, p.canvas_id, p.author_name, p.is_hidden, c.uuid AS canvas_uuid, c.canvas_type
      FROM canvas_placements p
      INNER JOIN canvases c ON c.id = p.canvas_id
      WHERE p.uuid = ? AND p.user_id = ? AND p.status = ?
@@ -2784,13 +2788,42 @@ async function updateUserCanvasDesignMetadata(params: {
     throw new CanvasPlacementError('Hidden designs cannot be edited while moderated.', 'DESIGN_HIDDEN', 403);
   }
 
-  await moderateDesignMetadata({
-    canvasId: Number(rows[0].canvas_id),
-    ipAddress: params.ipAddress || '',
-    linkUrl: normalizedLinkUrl,
-    title: normalizedTitle,
-    userId: params.userId,
-  });
+  const isSecretPlacement = resolveCanvasType(rows[0].canvas_type) === 'secret';
+  let normalizedTitle: string | null = null;
+  let normalizedLinkUrl: string | null = null;
+
+  if (isSecretPlacement) {
+    const cleanSecretMessage = normalizeSecretMessage(params.title);
+    if (!cleanSecretMessage) {
+      throw new CanvasPlacementError('A message is required for secret pixels.', 'MESSAGE_REQUIRED', 400);
+    }
+    if (cleanSecretMessage.length > MAX_SECRET_MESSAGE_LENGTH_PRO) {
+      throw new CanvasPlacementError(
+        `Message exceeds the maximum ${MAX_SECRET_MESSAGE_LENGTH_PRO} characters.`,
+        'MESSAGE_TOO_LONG',
+        400
+      );
+    }
+    normalizedTitle = cleanSecretMessage;
+    normalizedLinkUrl = null;
+    await moderateSecretPixelText({
+      authorName: rows[0].author_name ? String(rows[0].author_name) : null,
+      canvasId: Number(rows[0].canvas_id),
+      ipAddress: params.ipAddress || '',
+      message: cleanSecretMessage,
+      userId: params.userId,
+    });
+  } else {
+    normalizedTitle = normalizePlacementTitle(params.title);
+    normalizedLinkUrl = normalizePlacementLinkUrl(params.linkUrl);
+    await moderateDesignMetadata({
+      canvasId: Number(rows[0].canvas_id),
+      ipAddress: params.ipAddress || '',
+      linkUrl: normalizedLinkUrl,
+      title: normalizedTitle,
+      userId: params.userId,
+    });
+  }
 
   await appPool.execute(
     'UPDATE canvas_placements SET title = ?, link_url = ? WHERE id = ?',

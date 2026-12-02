@@ -561,13 +561,15 @@ class LayoutNavController {
       return;
     }
 
+    const maxLen = Math.max(1, state.maxMessageLength || 500);
+
     let warningText = '';
     if (!state.hasSecretImage) {
       warningText = t('canvas.secret_no_image_error');
     } else if (state.isOccupied) {
       warningText = t('canvas.secret_pixel_occupied');
-    } else if (!state.message.trim() || state.message.trim().length > 280) {
-      warningText = t('canvas.secret_message_required');
+    } else if (!state.message.trim() || state.message.trim().length > maxLen) {
+      warningText = t('canvas.secret_message_required', { max: maxLen.toLocaleString() });
     }
 
     const hasSecretForm = Boolean(panelEl.querySelector('[data-ref="drawer-secret-meta-list"]'));
@@ -587,9 +589,10 @@ class LayoutNavController {
           <label class="component-drawer__field">
             <span class="component-drawer__field-head">
               <span class="component-drawer__field-label">${escapeHtml(t('canvas.secret_message_label'))}</span>
-              <span class="component-drawer__char-count" data-ref="secret-message-count">0 / 280</span>
+              <span class="component-drawer__char-count" data-ref="secret-message-count">0 / ${escapeHtml(maxLen.toLocaleString())}</span>
             </span>
-            <textarea class="component-drawer__textarea" data-ref="input-secret-message" maxlength="280" placeholder="${escapeHtml(t('canvas.secret_message_placeholder'))}"></textarea>
+            <textarea class="component-drawer__textarea" data-ref="input-secret-message" maxlength="${maxLen}" placeholder="${escapeHtml(t('canvas.secret_message_placeholder'))}"></textarea>
+            <p class="component-drawer__hint is-hidden" data-ref="secret-pro-limit-hint"></p>
           </label>
           <label class="component-drawer__checkbox-row">
             <input type="checkbox" class="component-checkbox" data-ref="input-secret-anonymous" />
@@ -646,6 +649,7 @@ class LayoutNavController {
     const priceEl = panelEl.querySelector<HTMLElement>('[data-ref="drawer-secret-price-val"]');
     const msgInput = panelEl.querySelector<HTMLTextAreaElement>('[data-ref="input-secret-message"]');
     const msgCountEl = panelEl.querySelector<HTMLElement>('[data-ref="secret-message-count"]');
+    const proHintEl = panelEl.querySelector<HTMLElement>('[data-ref="secret-pro-limit-hint"]');
     const anonInputEl = panelEl.querySelector<HTMLInputElement>('[data-ref="input-secret-anonymous"]');
     const authorFieldEl = panelEl.querySelector<HTMLElement>('[data-ref="secret-author-field"]');
     const authorInputEl = panelEl.querySelector<HTMLInputElement>('[data-ref="input-secret-author"]');
@@ -659,11 +663,24 @@ class LayoutNavController {
     if (priceEl) {
       priceEl.textContent = `USD ${formatUsdFromCents(state.amountCents)}`;
     }
-    if (msgInput && document.activeElement !== msgInput) {
-      msgInput.value = state.message;
+    if (msgInput) {
+      msgInput.maxLength = maxLen;
+      if (document.activeElement !== msgInput) {
+        msgInput.value = state.message;
+      }
     }
     if (msgCountEl) {
-      msgCountEl.textContent = `${state.message.length} / 280`;
+      msgCountEl.textContent = `${state.message.length.toLocaleString()} / ${maxLen.toLocaleString()}`;
+      msgCountEl.classList.toggle('is-over-limit', state.message.trim().length > maxLen);
+    }
+    if (proHintEl) {
+      if (!state.isPro) {
+        proHintEl.textContent = t('canvas.secret_pro_limit_hint', { proMax: (2500).toLocaleString() });
+        proHintEl.classList.remove('is-hidden');
+      } else {
+        proHintEl.textContent = '';
+        proHintEl.classList.add('is-hidden');
+      }
     }
     if (anonInputEl) {
       anonInputEl.checked = state.isAnonymous;

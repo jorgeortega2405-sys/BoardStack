@@ -23,6 +23,11 @@ function formatShortUrl(urlStr: string): string {
   }
 }
 
+function formatShortMessagePreview(raw: string): string {
+  const compact = raw.replace(/\s+/g, ' ').trim();
+  return compact.length > 100 ? `${compact.slice(0, 99).trimEnd()}…` : compact;
+}
+
 function isValidOptionalWebUrl(raw: string): boolean {
   const trimmed = raw.trim();
   if (!trimmed) return true;
@@ -176,7 +181,7 @@ async function createDesignsView(navigate?: (path: string) => void): Promise<HTM
     const rowsHtml = designs
       .map((d) => {
         const isSelected = selectedUuids.has(d.uuid);
-        const titleText = d.title ? escapeHtml(d.title) : escapeHtml(i18n.t('designs.no_title'));
+        const titleText = d.title ? escapeHtml(formatShortMessagePreview(d.title)) : escapeHtml(i18n.t('designs.no_title'));
         const hiddenBadgeHtml = d.is_hidden
           ? ` <span class="component-badge component-badge--warning component-badge--pill" data-ref="design-hidden-badge">${escapeHtml(i18n.t('designs.status_hidden'))}</span>`
           : '';
@@ -351,7 +356,23 @@ async function createDesignsView(navigate?: (path: string) => void): Promise<HTM
       return;
     }
 
-    const bodyHtml = `
+    const isSecretPlacement = selectedDesign.canvas_type === 'secret';
+
+    const bodyHtml = isSecretPlacement
+      ? `
+      <div class="component-form" data-ref="edit-design-form">
+        <label class="component-form__field">
+          <span class="component-form__label">${escapeHtml(i18n.t('canvas.secret_message_label'))}</span>
+          <textarea
+            class="component-drawer__textarea"
+            data-ref="input-edit-design-title"
+            maxlength="2500"
+            placeholder="${escapeHtml(i18n.t('canvas.secret_message_placeholder'))}"
+          >${escapeHtml(selectedDesign.title || '')}</textarea>
+        </label>
+      </div>
+    `
+      : `
       <div class="component-form" data-ref="edit-design-form">
         <label class="component-form__field">
           <span class="component-form__label">${escapeHtml(i18n.t('canvas.title_label'))}</span>
@@ -385,12 +406,17 @@ async function createDesignsView(navigate?: (path: string) => void): Promise<HTM
       confirmText: i18n.t('common.save'),
       description: i18n.t('designs.edit_modal_desc'),
       onConfirm: async () => {
-        const titleEl = modal.backdrop.querySelector<HTMLInputElement>('[data-ref="input-edit-design-title"]');
+        const titleEl = modal.backdrop.querySelector<HTMLInputElement | HTMLTextAreaElement>('[data-ref="input-edit-design-title"]');
         const linkEl = modal.backdrop.querySelector<HTMLInputElement>('[data-ref="input-edit-design-link"]');
         const nextTitle = titleEl?.value.trim() || '';
-        const nextLink = linkEl?.value.trim() || '';
+        const nextLink = isSecretPlacement ? '' : (linkEl?.value.trim() || '');
 
-        if (!isValidOptionalWebUrl(nextLink)) {
+        if (isSecretPlacement && (!nextTitle || nextTitle.length > 2500)) {
+          modal.showError(i18n.t('canvas.secret_message_required', { max: (2500).toLocaleString() }));
+          return false;
+        }
+
+        if (!isSecretPlacement && !isValidOptionalWebUrl(nextLink)) {
           modal.showError(i18n.t('canvas.invalid_link_error'));
           return false;
         }
@@ -409,7 +435,9 @@ async function createDesignsView(navigate?: (path: string) => void): Promise<HTM
 
           if (!updateRes.ok || !updateRes.design) {
             let errorMsg = updateRes.error || i18n.t('designs.edit_error');
-            if (updateRes.code === 'CONTENT_POLICY_VIOLATION') {
+            if (updateRes.code === 'MESSAGE_REQUIRED' || updateRes.code === 'MESSAGE_TOO_LONG') {
+              errorMsg = i18n.t('canvas.secret_message_required', { max: (2500).toLocaleString() });
+            } else if (updateRes.code === 'CONTENT_POLICY_VIOLATION') {
               errorMsg = i18n.t('canvas.moderation_rejected_error');
             } else if (updateRes.code === 'MODERATION_RATE_LIMITED') {
               errorMsg = i18n.t('canvas.moderation_rate_limit_error');

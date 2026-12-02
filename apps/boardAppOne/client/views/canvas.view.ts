@@ -17,6 +17,9 @@ import { showToast } from '../services/toast.service.js';
 type ResizeCorner = 'ne' | 'nw' | 'se' | 'sw';
 
 const MAX_PLACEMENT_PIXELS = 100000;
+const MAX_SECRET_MESSAGE_LENGTH_FREE = 500;
+const MAX_SECRET_MESSAGE_LENGTH_PRO = 2500;
+const SECRET_TOOLTIP_MAX_PREVIEW = 140;
 
 interface DraftPlacement {
   file: File;
@@ -73,6 +76,20 @@ function formatDisplayHost(urlStr: string): string {
   } catch {
     return urlStr;
   }
+}
+
+function getSecretMaxMessageLength(): number {
+  return currentUser?.subscription_tier === 'pro'
+    ? MAX_SECRET_MESSAGE_LENGTH_PRO
+    : MAX_SECRET_MESSAGE_LENGTH_FREE;
+}
+
+function formatSecretTooltipPreview(raw: string): string {
+  const compact = raw.replace(/\s+/g, ' ').trim();
+  if (compact.length <= SECRET_TOOLTIP_MAX_PREVIEW) {
+    return compact;
+  }
+  return `${compact.slice(0, SECRET_TOOLTIP_MAX_PREVIEW - 1).trimEnd()}…`;
 }
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
@@ -743,7 +760,9 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       const authorLabel = placement.is_anonymous || !placement.author_name
         ? i18n.t('canvas.secret_anonymous')
         : placement.author_name;
-      logoTooltipTitle.textContent = placement.title || i18n.t('canvas.untitled_design');
+      logoTooltipTitle.textContent = placement.title
+        ? formatSecretTooltipPreview(placement.title)
+        : i18n.t('canvas.untitled_design');
       logoTooltipLink.textContent = authorLabel;
       logoTooltipLink.classList.remove('is-hidden');
     } else {
@@ -1787,13 +1806,15 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     }
 
     const isOccupied = occupiedGrid[selectedSecretPixel.y * boardWidth + selectedSecretPixel.x] === 1;
+    const isPro = currentUser?.subscription_tier === 'pro';
+    const maxMessageLength = getSecretMaxMessageLength();
     const cleanMsg = selectedSecretPixel.message.trim();
     const canBuy = Boolean(
       !canvasData.is_closed &&
       hasSecretImage &&
       !isOccupied &&
       cleanMsg.length > 0 &&
-      cleanMsg.length <= 280
+      cleanMsg.length <= maxMessageLength
     );
 
     layoutNav.updateSecretDrawerState({
@@ -1804,6 +1825,8 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       isAnonymous: selectedSecretPixel.isAnonymous,
       isAuthenticated: Boolean(currentUser),
       isOccupied,
+      isPro,
+      maxMessageLength,
       message: selectedSecretPixel.message,
       pricePerPixelCents,
       x: selectedSecretPixel.x,
@@ -1854,8 +1877,9 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     }
 
     const cleanMsg = activeSel.message.trim();
-    if (!cleanMsg || cleanMsg.length > 280) {
-      showToast(i18n.t('canvas.secret_message_required'), 'error');
+    const maxMessageLength = getSecretMaxMessageLength();
+    if (!cleanMsg || cleanMsg.length > maxMessageLength) {
+      showToast(i18n.t('canvas.secret_message_required', { max: maxMessageLength.toLocaleString() }), 'error');
       return;
     }
 
@@ -1864,6 +1888,7 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       canvasName: canvasData.name,
       canvasUuid: canvasData.uuid,
       isAnonymous: activeSel.isAnonymous,
+      maxMessageLength,
       message: cleanMsg,
       onSuccess: (paintedPixels, placedSecret) => {
         if (placedSecret) {

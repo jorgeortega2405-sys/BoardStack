@@ -759,7 +759,7 @@ CREATE TABLE IF NOT EXISTS canvas_placements (
   user_id INT NULL,
   author_name VARCHAR(60) NULL,
   is_anonymous BOOLEAN NOT NULL DEFAULT FALSE,
-  title VARCHAR(280) NULL,
+  title TEXT NULL,
   link_url VARCHAR(512) NULL,
   original_filename VARCHAR(255) NOT NULL,
   mime_type VARCHAR(64) NOT NULL,

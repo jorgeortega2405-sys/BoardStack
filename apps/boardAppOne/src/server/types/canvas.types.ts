@@ -77,6 +77,7 @@ type CanvasPlacementEventType = 'click' | 'hover' | 'redirect';
 interface UserCanvasDesignItem {
   amount_cents: number;
   canvas_name: string;
+  canvas_type?: CanvasType;
   canvas_uuid: string;
   click_count: number | null;
   completed_at: string | null;

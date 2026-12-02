@@ -4061,9 +4061,19 @@ html.no-user-session [data-ref="rail-item-login"] {
   color: var(--text-secondary, #a1a1aa);
 }
 
+.component-drawer__char-count.is-over-limit {
+  color: #dc2626;
+  font-weight: 600;
+}
+
+[data-theme="dark"] .component-drawer__char-count.is-over-limit {
+  color: #f87171;
+}
+
 .component-drawer__textarea {
   width: 100%;
   min-height: 78px;
+  max-height: 240px;
   padding: 8px 10px;
   border-radius: 10px;
   border: 1px solid var(--border-color, #e5e7eb);
@@ -4116,7 +4126,15 @@ html.no-user-session [data-ref="rail-item-login"] {
   line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;
+  max-height: 240px;
+  overflow-y: auto;
   margin-bottom: 10px;
+}
+
+.component-secret-message-box--preview {
+  max-height: 96px;
+  font-size: 12.5px;
+  padding: 10px 12px;
 }
 
 [data-theme="dark"] .component-secret-message-box {

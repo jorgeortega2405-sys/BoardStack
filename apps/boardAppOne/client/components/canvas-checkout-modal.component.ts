@@ -29,6 +29,7 @@ interface SecretPixelCheckoutModalParams {
   canvasName: string;
   canvasUuid: string;
   isAnonymous: boolean;
+  maxMessageLength?: number;
   message: string;
   onSuccess: (pixels: CanvasPixel[], placement?: CanvasPlacementPublic) => void;
   pricePerPixelCents: number;
@@ -340,6 +341,7 @@ async function openSecretPixelCheckoutModal(params: SecretPixelCheckoutModalPara
     : params.authorName.trim();
 
   const bodyHtml = `
+    <div class="component-secret-message-box component-secret-message-box--preview" data-ref="secret-checkout-message-preview">${escapeHtml(cleanMessage)}</div>
     <div class="component-modal-summary" data-ref="secret-checkout-summary">
       <div class="component-modal-summary__row" data-ref="secret-checkout-row-name">
         <span class="component-modal-summary__label">${escapeHtml(params.canvasName)}</span>
@@ -348,10 +350,6 @@ async function openSecretPixelCheckoutModal(params: SecretPixelCheckoutModalPara
       <div class="component-modal-summary__row" data-ref="secret-checkout-row-author">
         <span class="component-modal-summary__label">${escapeHtml(i18n.t('canvas.secret_modal_author'))}</span>
         <span class="component-modal-summary__value">${escapeHtml(cleanAuthor)}</span>
-      </div>
-      <div class="component-modal-summary__row" data-ref="secret-checkout-row-message">
-        <span class="component-modal-summary__label">${escapeHtml(i18n.t('canvas.secret_message_label'))}</span>
-        <span class="component-modal-summary__value component-modal-summary__value--url">${escapeHtml(cleanMessage)}</span>
       </div>
       <div class="component-modal-summary__row component-modal-summary__row--total" data-ref="secret-checkout-row-total">
         <span class="component-modal-summary__label">${escapeHtml(i18n.t('canvas.checkout_total_label'))}</span>
@@ -400,7 +398,9 @@ async function openSecretPixelCheckoutModal(params: SecretPixelCheckoutModalPara
         return i18n.t('canvas.secret_no_image_error');
       case 'MESSAGE_REQUIRED':
       case 'MESSAGE_TOO_LONG':
-        return i18n.t('canvas.secret_message_required');
+        return i18n.t('canvas.secret_message_required', {
+          max: (params.maxMessageLength || 500).toLocaleString(),
+        });
       case 'CANVAS_CLOSED':
         return i18n.t('canvas.closed_error');
       case 'CANVAS_CLOSED_REFUNDED':

@@ -133,6 +133,8 @@ interface SecretPixelDrawerState {
   isAnonymous: boolean;
   isAuthenticated: boolean;
   isOccupied: boolean;
+  isPro: boolean;
+  maxMessageLength: number;
   message: string;
   pricePerPixelCents: number;
   x: number;
@@ -148,6 +150,7 @@ interface SecretPixelDrawerHandlers {
 interface UserCanvasDesignItem {
   amount_cents: number;
   canvas_name: string;
+  canvas_type?: CanvasType;
   canvas_uuid: string;
   click_count: number | null;
   completed_at: string | null;
