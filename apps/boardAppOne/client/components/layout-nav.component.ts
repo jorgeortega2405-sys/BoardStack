@@ -91,6 +91,7 @@ class LayoutNavController {
   private isCanvasClosed = false;
   private isDrawerClosing = false;
   private isDrawerOpen = false;
+  private isSyncingRouteLanguage = false;
   private loadingPath: string = '';
   private mainWrapper: HTMLElement | null = null;
   private navigationSeq = 0;
@@ -104,7 +105,7 @@ class LayoutNavController {
   private viewContainerEl: HTMLElement | null = null;
 
   public async init(): Promise<void> {
-    i18n.init();
+    await i18n.init();
     themeService.init();
 
     this.appLayoutEl = document.querySelector<HTMLElement>('[data-ref="app-layout"]');
@@ -163,6 +164,9 @@ class LayoutNavController {
       const currentRoute = this.resolveRoute(this.currentPath);
       this.updateSeoMeta(currentRoute);
       i18n.translateDocument(this.appLayoutEl || document.body);
+      if (!this.isSyncingRouteLanguage && this.currentPath && typeof window !== 'undefined') {
+        void this.navigate(window.location.pathname + window.location.search, false, true);
+      }
     });
 
     i18n.translateDocument(this.appLayoutEl || document.body);
@@ -179,8 +183,8 @@ class LayoutNavController {
     if (prefs.theme === 'light' || prefs.theme === 'dark' || prefs.theme === 'system') {
       themeService.setTheme(prefs.theme);
     }
-    if (prefs.language) {
-      i18n.setLanguage(prefs.language, false);
+    if (prefs.language && !i18n.getLangFromPath(typeof window !== 'undefined' ? window.location.pathname : '')) {
+      void i18n.setLanguage(prefs.language, false);
     }
     if (prefs.high_contrast) {
       document.documentElement.setAttribute('data-contrast', 'high');
@@ -358,7 +362,12 @@ class LayoutNavController {
     const { lang: urlLang, cleanPath: strippedPath } = i18n.stripLanguage(rawPath);
 
     if (urlLang && urlLang !== i18n.getLanguage()) {
-      i18n.setLanguage(urlLang, false);
+      this.isSyncingRouteLanguage = true;
+      try {
+        await i18n.setLanguage(urlLang, false);
+      } finally {
+        this.isSyncingRouteLanguage = false;
+      }
     }
 
     let cleanPath = (strippedPath || '/').replace(/\/+$/, '') || '/';

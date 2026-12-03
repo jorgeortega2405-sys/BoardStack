@@ -488,7 +488,7 @@ async function createSettingsAccountView(navigate: (path: string) => void): Prom
       const prevLang = currentLang;
       isSavingLang = true;
       currentLang = code;
-      i18n.setLanguage(code);
+      await i18n.setLanguage(code);
       if (langSelectedText) langSelectedText.textContent = getLanguageName(code);
       renderLanguages();
       try {
@@ -505,14 +505,14 @@ async function createSettingsAccountView(navigate: (path: string) => void): Prom
           toast.success(i18n.t('settings.account.language_changed', { lang: getLanguageName(code) }));
         } else {
           currentLang = prevLang;
-          i18n.setLanguage(prevLang);
+          await i18n.setLanguage(prevLang);
           if (langSelectedText) langSelectedText.textContent = getLanguageName(prevLang);
           renderLanguages();
           toast.error(res.error || i18n.t('common.preference_error'));
         }
       } catch {
         currentLang = prevLang;
-        i18n.setLanguage(prevLang);
+        await i18n.setLanguage(prevLang);
         if (langSelectedText) langSelectedText.textContent = getLanguageName(prevLang);
         renderLanguages();
         toast.error(i18n.t('common.preference_error'));

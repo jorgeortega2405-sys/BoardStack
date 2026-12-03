@@ -1,8 +1,36 @@
 import { AVAILABLE_LANGUAGES, DEFAULT_LANGUAGE } from '../utils/languages.util.js';
 import es from './locales/es.json';
 
+type LocaleLoader = () => Promise<{ default: TranslationSchema }>;
 type TranslationKey = string;
 type TranslationSchema = typeof es;
+
+const LOCALE_LOADERS: Record<string, LocaleLoader> = {
+  ar: () => import('./locales/ar.json') as Promise<{ default: TranslationSchema }>,
+  ca: () => import('./locales/ca.json') as Promise<{ default: TranslationSchema }>,
+  cs: () => import('./locales/cs.json') as Promise<{ default: TranslationSchema }>,
+  da: () => import('./locales/da.json') as Promise<{ default: TranslationSchema }>,
+  de: () => import('./locales/de.json') as Promise<{ default: TranslationSchema }>,
+  el: () => import('./locales/el.json') as Promise<{ default: TranslationSchema }>,
+  en: () => import('./locales/en.json') as Promise<{ default: TranslationSchema }>,
+  eu: () => import('./locales/eu.json') as Promise<{ default: TranslationSchema }>,
+  fi: () => import('./locales/fi.json') as Promise<{ default: TranslationSchema }>,
+  fr: () => import('./locales/fr.json') as Promise<{ default: TranslationSchema }>,
+  gl: () => import('./locales/gl.json') as Promise<{ default: TranslationSchema }>,
+  hi: () => import('./locales/hi.json') as Promise<{ default: TranslationSchema }>,
+  id: () => import('./locales/id.json') as Promise<{ default: TranslationSchema }>,
+  it: () => import('./locales/it.json') as Promise<{ default: TranslationSchema }>,
+  ja: () => import('./locales/ja.json') as Promise<{ default: TranslationSchema }>,
+  ko: () => import('./locales/ko.json') as Promise<{ default: TranslationSchema }>,
+  nl: () => import('./locales/nl.json') as Promise<{ default: TranslationSchema }>,
+  pl: () => import('./locales/pl.json') as Promise<{ default: TranslationSchema }>,
+  pt: () => import('./locales/pt.json') as Promise<{ default: TranslationSchema }>,
+  ru: () => import('./locales/ru.json') as Promise<{ default: TranslationSchema }>,
+  sv: () => import('./locales/sv.json') as Promise<{ default: TranslationSchema }>,
+  tr: () => import('./locales/tr.json') as Promise<{ default: TranslationSchema }>,
+  uk: () => import('./locales/uk.json') as Promise<{ default: TranslationSchema }>,
+  zh: () => import('./locales/zh.json') as Promise<{ default: TranslationSchema }>,
+};
 
 const LOCALES: Record<string, TranslationSchema> = {
   es,
@@ -12,10 +40,38 @@ const SUPPORTED_LANG_CODES = AVAILABLE_LANGUAGES.map((l) => l.code.toLowerCase()
 
 class I18nService {
   private currentLang: string = DEFAULT_LANGUAGE;
-  private listeners: Array<(lang: string) => void> = [];
   private initialized = false;
+  private langChangeSeq = 0;
+  private listeners: Array<(lang: string) => void> = [];
+  private loadPromises = new Map<string, Promise<void>>();
 
-  public init(): void {
+  public async loadLanguage(lang: string): Promise<void> {
+    const clean = (lang || '').toLowerCase().trim();
+    if (!clean || LOCALES[clean]) return;
+
+    const loader = LOCALE_LOADERS[clean];
+    if (!loader) return;
+
+    const existing = this.loadPromises.get(clean);
+    if (existing) {
+      await existing;
+      return;
+    }
+
+    const promise = (async () => {
+      try {
+        const mod = await loader();
+        LOCALES[clean] = (mod && 'default' in mod ? mod.default : mod) as TranslationSchema;
+      } finally {
+        this.loadPromises.delete(clean);
+      }
+    })();
+
+    this.loadPromises.set(clean, promise);
+    await promise;
+  }
+
+  public async init(): Promise<void> {
     if (this.initialized) return;
     this.initialized = true;
 
@@ -34,6 +90,8 @@ class I18nService {
     if (typeof document !== 'undefined') {
       document.documentElement.lang = this.currentLang;
     }
+
+    await this.loadLanguage(this.currentLang);
   }
 
   public getLanguage(): string {
@@ -44,9 +102,16 @@ class I18nService {
     return SUPPORTED_LANG_CODES;
   }
 
-  public setLanguage(lang: string, syncUrl = true): void {
+  public async setLanguage(lang: string, syncUrl = true): Promise<void> {
     const cleanLang = (lang || '').toLowerCase().trim();
     const targetLang = SUPPORTED_LANG_CODES.includes(cleanLang) ? cleanLang : DEFAULT_LANGUAGE;
+    const seq = ++this.langChangeSeq;
+
+    await this.loadLanguage(targetLang);
+    if (seq !== this.langChangeSeq) {
+      return;
+    }
+
     const prevLang = this.currentLang;
     this.currentLang = targetLang;
 
@@ -55,6 +120,7 @@ class I18nService {
     }
 
     if (typeof document !== 'undefined') {
+      document.cookie = `app_language=${encodeURIComponent(targetLang)}; Path=/; Max-Age=31536000; SameSite=Lax`;
       document.documentElement.lang = targetLang;
     }
 

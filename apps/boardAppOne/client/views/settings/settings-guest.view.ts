@@ -242,11 +242,11 @@ async function createSettingsGuestView(_navigate: (path: string) => void): Promi
       if (langSearch) langSearch.value = '';
       renderLanguages();
     },
-    onSelect: (code) => {
+    onSelect: async (code) => {
       if (!code || code.toLowerCase() === prefs.language.toLowerCase()) return;
       prefs.language = code;
       saveLocalGuestPrefs(prefs);
-      i18n.setLanguage(code);
+      await i18n.setLanguage(code);
       if (langSelectedText) langSelectedText.textContent = getLanguageName(code);
       renderLanguages();
       toast.success(i18n.t('settings.account.language_changed', { lang: getLanguageName(code) }));
