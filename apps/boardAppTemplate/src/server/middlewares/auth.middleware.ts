@@ -65,10 +65,12 @@ async function getValidatedCurrentUser(req: Request, res?: Response): Promise<Se
   }
 
   const status = await getUserStatusById(user.id);
-  try {
-    const redis = getRedisClient();
-    await redis.set(`user:auth_status:${user.id}`, status || 'missing', 'EX', 60);
-  } catch {}
+  if (status) {
+    try {
+      const redis = getRedisClient();
+      await redis.set(`user:auth_status:${user.id}`, status, 'EX', 60);
+    } catch {}
+  }
 
   if (status !== 'active') {
     if (res) {
@@ -80,6 +82,13 @@ async function getValidatedCurrentUser(req: Request, res?: Response): Promise<Se
 
   (req as any)._validatedCurrentUser = user;
   return user;
+}
+
+async function resetAuthStatusCache(userId: number): Promise<void> {
+  try {
+    const redis = getRedisClient();
+    await redis.del(`user:auth_status:${userId}`);
+  } catch {}
 }
 
 async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -134,5 +143,6 @@ export {
   getValidatedCurrentUser,
   requireAuth,
   requirePermission,
-  requireRole
+  requireRole,
+  resetAuthStatusCache
 };

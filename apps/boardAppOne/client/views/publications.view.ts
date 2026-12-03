@@ -5,14 +5,12 @@ import type {
   UserCanvasDesignItem,
   UserCanvasDesignsResponse,
 } from '../types/canvas.types.js';
-import { escapeHtml, setupDropdown, type DropdownController } from '../utils/dom.util.js';
+import { escapeHtml, registerViewCleanup, setupDropdown, setupInfiniteScroll, type DropdownController } from '../utils/dom.util.js';
 import { getCountryDisplayName, getCountryOptions, normalizeCountryCode } from '../utils/countries.util.js';
 import { i18n } from '../i18n/i18n.service.js';
 import { openModal } from '../components/modal.component.js';
 import { renderIcons } from '../services/icon.service.js';
 import { showToast } from '../services/toast.service.js';
-
-type PublicationTab = 'all' | 'logo' | 'secret';
 
 function formatShortUrl(urlStr: string): string {
   try {
@@ -55,8 +53,7 @@ async function createPublicationsView(navigate?: (path: string) => void): Promis
       <div class="component-block__header" data-ref="publications-header">
         <div class="component-title-badge" data-ref="publications-title-badge">
           <h1 class="component-title-badge__text" data-ref="publications-title">${escapeHtml(i18n.t('publications.title'))}</h1>
-          <span class="component-badge component-badge--neutral component-badge--sm is-hidden" data-ref="publications-total-count"></span>
-          <span class="component-badge component-badge--neutral component-badge--sm is-hidden" data-ref="publications-selection-count"></span>
+          <span class="component-badge component-badge--sm is-hidden" data-ref="publications-selection-count"></span>
         </div>
         <div class="component-block__actions" data-ref="publications-header-actions">
           <div class="component-group component-group--actions is-hidden" data-ref="publications-selection-toolbar">
@@ -74,6 +71,25 @@ async function createPublicationsView(navigate?: (path: string) => void): Promis
               <span data-ref="btn-publications-delete-label">${escapeHtml(i18n.t('publications.delete_btn'))}</span>
             </button>
           </div>
+          <button type="button" class="component-button component-button--h40 component-button--icon-only" data-ref="btn-toggle-search" data-tooltip="${escapeHtml(i18n.t('common.search'))}" aria-label="${escapeHtml(i18n.t('common.search'))}">
+            <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#search"></use></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="component-floating-search is-hidden" data-ref="publications-search-toolbar">
+        <div class="component-floating-search__inner" data-ref="publications-search-inner">
+          <div class="component-search component-search--floating" data-ref="search-box">
+            <div class="component-search__icon" data-ref="search-icon">
+              <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#search"></use></svg>
+            </div>
+            <div class="component-search__input-box" data-ref="search-input-box">
+              <input class="component-search__input" data-ref="publications-search-input" type="text" placeholder="${escapeHtml(i18n.t('publications.search_placeholder'))}" maxlength="100" autocomplete="off" />
+            </div>
+            <button type="button" class="component-button component-button--h34 component-button--icon-only is-hidden" data-ref="btn-clear-search" aria-label="${escapeHtml(i18n.t('common.clear_search'))}">
+              <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#close"></use></svg>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -88,35 +104,10 @@ async function createPublicationsView(navigate?: (path: string) => void): Promis
           </button>
         </div>
 
-        <div class="component-filter-bar is-hidden" data-ref="publications-filter-bar">
-          <div class="component-toggle-pill component-toggle-pill--slider component-toggle-pill--sm" data-ref="publications-tabs" data-tabs="3" data-active-index="0">
-            <div class="component-toggle-indicator" aria-hidden="true"></div>
-            <button type="button" class="component-tab is-active" data-ref="tab-publications-all" data-tab="all"></button>
-            <button type="button" class="component-tab" data-ref="tab-publications-logo" data-tab="logo"></button>
-            <button type="button" class="component-tab" data-ref="tab-publications-secret" data-tab="secret"></button>
-          </div>
-
-          <div class="component-search component-search--compact" data-ref="publications-search-box">
-            <span class="component-search__icon" aria-hidden="true">
-              <svg class="component-icon"><use href="/icons.svg#search"></use></svg>
-            </span>
-            <div class="component-search__input-box">
-              <input
-                type="search"
-                class="component-search__input"
-                data-ref="input-publications-search"
-                placeholder="${escapeHtml(i18n.t('publications.search_placeholder'))}"
-                aria-label="${escapeHtml(i18n.t('publications.search_placeholder'))}"
-              />
-            </div>
-          </div>
-        </div>
-
-        <div class="component-summary-strip is-hidden" data-ref="publications-summary-strip"></div>
-
         <div class="component-table-wrapper component-table-wrapper--flush" data-ref="publications-content">
           <div class="component-empty-state" data-ref="publications-loading">${escapeHtml(i18n.t('publications.loading'))}</div>
         </div>
+        <div class="component-infinite-sentinel is-hidden" data-ref="publications-sentinel"></div>
       </div>
     </div>
   `;
@@ -124,7 +115,6 @@ async function createPublicationsView(navigate?: (path: string) => void): Promis
   renderIcons(container);
 
   const toolbarEl = container.querySelector<HTMLElement>('[data-ref="publications-selection-toolbar"]');
-  const totalCountEl = container.querySelector<HTMLElement>('[data-ref="publications-total-count"]');
   const selectionCountEl = container.querySelector<HTMLElement>('[data-ref="publications-selection-count"]');
   const openCanvasBtn = container.querySelector<HTMLButtonElement>('[data-ref="btn-publications-open"]');
   const exportPdfBtn = container.querySelector<HTMLButtonElement>('[data-ref="btn-publications-export-pdf"]');
@@ -134,12 +124,14 @@ async function createPublicationsView(navigate?: (path: string) => void): Promis
 
   const proBannerEl = container.querySelector<HTMLElement>('[data-ref="publications-pro-banner"]');
   const proBannerBtn = container.querySelector<HTMLButtonElement>('[data-ref="btn-publications-get-pro"]');
-  const filterBarEl = container.querySelector<HTMLElement>('[data-ref="publications-filter-bar"]');
-  const tabsPillEl = container.querySelector<HTMLElement>('[data-ref="publications-tabs"]');
-  const tabButtons = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-ref^="tab-publications-"]'));
-  const searchInputEl = container.querySelector<HTMLInputElement>('[data-ref="input-publications-search"]');
-  const summaryStripEl = container.querySelector<HTMLElement>('[data-ref="publications-summary-strip"]');
   const contentEl = container.querySelector<HTMLElement>('[data-ref="publications-content"]');
+  const scrollableEl = container.querySelector<HTMLElement>('[data-ref="publications-scrollable"]');
+  const sentinelEl = container.querySelector<HTMLElement>('[data-ref="publications-sentinel"]');
+  const btnToggleSearch = container.querySelector<HTMLButtonElement>('[data-ref="btn-toggle-search"]');
+  const searchToolbar = container.querySelector<HTMLElement>('[data-ref="publications-search-toolbar"]');
+  const searchInput = container.querySelector<HTMLInputElement>('[data-ref="publications-search-input"]');
+  const btnClearSearch = container.querySelector<HTMLButtonElement>('[data-ref="btn-clear-search"]');
+  const PUBLICATIONS_PAGE_SIZE = 25;
 
   const goToPath = (path: string) => {
     if (navigate) {
@@ -155,36 +147,11 @@ async function createPublicationsView(navigate?: (path: string) => void): Promis
 
   let items: UserCanvasDesignItem[] = [];
   let isPro = false;
-  let activeTab: PublicationTab = 'all';
-  let searchQuery = '';
+  let hasMore = false;
+  let activeSearchQuery = '';
+  let requestSeq = 0;
+  let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   const selectedUuids = new Set<string>();
-
-  const getTabItems = (tab: PublicationTab = activeTab): UserCanvasDesignItem[] => {
-    if (tab === 'logo') {
-      return items.filter((item) => item.canvas_type !== 'secret');
-    }
-    if (tab === 'secret') {
-      return items.filter((item) => item.canvas_type === 'secret');
-    }
-    return items;
-  };
-
-  const getFilteredItems = (): UserCanvasDesignItem[] => {
-    const scoped = getTabItems(activeTab);
-    const term = searchQuery.trim().toLowerCase();
-    if (!term) {
-      return scoped;
-    }
-    return scoped.filter((item) => {
-      const haystacks = [
-        item.canvas_name,
-        item.title || '',
-        item.author_name || '',
-        item.link_url || '',
-      ];
-      return haystacks.some((val) => val.toLowerCase().includes(term));
-    });
-  };
 
   const pruneSelection = (visibleItems: UserCanvasDesignItem[]) => {
     const visibleSet = new Set(visibleItems.map((item) => item.uuid));
@@ -201,6 +168,7 @@ async function createPublicationsView(navigate?: (path: string) => void): Promis
 
     if (count === 0) {
       toolbarEl.classList.add('is-hidden');
+      btnToggleSearch?.classList.remove('is-hidden');
       openCanvasBtn?.classList.add('is-hidden');
       editBtn?.classList.add('is-hidden');
       selectionCountEl?.classList.add('is-hidden');
@@ -211,6 +179,7 @@ async function createPublicationsView(navigate?: (path: string) => void): Promis
     }
 
     toolbarEl.classList.remove('is-hidden');
+    btnToggleSearch?.classList.add('is-hidden');
     openCanvasBtn?.classList.toggle('is-hidden', count !== 1);
     editBtn?.classList.toggle('is-hidden', count !== 1);
 
@@ -229,9 +198,9 @@ async function createPublicationsView(navigate?: (path: string) => void): Promis
 
   const renderStatCell = (val: number | null) => {
     if (isPro) {
-      return String(val ?? 0);
+      return `<span class="component-badge component-badge--sm">${escapeHtml(String(val ?? 0))}</span>`;
     }
-    return `<span class="component-badge component-badge--pill" data-ref="stat-pro-badge">${escapeHtml(i18n.t('publications.pro_locked_badge'))}</span>`;
+    return `<span class="component-badge component-badge--sm" data-ref="stat-pro-badge">${escapeHtml(i18n.t('publications.pro_locked_badge'))}</span>`;
   };
 
   const renderReactionsCell = (item: UserCanvasDesignItem) => {
@@ -239,11 +208,11 @@ async function createPublicationsView(navigate?: (path: string) => void): Promis
     const dislikes = item.dislikes_count || 0;
     return `
       <div class="component-table__reactions" data-ref="publication-reactions">
-        <span class="component-table__reaction-item" data-ref="publication-likes">
+        <span class="component-badge component-badge--sm" data-ref="publication-likes">
           <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#thumb_up"></use></svg>
           <span>${likes.toLocaleString()}</span>
         </span>
-        <span class="component-table__reaction-item" data-ref="publication-dislikes">
+        <span class="component-badge component-badge--sm" data-ref="publication-dislikes">
           <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#thumb_down"></use></svg>
           <span>${dislikes.toLocaleString()}</span>
         </span>
@@ -251,113 +220,136 @@ async function createPublicationsView(navigate?: (path: string) => void): Promis
     `;
   };
 
-  const syncHeaderAndFilterControls = () => {
-    const allCount = items.length;
-    const logoCount = items.filter((item) => item.canvas_type !== 'secret').length;
-    const secretCount = items.filter((item) => item.canvas_type === 'secret').length;
-
-    if (totalCountEl) {
-      totalCountEl.textContent = String(allCount);
-      totalCountEl.classList.toggle('is-hidden', allCount === 0);
-    }
-
-    if (proBannerEl) {
-      proBannerEl.classList.toggle('is-hidden', isPro || allCount === 0);
-    }
-
-    if (filterBarEl) {
-      filterBarEl.classList.toggle('is-hidden', allCount === 0);
-    }
-
-    const tabIndexMap: Record<PublicationTab, number> = {
-      all: 0,
-      logo: 1,
-      secret: 2,
-    };
-    tabsPillEl?.setAttribute('data-active-index', String(tabIndexMap[activeTab]));
-
-    tabButtons.forEach((btn) => {
-      const tab = (btn.getAttribute('data-tab') || 'all') as PublicationTab;
-      btn.classList.toggle('is-active', tab === activeTab);
-      if (tab === 'all') {
-        btn.textContent = i18n.t('publications.tab_all', { count: allCount });
-      } else if (tab === 'logo') {
-        btn.textContent = i18n.t('publications.tab_logos', { count: logoCount });
-      } else {
-        btn.textContent = i18n.t('publications.tab_secrets', { count: secretCount });
-      }
+  const syncSelectedRowClasses = () => {
+    if (!contentEl) return;
+    contentEl.querySelectorAll<HTMLTableRowElement>('[data-ref="publication-row"]').forEach((rowEl) => {
+      const uuid = rowEl.getAttribute('data-placement-uuid') || '';
+      rowEl.classList.toggle('is-selected', selectedUuids.has(uuid));
     });
   };
 
-  const renderSummaryStrip = (scopedItems: UserCanvasDesignItem[], filteredItems: UserCanvasDesignItem[]) => {
-    if (!summaryStripEl) return;
+  const renderPrimaryInfoCell = (d: UserCanvasDesignItem) => {
+    const isSecret = d.canvas_type === 'secret';
+    const canvasDeepLink = `/c/${encodeURIComponent(d.canvas_uuid)}?design=${encodeURIComponent(d.uuid)}`;
+    const typeBadgeHtml = `<span class="component-badge component-badge--sm" data-ref="publication-type-badge">${escapeHtml(i18n.t(isSecret ? 'publications.type_secret' : 'publications.type_logo'))}</span>`;
+    const metaText = isSecret
+      ? i18n.t('publications.secret_coords_meta', { x: d.x, y: d.y })
+      : i18n.t('publications.logo_pixels_meta', { height: d.height, pixels: d.pixel_count, width: d.width });
 
-    if (items.length === 0) {
-      summaryStripEl.classList.add('is-hidden');
-      summaryStripEl.innerHTML = '';
-      return;
-    }
+    const thumbHtml = isSecret
+      ? `
+        <div class="component-thumb component-thumb--icon" data-ref="publication-row-thumb" aria-hidden="true">
+          <svg class="component-icon component-thumb__icon"><use href="/icons.svg#chat"></use></svg>
+        </div>
+      `
+      : `
+        <div class="component-thumb" data-ref="publication-row-thumb">
+          <img
+            class="component-thumb__img"
+            src="/api/canvases/my-publications/${encodeURIComponent(d.uuid)}/preview"
+            alt="${escapeHtml(d.title || d.canvas_name)}"
+            loading="lazy"
+          />
+        </div>
+      `;
 
-    summaryStripEl.classList.remove('is-hidden');
-
-    const totalLogos = scopedItems.filter((item) => item.canvas_type !== 'secret').length;
-    const totalSecrets = scopedItems.filter((item) => item.canvas_type === 'secret').length;
-    const totalHovers = scopedItems.reduce((acc, item) => acc + (item.hover_count || 0), 0);
-    const totalClicks = scopedItems.reduce((acc, item) => acc + (item.click_count || 0), 0);
-    const totalRedirects = scopedItems.reduce((acc, item) => acc + (item.redirect_count || 0), 0);
-    const totalLikes = scopedItems.reduce((acc, item) => acc + (item.likes_count || 0), 0);
-
-    const cardOneMeta = searchQuery.trim()
-      ? i18n.t('publications.summary_filtered', { count: filteredItems.length })
-      : activeTab === 'all'
-        ? i18n.t('publications.summary_breakdown', { logos: totalLogos, secrets: totalSecrets })
-        : '';
-
-    const fourthLabel = activeTab === 'logo'
-      ? i18n.t('publications.summary_visits')
-      : i18n.t('publications.summary_likes');
-    const fourthValue = activeTab === 'logo'
-      ? (isPro ? totalRedirects.toLocaleString() : `<span class="component-badge component-badge--pill">${escapeHtml(i18n.t('publications.pro_locked_badge'))}</span>`)
-      : totalLikes.toLocaleString();
-
-    summaryStripEl.innerHTML = `
-      <div class="component-summary-strip__item" data-ref="summary-total">
-        <span class="component-summary-strip__label">${escapeHtml(i18n.t('publications.summary_total'))}</span>
-        <span class="component-summary-strip__value">${scopedItems.length.toLocaleString()}</span>
-        ${cardOneMeta ? `<span class="component-summary-strip__meta">${escapeHtml(cardOneMeta)}</span>` : ''}
-      </div>
-      <div class="component-summary-strip__item" data-ref="summary-impressions">
-        <span class="component-summary-strip__label">${escapeHtml(i18n.t('publications.summary_impressions'))}</span>
-        <span class="component-summary-strip__value">${isPro ? totalHovers.toLocaleString() : `<span class="component-badge component-badge--pill">${escapeHtml(i18n.t('publications.pro_locked_badge'))}</span>`}</span>
-      </div>
-      <div class="component-summary-strip__item" data-ref="summary-clicks">
-        <span class="component-summary-strip__label">${escapeHtml(i18n.t('publications.summary_clicks'))}</span>
-        <span class="component-summary-strip__value">${isPro ? totalClicks.toLocaleString() : `<span class="component-badge component-badge--pill">${escapeHtml(i18n.t('publications.pro_locked_badge'))}</span>`}</span>
-      </div>
-      <div class="component-summary-strip__item" data-ref="summary-engagement">
-        <span class="component-summary-strip__label">${escapeHtml(fourthLabel)}</span>
-        <span class="component-summary-strip__value">${fourthValue}</span>
-      </div>
+    return `
+      <td class="component-table__cell--pl20">
+        <div class="component-table__design">
+          ${thumbHtml}
+          <div class="component-table__badge-stack">
+            <div class="component-table__badge-group">
+              <a class="component-badge component-badge--sm" href="${canvasDeepLink}" data-ref="publication-row-canvas-link">${escapeHtml(d.canvas_name)}</a>
+              ${typeBadgeHtml}
+            </div>
+            <span class="component-badge component-badge--sm" data-ref="publication-row-meta">${escapeHtml(metaText)}</span>
+          </div>
+        </div>
+      </td>
     `;
   };
+
+  const buildRowsHtml = (batch: UserCanvasDesignItem[]) => batch
+    .map((d) => {
+      const isSelected = selectedUuids.has(d.uuid);
+      const isSecret = d.canvas_type === 'secret';
+      const rawTitle = d.title || '';
+      const primaryText = rawTitle ? escapeHtml(formatShortMessagePreview(rawTitle)) : escapeHtml(i18n.t('publications.no_title'));
+      const hiddenBadgeHtml = d.is_hidden
+        ? `<span class="component-badge component-badge--sm" data-ref="publication-hidden-badge">${escapeHtml(i18n.t('publications.status_hidden'))}</span>`
+        : '';
+
+      let captionHtml = '';
+      if (isSecret) {
+        const authorLabel = d.is_anonymous || !d.author_name
+          ? i18n.t('publications.author_anonymous')
+          : i18n.t('publications.author_by', { name: d.author_name });
+        const countryLabel = getCountryDisplayName(d.country_code, i18n.getLanguage());
+        captionHtml = `<span class="component-badge component-badge--sm component-badge--truncate">${escapeHtml(`${authorLabel} · ${countryLabel}`)}</span>`;
+      } else if (d.link_url) {
+        captionHtml = `<a class="component-badge component-badge--sm component-badge--truncate" href="${escapeHtml(d.link_url)}" target="_blank" rel="noopener noreferrer" data-ref="publication-row-link">${escapeHtml(formatShortUrl(d.link_url))}</a>`;
+      }
+
+      const visitsCell = isSecret
+        ? `<span class="component-badge component-badge--sm">${escapeHtml(i18n.t('publications.no_url'))}</span>`
+        : renderStatCell(d.redirect_count);
+
+      return `
+        <tr data-ref="publication-row" data-placement-uuid="${escapeHtml(d.uuid)}" data-selectable="true" class="${isSelected ? 'is-selected' : ''}">
+          ${renderPrimaryInfoCell(d)}
+          <td class="component-table__cell--content">
+            <div class="component-table__content-cell">
+              <span class="component-badge component-badge--sm component-badge--truncate" title="${escapeHtml(rawTitle)}" data-ref="publication-row-title">${primaryText}</span>
+              ${(captionHtml || hiddenBadgeHtml) ? `<div class="component-table__badge-group">${captionHtml}${hiddenBadgeHtml}</div>` : ''}
+            </div>
+          </td>
+          <td class="component-table__cell--num">${renderReactionsCell(d)}</td>
+          <td class="component-table__cell--num" data-ref="publication-stat-hovers">${renderStatCell(d.hover_count)}</td>
+          <td class="component-table__cell--num" data-ref="publication-stat-clicks">${renderStatCell(d.click_count)}</td>
+          <td class="component-table__cell--num component-table__cell--pr20" data-ref="publication-stat-redirects">${visitsCell}</td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  contentEl?.addEventListener('click', (e: MouseEvent) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('a, button')) {
+      return;
+    }
+    const rowEl = target?.closest<HTMLTableRowElement>('[data-ref="publication-row"]');
+    if (!rowEl) return;
+    const placementUuid = rowEl.getAttribute('data-placement-uuid');
+    if (!placementUuid) return;
+    if (selectedUuids.has(placementUuid)) {
+      selectedUuids.delete(placementUuid);
+    } else {
+      selectedUuids.add(placementUuid);
+    }
+    rowEl.classList.toggle('is-selected', selectedUuids.has(placementUuid));
+    syncSelectionToolbar();
+  });
 
   const renderTable = () => {
     if (!contentEl) return;
 
-    syncHeaderAndFilterControls();
-    const scopedItems = getTabItems(activeTab);
-    const filteredItems = getFilteredItems();
-    pruneSelection(filteredItems);
-    renderSummaryStrip(scopedItems, filteredItems);
+    if (proBannerEl) {
+      proBannerEl.classList.toggle('is-hidden', isPro || items.length === 0);
+    }
+
+    pruneSelection(items);
 
     if (items.length === 0) {
+      const isSearchEmpty = Boolean(activeSearchQuery);
       contentEl.innerHTML = `
         <div class="component-empty-state" data-ref="publications-empty-state">
-          <strong>${escapeHtml(i18n.t('publications.empty_title'))}</strong>
-          <span>${escapeHtml(i18n.t('publications.empty_desc'))}</span>
-          <button type="button" class="component-button component-button--h34 component-button--black" data-ref="btn-publications-explore">
-            ${escapeHtml(i18n.t('publications.empty_cta'))}
-          </button>
+          <strong>${escapeHtml(isSearchEmpty ? i18n.t('common.search') : i18n.t('publications.empty_title'))}</strong>
+          <span>${escapeHtml(isSearchEmpty ? i18n.t('publications.search_no_results') : i18n.t('publications.empty_desc'))}</span>
+          ${isSearchEmpty ? '' : `
+            <button type="button" class="component-button component-button--h34 component-button--black" data-ref="btn-publications-explore">
+              ${escapeHtml(i18n.t('publications.empty_cta'))}
+            </button>
+          `}
         </div>
       `;
       const exploreBtn = contentEl.querySelector<HTMLButtonElement>('[data-ref="btn-publications-explore"]');
@@ -366,195 +358,16 @@ async function createPublicationsView(navigate?: (path: string) => void): Promis
       return;
     }
 
-    if (filteredItems.length === 0) {
-      let emptyDesc = i18n.t('publications.empty_filtered_desc');
-      if (!searchQuery.trim() && activeTab === 'logo') {
-        emptyDesc = i18n.t('publications.empty_filtered_logos');
-      } else if (!searchQuery.trim() && activeTab === 'secret') {
-        emptyDesc = i18n.t('publications.empty_filtered_secrets');
-      }
-
-      contentEl.innerHTML = `
-        <div class="component-empty-state" data-ref="publications-filtered-empty">
-          <strong>${escapeHtml(i18n.t('publications.empty_filtered_title'))}</strong>
-          <span>${escapeHtml(emptyDesc)}</span>
-          <button type="button" class="component-button component-button--h34" data-ref="btn-publications-clear-filters">
-            ${escapeHtml(i18n.t('publications.clear_filters'))}
-          </button>
-        </div>
-      `;
-      const clearFiltersBtn = contentEl.querySelector<HTMLButtonElement>('[data-ref="btn-publications-clear-filters"]');
-      clearFiltersBtn?.addEventListener('click', () => {
-        activeTab = 'all';
-        searchQuery = '';
-        if (searchInputEl) {
-          searchInputEl.value = '';
-        }
-        renderTable();
-      });
-      syncSelectionToolbar();
-      return;
-    }
-
-    const renderPrimaryInfoCell = (d: UserCanvasDesignItem, showTypeBadge: boolean) => {
-      const isSecret = d.canvas_type === 'secret';
-      const canvasDeepLink = `/c/${encodeURIComponent(d.canvas_uuid)}?design=${encodeURIComponent(d.uuid)}`;
-      const typeBadgeHtml = showTypeBadge
-        ? `<span class="component-badge component-badge--sm ${isSecret ? 'component-badge--info' : 'component-badge--neutral'}" data-ref="publication-type-badge">${escapeHtml(i18n.t(isSecret ? 'publications.type_secret' : 'publications.type_logo'))}</span>`
-        : '';
-      const metaText = isSecret
-        ? i18n.t('publications.secret_coords_meta', { x: d.x, y: d.y })
-        : i18n.t('publications.logo_pixels_meta', { height: d.height, pixels: d.pixel_count, width: d.width });
-
-      return `
-        <td class="component-table__cell--pl20">
-          <div class="component-table__design">
-            <div class="component-thumb" data-ref="publication-row-thumb">
-              <img
-                class="component-thumb__img${isSecret ? ' component-thumb__img--cover' : ''}"
-                src="/api/canvases/my-publications/${encodeURIComponent(d.uuid)}/preview"
-                alt="${escapeHtml(d.title || d.canvas_name)}"
-                loading="lazy"
-              />
-            </div>
-            <div class="component-table__design-info">
-              <div class="component-table__head-row">
-                <a class="component-table__design-canvas" href="${canvasDeepLink}" data-ref="publication-row-canvas-link">${escapeHtml(d.canvas_name)}</a>
-                ${typeBadgeHtml}
-              </div>
-              <span class="component-table__design-meta">${escapeHtml(metaText)}</span>
-            </div>
-          </div>
-        </td>
-      `;
-    };
-
-    let headHtml = '';
-    let rowsHtml = '';
-
-    if (activeTab === 'logo') {
-      headHtml = `
-        <tr>
-          <th class="component-table__cell--pl20">${escapeHtml(i18n.t('publications.col_design'))}</th>
-          <th>${escapeHtml(i18n.t('publications.col_title'))}</th>
-          <th>${escapeHtml(i18n.t('publications.col_url'))}</th>
-          <th class="component-table__cell--num">${escapeHtml(i18n.t('publications.col_hovers'))}</th>
-          <th class="component-table__cell--num">${escapeHtml(i18n.t('publications.col_clicks'))}</th>
-          <th class="component-table__cell--num component-table__cell--pr20">${escapeHtml(i18n.t('publications.col_redirects'))}</th>
-        </tr>
-      `;
-
-      rowsHtml = filteredItems
-        .map((d) => {
-          const isSelected = selectedUuids.has(d.uuid);
-          const titleText = d.title ? escapeHtml(formatShortMessagePreview(d.title)) : escapeHtml(i18n.t('publications.no_title'));
-          const hiddenBadgeHtml = d.is_hidden
-            ? ` <span class="component-badge component-badge--warning component-badge--pill" data-ref="publication-hidden-badge">${escapeHtml(i18n.t('publications.status_hidden'))}</span>`
-            : '';
-          const urlHtml = d.link_url
-            ? `<a class="component-table__link" href="${escapeHtml(d.link_url)}" target="_blank" rel="noopener noreferrer" data-ref="publication-row-link">${escapeHtml(formatShortUrl(d.link_url))}</a>`
-            : escapeHtml(i18n.t('publications.no_url'));
-
-          return `
-            <tr data-ref="publication-row" data-placement-uuid="${escapeHtml(d.uuid)}" data-selectable="true" class="${isSelected ? 'is-selected' : ''}">
-              ${renderPrimaryInfoCell(d, false)}
-              <td>${titleText}${hiddenBadgeHtml}</td>
-              <td class="component-table__cell--url">${urlHtml}</td>
-              <td class="component-table__cell--num" data-ref="publication-stat-hovers">${renderStatCell(d.hover_count)}</td>
-              <td class="component-table__cell--num" data-ref="publication-stat-clicks">${renderStatCell(d.click_count)}</td>
-              <td class="component-table__cell--num component-table__cell--pr20" data-ref="publication-stat-redirects">${renderStatCell(d.redirect_count)}</td>
-            </tr>
-          `;
-        })
-        .join('');
-    } else if (activeTab === 'secret') {
-      headHtml = `
-        <tr>
-          <th class="component-table__cell--pl20">${escapeHtml(i18n.t('publications.col_pixel'))}</th>
-          <th>${escapeHtml(i18n.t('publications.col_message'))}</th>
-          <th>${escapeHtml(i18n.t('publications.col_author'))}</th>
-          <th class="component-table__cell--num">${escapeHtml(i18n.t('publications.col_reactions'))}</th>
-          <th class="component-table__cell--num">${escapeHtml(i18n.t('publications.col_hovers'))}</th>
-          <th class="component-table__cell--num component-table__cell--pr20">${escapeHtml(i18n.t('publications.col_clicks'))}</th>
-        </tr>
-      `;
-
-      rowsHtml = filteredItems
-        .map((d) => {
-          const isSelected = selectedUuids.has(d.uuid);
-          const messageText = d.title ? escapeHtml(formatShortMessagePreview(d.title)) : escapeHtml(i18n.t('publications.no_title'));
-          const hiddenBadgeHtml = d.is_hidden
-            ? ` <span class="component-badge component-badge--warning component-badge--pill" data-ref="publication-hidden-badge">${escapeHtml(i18n.t('publications.status_hidden'))}</span>`
-            : '';
-          const authorLabel = d.is_anonymous || !d.author_name
-            ? i18n.t('publications.author_anonymous')
-            : d.author_name;
-          const countryLabel = getCountryDisplayName(d.country_code, i18n.getLanguage());
-
-          return `
-            <tr data-ref="publication-row" data-placement-uuid="${escapeHtml(d.uuid)}" data-selectable="true" class="${isSelected ? 'is-selected' : ''}">
-              ${renderPrimaryInfoCell(d, false)}
-              <td><span class="component-table__primary-text">${messageText}</span>${hiddenBadgeHtml}</td>
-              <td><span class="component-table__caption">${escapeHtml(`${authorLabel} · ${countryLabel}`)}</span></td>
-              <td class="component-table__cell--num">${renderReactionsCell(d)}</td>
-              <td class="component-table__cell--num" data-ref="publication-stat-hovers">${renderStatCell(d.hover_count)}</td>
-              <td class="component-table__cell--num component-table__cell--pr20" data-ref="publication-stat-clicks">${renderStatCell(d.click_count)}</td>
-            </tr>
-          `;
-        })
-        .join('');
-    } else {
-      headHtml = `
-        <tr>
-          <th class="component-table__cell--pl20">${escapeHtml(i18n.t('publications.col_publication'))}</th>
-          <th>${escapeHtml(i18n.t('publications.col_content'))}</th>
-          <th class="component-table__cell--num">${escapeHtml(i18n.t('publications.col_reactions'))}</th>
-          <th class="component-table__cell--num">${escapeHtml(i18n.t('publications.col_hovers'))}</th>
-          <th class="component-table__cell--num">${escapeHtml(i18n.t('publications.col_clicks'))}</th>
-          <th class="component-table__cell--num component-table__cell--pr20">${escapeHtml(i18n.t('publications.col_redirects'))}</th>
-        </tr>
-      `;
-
-      rowsHtml = filteredItems
-        .map((d) => {
-          const isSelected = selectedUuids.has(d.uuid);
-          const isSecret = d.canvas_type === 'secret';
-          const primaryText = d.title ? escapeHtml(formatShortMessagePreview(d.title)) : escapeHtml(i18n.t('publications.no_title'));
-          const hiddenBadgeHtml = d.is_hidden
-            ? `<span class="component-badge component-badge--warning component-badge--pill" data-ref="publication-hidden-badge">${escapeHtml(i18n.t('publications.status_hidden'))}</span>`
-            : '';
-
-          let captionHtml = '';
-          if (isSecret) {
-            const authorLabel = d.is_anonymous || !d.author_name
-              ? i18n.t('publications.author_anonymous')
-              : i18n.t('publications.author_by', { name: d.author_name });
-            const countryLabel = getCountryDisplayName(d.country_code, i18n.getLanguage());
-            captionHtml = `<span>${escapeHtml(`${authorLabel} · ${countryLabel}`)}</span>`;
-          } else if (d.link_url) {
-            captionHtml = `<a class="component-table__link" href="${escapeHtml(d.link_url)}" target="_blank" rel="noopener noreferrer" data-ref="publication-row-link">${escapeHtml(formatShortUrl(d.link_url))}</a>`;
-          }
-
-          const visitsCell = isSecret ? escapeHtml(i18n.t('publications.no_url')) : renderStatCell(d.redirect_count);
-
-          return `
-            <tr data-ref="publication-row" data-placement-uuid="${escapeHtml(d.uuid)}" data-selectable="true" class="${isSelected ? 'is-selected' : ''}">
-              ${renderPrimaryInfoCell(d, true)}
-              <td>
-                <div class="component-table__content-cell">
-                  <span class="component-table__primary-text">${primaryText}</span>
-                  ${(captionHtml || hiddenBadgeHtml) ? `<div class="component-table__caption">${captionHtml}${hiddenBadgeHtml}</div>` : ''}
-                </div>
-              </td>
-              <td class="component-table__cell--num">${renderReactionsCell(d)}</td>
-              <td class="component-table__cell--num" data-ref="publication-stat-hovers">${renderStatCell(d.hover_count)}</td>
-              <td class="component-table__cell--num" data-ref="publication-stat-clicks">${renderStatCell(d.click_count)}</td>
-              <td class="component-table__cell--num component-table__cell--pr20" data-ref="publication-stat-redirects">${visitsCell}</td>
-            </tr>
-          `;
-        })
-        .join('');
-    }
+    const headHtml = `
+      <tr>
+        <th class="component-table__cell--pl20">${escapeHtml(i18n.t('publications.col_publication'))}</th>
+        <th>${escapeHtml(i18n.t('publications.col_content'))}</th>
+        <th class="component-table__cell--num">${escapeHtml(i18n.t('publications.col_reactions'))}</th>
+        <th class="component-table__cell--num">${escapeHtml(i18n.t('publications.col_hovers'))}</th>
+        <th class="component-table__cell--num">${escapeHtml(i18n.t('publications.col_clicks'))}</th>
+        <th class="component-table__cell--num component-table__cell--pr20">${escapeHtml(i18n.t('publications.col_redirects'))}</th>
+      </tr>
+    `;
 
     contentEl.innerHTML = `
       <table class="component-table component-table--flush" data-ref="publications-table">
@@ -562,46 +375,25 @@ async function createPublicationsView(navigate?: (path: string) => void): Promis
           ${headHtml}
         </thead>
         <tbody>
-          ${rowsHtml}
+          ${buildRowsHtml(items)}
         </tbody>
       </table>
     `;
 
     renderIcons(contentEl);
-
-    contentEl.querySelectorAll<HTMLTableRowElement>('[data-ref="publication-row"]').forEach((rowEl) => {
-      rowEl.addEventListener('click', (e: MouseEvent) => {
-        const target = e.target as HTMLElement | null;
-        if (target?.closest('a, button')) {
-          return;
-        }
-        const placementUuid = rowEl.getAttribute('data-placement-uuid');
-        if (!placementUuid) return;
-        if (selectedUuids.has(placementUuid)) {
-          selectedUuids.delete(placementUuid);
-        } else {
-          selectedUuids.add(placementUuid);
-        }
-        renderTable();
-      });
-    });
-
     syncSelectionToolbar();
   };
 
-  tabButtons.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const nextTab = (btn.getAttribute('data-tab') || 'all') as PublicationTab;
-      if (nextTab === activeTab) return;
-      activeTab = nextTab;
+  const appendRows = (batch: UserCanvasDesignItem[]) => {
+    if (batch.length === 0) return;
+    const tbodyEl = contentEl?.querySelector<HTMLTableSectionElement>('[data-ref="publications-table"] tbody');
+    if (!tbodyEl) {
       renderTable();
-    });
-  });
-
-  searchInputEl?.addEventListener('input', () => {
-    searchQuery = searchInputEl.value || '';
-    renderTable();
-  });
+      return;
+    }
+    tbodyEl.insertAdjacentHTML('beforeend', buildRowsHtml(batch));
+    renderIcons(tbodyEl);
+  };
 
   openCanvasBtn?.addEventListener('click', () => {
     if (selectedUuids.size !== 1) return;
@@ -616,9 +408,14 @@ async function createPublicationsView(navigate?: (path: string) => void): Promis
       document.removeEventListener('keydown', handleDocumentKeyDown);
       return;
     }
-    if (e.key === 'Escape' && selectedUuids.size > 0) {
-      selectedUuids.clear();
-      renderTable();
+    if (e.key === 'Escape') {
+      if (selectedUuids.size > 0) {
+        selectedUuids.clear();
+        syncSelectedRowClasses();
+        syncSelectionToolbar();
+      } else if (searchToolbar && !searchToolbar.classList.contains('is-hidden')) {
+        hideSearchToolbar();
+      }
     }
   };
   document.addEventListener('keydown', handleDocumentKeyDown);
@@ -747,22 +544,22 @@ async function createPublicationsView(navigate?: (path: string) => void): Promis
         </label>
         <div class="component-form__field" data-ref="edit-publication-country-field">
           <span class="component-form__label">${escapeHtml(i18n.t('canvas.secret_country_label'))}</span>
-          <div class="component-dropdown component-dropdown--full dropdown-wrapper" data-ref="dropdown-wrapper-edit-pub-country">
-            <button type="button" class="component-dropdown__trigger dropdown-trigger" data-ref="btn-trigger-edit-pub-country" aria-label="${escapeHtml(i18n.t('canvas.secret_country_label'))}">
-              <div class="component-dropdown__trigger-left dropdown-trigger__left">
-                <svg class="component-icon component-dropdown__trigger-icon dropdown-trigger__icon" aria-hidden="true"><use href="/icons.svg#language"></use></svg>
-                <span class="component-dropdown__trigger-text dropdown-trigger__text" data-ref="edit-pub-country-selected-text">${escapeHtml(getCountryDisplayName(initialCountryCode, i18n.getLanguage()))}</span>
+          <div class="component-dropdown component-dropdown--full" data-ref="dropdown-wrapper-edit-pub-country">
+            <button type="button" class="component-dropdown__trigger" data-ref="btn-trigger-edit-pub-country" aria-label="${escapeHtml(i18n.t('canvas.secret_country_label'))}">
+              <div class="component-dropdown__trigger-left">
+                <svg class="component-icon component-dropdown__trigger-icon" aria-hidden="true"><use href="/icons.svg#language"></use></svg>
+                <span class="component-dropdown__trigger-text" data-ref="edit-pub-country-selected-text">${escapeHtml(getCountryDisplayName(initialCountryCode, i18n.getLanguage()))}</span>
               </div>
-              <svg class="component-icon component-dropdown__trigger-chevron dropdown-trigger__chevron" aria-hidden="true"><use href="/icons.svg#expand_more"></use></svg>
+              <svg class="component-icon component-dropdown__trigger-chevron" aria-hidden="true"><use href="/icons.svg#expand_more"></use></svg>
             </button>
-            <div class="component-menu-backdrop dropdown-backdrop" data-ref="dropdown-backdrop-edit-pub-country">
-              <div class="component-menu component-menu--dropdown component-menu--dropdown-up component-menu--w-full component-menu--h-auto menu-panel menu-panel--dropdown menu-panel--w-full menu-panel--h-auto" data-ref="dropdown-menu-edit-pub-country">
-                <div class="component-menu__search menu-panel__search" data-ref="search-wrapper-edit-pub-country">
-                  <svg class="component-icon component-menu__search-icon menu-panel__search-icon" aria-hidden="true"><use href="/icons.svg#search"></use></svg>
-                  <input class="component-menu__search-input menu-panel__search-input" data-ref="input-search-edit-pub-country" placeholder="${escapeHtml(i18n.t('canvas.secret_country_search'))}" type="text" maxlength="50" autocomplete="off" />
+            <div class="component-menu-backdrop" data-ref="dropdown-backdrop-edit-pub-country">
+              <div class="component-menu component-menu--dropdown component-menu--dropdown-up component-menu--w-full component-menu--h-auto" data-ref="dropdown-menu-edit-pub-country">
+                <div class="component-menu__search" data-ref="search-wrapper-edit-pub-country">
+                  <svg class="component-icon component-menu__search-icon" aria-hidden="true"><use href="/icons.svg#search"></use></svg>
+                  <input class="component-menu__search-input" data-ref="input-search-edit-pub-country" placeholder="${escapeHtml(i18n.t('canvas.secret_country_search'))}" type="text" maxlength="50" autocomplete="off" />
                 </div>
-                <div class="component-menu__list component-menu__list--scrollable menu-panel__list menu-panel__list--scrollable" data-ref="list-edit-pub-countries"></div>
-                <div class="component-menu__empty menu-panel__empty is-hidden" data-ref="empty-edit-pub-countries">${escapeHtml(i18n.t('canvas.secret_country_empty'))}</div>
+                <div class="component-menu__list component-menu__list--scrollable" data-ref="list-edit-pub-countries"></div>
+                <div class="component-menu__empty is-hidden" data-ref="empty-edit-pub-countries">${escapeHtml(i18n.t('canvas.secret_country_empty'))}</div>
               </div>
             </div>
           </div>
@@ -918,9 +715,9 @@ async function createPublicationsView(navigate?: (path: string) => void): Promis
               ? `<span class="component-menu__item-code">${escapeHtml(opt.code)}</span>`
               : '';
             return `
-              <button type="button" class="component-menu__item menu-item${isActive ? ' is-active' : ''}" data-value="${escapeHtml(opt.code)}">
-                <svg class="component-icon component-menu__item-icon menu-item__icon" aria-hidden="true"><use href="/icons.svg#language"></use></svg>
-                <span class="component-menu__item-text menu-item__text">${escapeHtml(opt.name)}</span>
+              <button type="button" class="component-menu__item component-menu__item${isActive ? ' is-active' : ''}" data-value="${escapeHtml(opt.code)}">
+                <svg class="component-icon component-menu__item-icon" aria-hidden="true"><use href="/icons.svg#language"></use></svg>
+                <span class="component-menu__item-text">${escapeHtml(opt.name)}</span>
                 ${codeBadgeHtml}
               </button>
             `;
@@ -1019,23 +816,116 @@ async function createPublicationsView(navigate?: (path: string) => void): Promis
     });
   });
 
-  try {
-    const res = await getApi<UserCanvasDesignsResponse>('/api/canvases/my-publications');
-    if (!res.ok) {
-      if (contentEl) {
+  const loadPublicationsPage = async (reset: boolean) => {
+    const currentSeq = reset ? ++requestSeq : requestSeq;
+    const reqOffset = reset ? 0 : items.length;
+    if (reset) {
+      hasMore = false;
+    }
+    try {
+      const searchParam = activeSearchQuery ? `&search=${encodeURIComponent(activeSearchQuery)}` : '';
+      const res = await getApi<UserCanvasDesignsResponse>(
+        `/api/canvases/my-publications?limit=${PUBLICATIONS_PAGE_SIZE}&offset=${reqOffset}${searchParam}`
+      );
+      if (currentSeq !== requestSeq) return;
+      if (!res.ok) {
+        hasMore = false;
+        if (reset && contentEl) {
+          contentEl.innerHTML = `<div class="component-empty-state" data-ref="publications-error">${escapeHtml(i18n.t('publications.load_error'))}</div>`;
+        }
+        return;
+      }
+      isPro = Boolean(res.isPro);
+      const batch = res.designs || [];
+      if (reset) {
+        items = [...batch];
+        renderTable();
+        hasMore = Boolean(res.hasMore);
+      } else {
+        const seen = new Set(items.map((d) => d.uuid));
+        const incoming = batch.filter((d) => !seen.has(d.uuid));
+        if (incoming.length > 0) {
+          items.push(...incoming);
+          appendRows(incoming);
+        }
+        hasMore = Boolean(res.hasMore) && incoming.length > 0;
+      }
+    } catch {
+      if (currentSeq !== requestSeq) return;
+      hasMore = false;
+      if (reset && contentEl) {
         contentEl.innerHTML = `<div class="component-empty-state" data-ref="publications-error">${escapeHtml(i18n.t('publications.load_error'))}</div>`;
       }
-      return container;
     }
+    scrollController.refresh();
+  };
 
-    items = res.designs || [];
-    isPro = Boolean(res.isPro);
-    renderTable();
-  } catch {
-    if (contentEl) {
-      contentEl.innerHTML = `<div class="component-empty-state" data-ref="publications-error">${escapeHtml(i18n.t('publications.load_error'))}</div>`;
+  const scrollController = setupInfiniteScroll({
+    hasMore: () => hasMore,
+    loadingText: i18n.t('common.loading'),
+    onLoadMore: async () => {
+      await loadPublicationsPage(false);
+    },
+    root: scrollableEl,
+    sentinel: sentinelEl,
+  });
+
+  const hideSearchToolbar = () => {
+    if (!searchToolbar) return;
+    searchToolbar.classList.add('is-hidden');
+    if (searchInput && searchInput.value) {
+      searchInput.value = '';
+      btnClearSearch?.classList.add('is-hidden');
+      activeSearchQuery = '';
+      void loadPublicationsPage(true);
     }
-  }
+  };
+
+  btnToggleSearch?.addEventListener('click', (e) => {
+    e.preventDefault();
+    if (!searchToolbar) return;
+    const isClosed = searchToolbar.classList.contains('is-hidden');
+    searchToolbar.classList.toggle('is-hidden', !isClosed);
+    if (isClosed && searchInput) {
+      setTimeout(() => searchInput.focus(), 50);
+    }
+  });
+
+  btnClearSearch?.addEventListener('click', (e) => {
+    e.preventDefault();
+    if (searchInput) {
+      searchInput.value = '';
+      btnClearSearch.classList.add('is-hidden');
+      activeSearchQuery = '';
+      void loadPublicationsPage(true);
+      searchInput.focus();
+    }
+  });
+
+  searchInput?.addEventListener('input', () => {
+    const query = searchInput.value.trim();
+    if (btnClearSearch) {
+      btnClearSearch.classList.toggle('is-hidden', query.length === 0);
+    }
+    if (searchDebounceTimer) {
+      clearTimeout(searchDebounceTimer);
+    }
+    searchDebounceTimer = setTimeout(() => {
+      activeSearchQuery = query;
+      void loadPublicationsPage(true);
+    }, 250);
+  });
+
+  registerViewCleanup(container, () => {
+    scrollController.destroy();
+    if (searchDebounceTimer) {
+      clearTimeout(searchDebounceTimer);
+      searchDebounceTimer = null;
+    }
+    document.removeEventListener('keydown', handleDocumentKeyDown);
+  });
+
+  await loadPublicationsPage(true);
 
   return container;
 }

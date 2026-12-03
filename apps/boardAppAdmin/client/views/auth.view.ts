@@ -49,7 +49,6 @@ class LoginViewController {
     const passwordInput = this.container.querySelector<HTMLInputElement>('[data-ref="login-password"]');
     const togglePasswordBtn = this.container.querySelector<HTMLElement>('[data-ref="toggle-login-password"]');
     const submitBtn = this.container.querySelector<HTMLElement>('[data-ref="btn-submit-login"]');
-    const googleBtn = this.container.querySelector<HTMLElement>('[data-ref="btn-google-login"]');
     const forgotBtn = this.container.querySelector<HTMLElement>('[data-ref="btn-forgot-password"]');
     const errorBanner = this.container.querySelector<HTMLElement>('[data-ref="login-error"]');
 
@@ -116,14 +115,6 @@ class LoginViewController {
     if (err) {
       if (err === 'admin_access_denied') {
         showError(i18n.t('auth.admin_access_denied'));
-      } else if (err === 'google_denied') {
-        showError(i18n.t('auth.google_denied'));
-      } else if (err === 'google_failed' || err === 'google_token_failed') {
-        showError(i18n.t('auth.google_failed'));
-      } else if (err === 'oauth_timeout') {
-        showError(i18n.t('auth.oauth_timeout'));
-      } else if (err === 'invalid_oauth') {
-        showError(i18n.t('auth.invalid_oauth'));
       } else if (err === 'session_expired') {
         showError(i18n.t('auth.session_expired'));
       }
@@ -138,12 +129,6 @@ class LoginViewController {
     forgotBtn?.addEventListener('click', (e) => {
       e.preventDefault();
       this.onNavigate('/forgot-password');
-    });
-
-    googleBtn?.addEventListener('click', (e) => {
-      e.preventDefault();
-      setButtonLoading(googleBtn, true);
-      window.location.href = '/api/auth/google';
     });
 
     backToCredsBtn?.addEventListener('click', (e) => {
@@ -419,8 +404,8 @@ async function createLoginView(onNavigate: (path: string) => void): Promise<HTML
   container.className = 'component-container component-container--auth';
   container.setAttribute('data-ref', 'login-wrapper');
   container.innerHTML = `
-    <a class="component-brand" data-ref="login-home-link" href="/" aria-label="${i18n.t('nav.home')}" title="BoardAppAdmin">
-      <img class="component-brand__img" data-ref="logo-img" alt="BoardAppAdmin" src="/logo.svg" />
+    <a class="component-brand" data-ref="login-home-link" href="/" aria-label="${i18n.t('nav.home')}" title="${i18n.t('seo.title_suffix')}">
+      <img class="component-brand__img" data-ref="logo-img" alt="${i18n.t('seo.title_suffix')}" src="/logo.svg" />
     </a>
     <div class="component-card component-card--auth" data-ref="login-card">
       <div data-ref="login-step-main">
@@ -429,14 +414,14 @@ async function createLoginView(onNavigate: (path: string) => void): Promise<HTML
           <p class="component-card__subtitle" data-ref="login-subtitle">${i18n.t('auth.admin_login_subtitle')}</p>
         </div>
         <div class="component-card__body" data-ref="login-form">
-          <label class="field" data-ref="field-login-email">
-            <input class="field__input" data-ref="login-email" type="email" maxlength="254" placeholder=" " autocomplete="email" />
-            <span class="field__label" data-ref="label-login-email">${i18n.t('auth.email')}</span>
+          <label class="component-field" data-ref="field-login-email">
+            <input class="component-field__input" data-ref="login-email" type="email" maxlength="254" placeholder=" " autocomplete="email" />
+            <span class="component-field__label" data-ref="label-login-email">${i18n.t('auth.email')}</span>
           </label>
-          <label class="field" data-ref="field-login-password">
-            <input class="field__input field__input--has-action" data-ref="login-password" type="password" maxlength="128" placeholder=" " autocomplete="current-password" />
-            <span class="field__label" data-ref="label-login-password">${i18n.t('auth.password')}</span>
-            <button type="button" class="field__action" data-ref="toggle-login-password" aria-label="${i18n.t('auth.cancel_password_toggle')}">
+          <label class="component-field" data-ref="field-login-password">
+            <input class="component-field__input component-field__input--has-action" data-ref="login-password" type="password" maxlength="128" placeholder=" " autocomplete="current-password" />
+            <span class="component-field__label" data-ref="label-login-password">${i18n.t('auth.password')}</span>
+            <button type="button" class="component-field__action" data-ref="toggle-login-password" aria-label="${i18n.t('auth.cancel_password_toggle')}">
               <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#visibility"></use></svg>
             </button>
           </label>
@@ -445,10 +430,6 @@ async function createLoginView(onNavigate: (path: string) => void): Promise<HTML
           </div>
           <button type="button" class="component-button component-button--h55 component-button--black component-button--w-full" data-ref="btn-submit-login">
             ${i18n.t('auth.submit_login')}
-          </button>
-          <button type="button" class="component-button component-button--h55 component-button--w-full" data-ref="btn-google-login">
-            <svg class="component-icon component-icon--colored" data-ref="google-icon" width="20" height="20" aria-hidden="true"><use href="/icons.svg#google_colored"></use></svg>
-            <span class="component-button__text" data-ref="google-btn-text">${i18n.t('auth.continue_google')}</span>
           </button>
           <div class="component-banner component-banner--danger is-hidden" data-ref="login-error"></div>
         </div>
@@ -459,9 +440,9 @@ async function createLoginView(onNavigate: (path: string) => void): Promise<HTML
           <p class="component-card__subtitle" data-ref="login-2fa-subtitle">${i18n.t('auth.two_factor_subtitle')}</p>
         </div>
         <div class="component-card__body" data-ref="login-2fa-form">
-          <label class="field" data-ref="field-login-2fa-code">
-            <input class="field__input" data-ref="login-2fa-code" type="text" maxlength="20" placeholder=" " autocomplete="one-time-code" />
-            <span class="field__label" data-ref="label-login-2fa-code">${i18n.t('auth.two_factor_code_placeholder')}</span>
+          <label class="component-field" data-ref="field-login-2fa-code">
+            <input class="component-field__input" data-ref="login-2fa-code" type="text" maxlength="20" placeholder=" " autocomplete="one-time-code" />
+            <span class="component-field__label" data-ref="label-login-2fa-code">${i18n.t('auth.two_factor_code_placeholder')}</span>
           </label>
           <button type="button" class="component-button component-button--h55 component-button--black component-button--w-full" data-ref="btn-submit-2fa">
             ${i18n.t('auth.verify_and_login')}
@@ -485,8 +466,8 @@ async function createForgotPasswordView(onNavigate: (path: string) => void): Pro
   container.className = 'component-container component-container--auth';
   container.setAttribute('data-ref', 'forgot-wrapper');
   container.innerHTML = `
-    <a class="component-brand" data-ref="forgot-home-link" href="/" aria-label="${i18n.t('nav.home')}" title="BoardAppAdmin">
-      <img class="component-brand__img" data-ref="logo-img" alt="BoardAppAdmin" src="/logo.svg" />
+    <a class="component-brand" data-ref="forgot-home-link" href="/" aria-label="${i18n.t('nav.home')}" title="${i18n.t('seo.title_suffix')}">
+      <img class="component-brand__img" data-ref="logo-img" alt="${i18n.t('seo.title_suffix')}" src="/logo.svg" />
     </a>
     <div class="component-card component-card--auth" data-ref="forgot-card">
       <div class="component-card__header" data-ref="forgot-header">
@@ -494,9 +475,9 @@ async function createForgotPasswordView(onNavigate: (path: string) => void): Pro
         <p class="component-card__subtitle" data-ref="forgot-subtitle">${i18n.t('auth.forgot_subtitle')}</p>
       </div>
       <div class="component-card__body" data-ref="forgot-form">
-        <label class="field" data-ref="field-forgot-email">
-          <input class="field__input" data-ref="forgot-email" type="email" maxlength="254" placeholder=" " autocomplete="email" />
-          <span class="field__label" data-ref="label-forgot-email">${i18n.t('auth.email')}</span>
+        <label class="component-field" data-ref="field-forgot-email">
+          <input class="component-field__input" data-ref="forgot-email" type="email" maxlength="254" placeholder=" " autocomplete="email" />
+          <span class="component-field__label" data-ref="label-forgot-email">${i18n.t('auth.email')}</span>
         </label>
         <button type="button" class="component-button component-button--h55 component-button--black component-button--w-full" data-ref="btn-submit-forgot">
           ${i18n.t('auth.submit_forgot')}
@@ -521,8 +502,8 @@ async function createResetPasswordView(onNavigate: (path: string) => void): Prom
   container.className = 'component-container component-container--auth';
   container.setAttribute('data-ref', 'reset-wrapper');
   container.innerHTML = `
-    <a class="component-brand" data-ref="reset-home-link" href="/" aria-label="${i18n.t('nav.home')}" title="BoardAppAdmin">
-      <img class="component-brand__img" data-ref="logo-img" alt="BoardAppAdmin" src="/logo.svg" />
+    <a class="component-brand" data-ref="reset-home-link" href="/" aria-label="${i18n.t('nav.home')}" title="${i18n.t('seo.title_suffix')}">
+      <img class="component-brand__img" data-ref="logo-img" alt="${i18n.t('seo.title_suffix')}" src="/logo.svg" />
     </a>
     <div class="component-card component-card--auth" data-ref="reset-card">
       <div class="component-card__header" data-ref="reset-header">
@@ -530,17 +511,17 @@ async function createResetPasswordView(onNavigate: (path: string) => void): Prom
         <p class="component-card__subtitle" data-ref="reset-subtitle">${i18n.t('auth.reset_subtitle')}</p>
       </div>
       <div class="component-card__body" data-ref="reset-form">
-        <label class="field" data-ref="field-reset-password">
-          <input class="field__input field__input--has-action" data-ref="reset-password" type="password" maxlength="128" placeholder=" " autocomplete="new-password" />
-          <span class="field__label" data-ref="label-reset-password">${i18n.t('auth.new_password')}</span>
-          <button type="button" class="field__action" data-ref="toggle-reset-password" aria-label="${i18n.t('auth.cancel_password_toggle')}">
+        <label class="component-field" data-ref="field-reset-password">
+          <input class="component-field__input component-field__input--has-action" data-ref="reset-password" type="password" maxlength="128" placeholder=" " autocomplete="new-password" />
+          <span class="component-field__label" data-ref="label-reset-password">${i18n.t('auth.new_password')}</span>
+          <button type="button" class="component-field__action" data-ref="toggle-reset-password" aria-label="${i18n.t('auth.cancel_password_toggle')}">
             <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#visibility"></use></svg>
           </button>
         </label>
-        <label class="field" data-ref="field-reset-password-confirm">
-          <input class="field__input field__input--has-action" data-ref="reset-password-confirm" type="password" maxlength="128" placeholder=" " autocomplete="new-password" />
-          <span class="field__label" data-ref="label-reset-password-confirm">${i18n.t('auth.new_password_confirm')}</span>
-          <button type="button" class="field__action" data-ref="toggle-reset-password-confirm" aria-label="${i18n.t('auth.cancel_password_toggle')}">
+        <label class="component-field" data-ref="field-reset-password-confirm">
+          <input class="component-field__input component-field__input--has-action" data-ref="reset-password-confirm" type="password" maxlength="128" placeholder=" " autocomplete="new-password" />
+          <span class="component-field__label" data-ref="label-reset-password-confirm">${i18n.t('auth.new_password_confirm')}</span>
+          <button type="button" class="component-field__action" data-ref="toggle-reset-password-confirm" aria-label="${i18n.t('auth.cancel_password_toggle')}">
             <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#visibility"></use></svg>
           </button>
         </label>

@@ -1,6 +1,7 @@
 import { centralPool } from '../config/database.config.js';
 import { config } from '../config/env.config.js';
 import { getRedisClient } from '../config/redis.config.js';
+import { MemoryLruCache, singleflight } from '../utils/cache.util.js';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 
 interface AppRow extends RowDataPacket {
@@ -46,7 +47,11 @@ interface AppEnrollmentResult {
   status: string;
 }
 
+const CATALOG_L1_TTL_MS = 300000;
+const CATALOG_REDIS_TTL_SECONDS = 3600;
 const appCache = new Map<string, AppRow>();
+const rolesCatalogL1 = new MemoryLruCache<RoleRow[]>({ maxBytes: 512 * 1024, maxEntries: 2 });
+const permissionsCatalogL1 = new MemoryLruCache<PermissionRow[]>({ maxBytes: 512 * 1024, maxEntries: 2 });
 
 function getConfiguredAppCode(): string {
   return config.appCode || 'board_app_one';
@@ -240,42 +245,74 @@ async function ensureDefaultUserRole(userId: number, appId?: number | null): Pro
 
 async function getAllRoles(): Promise<RoleRow[]> {
   const cacheKey = 'catalog:roles';
-  try {
-    const redis = getRedisClient();
-    const cached = await redis.get(cacheKey);
-    if (cached) {
-      return JSON.parse(cached) as RoleRow[];
-    }
-  } catch {}
+  const l1Roles = rolesCatalogL1.get(cacheKey);
+  if (l1Roles) {
+    return l1Roles;
+  }
 
-  const [rows] = await centralPool.execute<RoleRow[]>(
-    'SELECT id, code, name, description, category, default_scope, can_access_admin, is_default, created_at, updated_at FROM roles ORDER BY id ASC'
-  );
-  try {
-    const redis = getRedisClient();
-    await redis.set(cacheKey, JSON.stringify(rows), 'EX', 300);
-  } catch {}
-  return rows;
+  return singleflight(cacheKey, async () => {
+    const l1Retry = rolesCatalogL1.get(cacheKey);
+    if (l1Retry) {
+      return l1Retry;
+    }
+
+    try {
+      const redis = getRedisClient();
+      const cached = await redis.get(cacheKey);
+      if (cached) {
+        const parsed = JSON.parse(cached) as RoleRow[];
+        rolesCatalogL1.set(cacheKey, parsed, Buffer.byteLength(cached, 'utf8'), CATALOG_L1_TTL_MS);
+        return parsed;
+      }
+    } catch {}
+
+    const [rows] = await centralPool.execute<RoleRow[]>(
+      'SELECT id, code, name, description, category, default_scope, can_access_admin, is_default, created_at, updated_at FROM roles ORDER BY id ASC'
+    );
+    const serialized = JSON.stringify(rows);
+    rolesCatalogL1.set(cacheKey, rows, Buffer.byteLength(serialized, 'utf8'), CATALOG_L1_TTL_MS);
+    try {
+      const redis = getRedisClient();
+      await redis.set(cacheKey, serialized, 'EX', CATALOG_REDIS_TTL_SECONDS);
+    } catch {}
+    return rows;
+  });
 }
 
 async function getAllPermissions(): Promise<PermissionRow[]> {
   const cacheKey = 'catalog:permissions';
-  try {
-    const redis = getRedisClient();
-    const cached = await redis.get(cacheKey);
-    if (cached) {
-      return JSON.parse(cached) as PermissionRow[];
-    }
-  } catch {}
+  const l1Perms = permissionsCatalogL1.get(cacheKey);
+  if (l1Perms) {
+    return l1Perms;
+  }
 
-  const [rows] = await centralPool.execute<PermissionRow[]>(
-    'SELECT id, code, name, description, category, scope_type, created_at FROM permissions ORDER BY category ASC, code ASC'
-  );
-  try {
-    const redis = getRedisClient();
-    await redis.set(cacheKey, JSON.stringify(rows), 'EX', 300);
-  } catch {}
-  return rows;
+  return singleflight(cacheKey, async () => {
+    const l1Retry = permissionsCatalogL1.get(cacheKey);
+    if (l1Retry) {
+      return l1Retry;
+    }
+
+    try {
+      const redis = getRedisClient();
+      const cached = await redis.get(cacheKey);
+      if (cached) {
+        const parsed = JSON.parse(cached) as PermissionRow[];
+        permissionsCatalogL1.set(cacheKey, parsed, Buffer.byteLength(cached, 'utf8'), CATALOG_L1_TTL_MS);
+        return parsed;
+      }
+    } catch {}
+
+    const [rows] = await centralPool.execute<PermissionRow[]>(
+      'SELECT id, code, name, description, category, scope_type, created_at FROM permissions ORDER BY category ASC, code ASC'
+    );
+    const serialized = JSON.stringify(rows);
+    permissionsCatalogL1.set(cacheKey, rows, Buffer.byteLength(serialized, 'utf8'), CATALOG_L1_TTL_MS);
+    try {
+      const redis = getRedisClient();
+      await redis.set(cacheKey, serialized, 'EX', CATALOG_REDIS_TTL_SECONDS);
+    } catch {}
+    return rows;
+  });
 }
 
 export {

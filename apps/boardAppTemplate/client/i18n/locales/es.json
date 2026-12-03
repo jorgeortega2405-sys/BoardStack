@@ -117,6 +117,7 @@
       "subtitle": "Administra los métodos de acceso y la seguridad de tu cuenta.",
       "title": "Seguridad",
       "two_factor": "Autenticación en dos pasos (2FA)",
+      "two_factor_alt": "Ilustración de autenticación en dos pasos",
       "two_factor_desc": "Añade un nivel extra de protección solicitando un código al iniciar sesión.",
       "wrong_current_password": "La contraseña actual ingresada es incorrecta."
     },
@@ -188,6 +189,7 @@
       "invoice_downloaded": "Factura lista para descargar o imprimir.",
       "invoice_error": "No se pudo obtener la factura.",
       "invoice_issuer": "Emisor",
+      "invoice_issuer_name": "BoardStack Inc.",
       "invoice_number": "N.º de Factura",
       "invoice_payment_method": "Método de pago",
       "invoice_payment_method_stripe": "Tarjeta bancaria",

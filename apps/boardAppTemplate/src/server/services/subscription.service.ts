@@ -432,28 +432,70 @@ async function updateSubscriptionRenewal(
   };
 }
 
-async function getUserPurchases(userId: number): Promise<any[]> {
-  const [purchaseRows] = await appPool.query<RowDataPacket[]>(
-    `SELECT id, plan_id, billing_type, billing_period, amount_total,
-            currency, status, stripe_payment_intent_id, stripe_session_id,
-            stripe_subscription_id, created_at
-     FROM purchases WHERE user_id = ? ORDER BY created_at DESC LIMIT 100`,
+async function getUserPurchases(
+  userId: number,
+  options: { limit?: number; offset?: number; search?: string } = {}
+): Promise<{ hasMore: boolean; purchases: any[] }> {
+  const safeLimit = Math.min(100, Math.max(1, Math.floor(Number(options.limit) || 25)));
+  const safeOffset = Math.max(0, Math.floor(Number(options.offset) || 0));
+  const search = String(options.search || '').trim();
+
+  const [existingPurchase] = await appPool.query<RowDataPacket[]>(
+    'SELECT 1 FROM purchases WHERE user_id = ? LIMIT 1',
     [userId]
   );
 
-  if (purchaseRows.length > 0) {
-    return purchaseRows;
+  if (existingPurchase.length > 0) {
+    let whereSql = 'WHERE user_id = ?';
+    const params: any[] = [userId];
+    if (search) {
+      const likePattern = `%${search}%`;
+      whereSql += ` AND (plan_id LIKE ? OR status LIKE ? OR COALESCE(billing_period, '') LIKE ? OR CAST(id AS CHAR) LIKE ?)`;
+      params.push(likePattern, likePattern, likePattern, likePattern);
+    }
+
+    const [purchaseRows] = await appPool.query<RowDataPacket[]>(
+      `SELECT id, plan_id, billing_type, billing_period, amount_total,
+              currency, status, stripe_payment_intent_id, stripe_session_id,
+              stripe_subscription_id, created_at
+       FROM purchases
+       ${whereSql}
+       ORDER BY created_at DESC, id DESC
+       LIMIT ${safeLimit + 1} OFFSET ${safeOffset}`,
+      params
+    );
+
+    const hasMore = purchaseRows.length > safeLimit;
+    return {
+      hasMore,
+      purchases: hasMore ? purchaseRows.slice(0, safeLimit) : purchaseRows,
+    };
+  }
+
+  let subWhereSql = 'WHERE user_id = ?';
+  const subParams: any[] = [userId];
+  if (search) {
+    const likePattern = `%${search}%`;
+    subWhereSql += ` AND (plan_id LIKE ? OR status LIKE ? OR COALESCE(billing_period, '') LIKE ? OR CAST(id AS CHAR) LIKE ?)`;
+    subParams.push(likePattern, likePattern, likePattern, likePattern);
   }
 
   const [subRows] = await appPool.query<RowDataPacket[]>(
     `SELECT id, plan_id, billing_type, billing_period, amount AS amount_total,
             currency, status, stripe_payment_intent_id, stripe_subscription_id,
             created_at
-     FROM subscriptions WHERE user_id = ? ORDER BY created_at DESC LIMIT 100`,
-    [userId]
+     FROM subscriptions
+     ${subWhereSql}
+     ORDER BY created_at DESC, id DESC
+     LIMIT ${safeLimit + 1} OFFSET ${safeOffset}`,
+    subParams
   );
 
-  return subRows;
+  const hasMore = subRows.length > safeLimit;
+  return {
+    hasMore,
+    purchases: hasMore ? subRows.slice(0, safeLimit) : subRows,
+  };
 }
 
 async function getPurchaseInvoice(userId: number, purchaseId: number | string): Promise<InvoiceData | null> {

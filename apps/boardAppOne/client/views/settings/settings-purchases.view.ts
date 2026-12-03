@@ -1,4 +1,4 @@
-import { escapeHtml, removeEmptyState, renderEmptyState } from '../../utils/dom.util.js';
+import { escapeHtml, registerViewCleanup, removeEmptyState, renderEmptyState, setupInfiniteScroll } from '../../utils/dom.util.js';
 import { getApi } from '../../services/api.service.js';
 import { i18n } from '../../i18n/i18n.service.js';
 import { renderIcons } from '../../services/icon.service.js';
@@ -263,7 +263,7 @@ async function createSettingsPurchasesView(navigate: (path: string) => void): Pr
       <div class="component-block__header" data-ref="purchases-header">
         <div class="component-title-badge" data-ref="purchases-title-badge">
           <h1 class="component-title-badge__text" data-ref="purchases-title">${i18n.t('settings.purchases.title')}</h1>
-          <span class="component-badge component-badge--neutral component-badge--sm is-hidden" data-ref="purchases-selected-badge"></span>
+          <span class="component-badge component-badge--sm is-hidden" data-ref="purchases-selected-badge"></span>
         </div>
         <div class="component-block__actions" data-ref="purchases-header-actions">
           <div class="component-group component-group--actions is-hidden" data-ref="purchases-selection-actions">
@@ -317,6 +317,7 @@ async function createSettingsPurchasesView(navigate: (path: string) => void): Pr
             <tbody class="component-table__body" data-ref="purchases-tbody">
             </tbody>
           </table>
+          <div class="component-infinite-sentinel is-hidden" data-ref="purchases-sentinel"></div>
         </div>
       </div>
     </div>
@@ -325,6 +326,8 @@ async function createSettingsPurchasesView(navigate: (path: string) => void): Pr
   const tbody = container.querySelector<HTMLElement>('[data-ref="purchases-tbody"]');
   const tableEl = container.querySelector<HTMLElement>('[data-ref="purchases-table"]');
   const tableWrapper = container.querySelector<HTMLElement>('[data-ref="purchases-table-wrapper"]');
+  const scrollableEl = container.querySelector<HTMLElement>('[data-ref="purchases-scrollable"]');
+  const sentinelEl = container.querySelector<HTMLElement>('[data-ref="purchases-sentinel"]');
   const searchInput = container.querySelector<HTMLInputElement>('[data-ref="purchases-search-input"]');
   const btnClearSearch = container.querySelector<HTMLElement>('[data-ref="btn-clear-search"]');
   const btnToggleSearch = container.querySelector<HTMLButtonElement>('[data-ref="btn-toggle-search"]');
@@ -335,9 +338,32 @@ async function createSettingsPurchasesView(navigate: (path: string) => void): Pr
   const btnCopyReference = container.querySelector<HTMLButtonElement>('[data-ref="btn-copy-reference"]');
   const btnClearSelection = container.querySelector<HTMLButtonElement>('[data-ref="btn-clear-selection"]');
 
+  const PURCHASES_PAGE_SIZE = 25;
   let allPurchases: PurchaseRecord[] = [];
-  let currentlyDisplayedPurchases: PurchaseRecord[] = [];
   let selectedPurchaseId: number | string | null = null;
+  let hasMore = false;
+  let activeSearchQuery = '';
+  let requestSeq = 0;
+  let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const syncSelectedRowClasses = () => {
+    if (!tbody) return;
+    tbody.querySelectorAll<HTMLTableRowElement>('tr[data-purchase-id]').forEach((row) => {
+      const rowId = row.getAttribute('data-purchase-id');
+      row.classList.toggle('is-selected', selectedPurchaseId !== null && String(selectedPurchaseId) === rowId);
+    });
+  };
+
+  tbody?.addEventListener('click', (e: MouseEvent) => {
+    const row = (e.target as HTMLElement | null)?.closest<HTMLTableRowElement>('tr[data-purchase-id]');
+    if (!row) return;
+    const rawId = row.getAttribute('data-purchase-id');
+    const matched = allPurchases.find((p) => String(p.id) === rawId);
+    if (!matched || matched.id === undefined) return;
+    selectedPurchaseId = selectedPurchaseId === matched.id ? null : matched.id;
+    updateSelectionUI();
+    syncSelectedRowClasses();
+  });
 
   const updateSelectionUI = () => {
     if (selectedPurchaseId !== null) {
@@ -371,7 +397,8 @@ async function createSettingsPurchasesView(navigate: (path: string) => void): Pr
     if (searchInput && searchInput.value) {
       searchInput.value = '';
       btnClearSearch?.classList.add('is-hidden');
-      renderRows(allPurchases);
+      activeSearchQuery = '';
+      void loadPurchasesPage(true);
     }
   };
 
@@ -380,7 +407,7 @@ async function createSettingsPurchasesView(navigate: (path: string) => void): Pr
       if (selectedPurchaseId !== null) {
         selectedPurchaseId = null;
         updateSelectionUI();
-        renderRows(currentlyDisplayedPurchases);
+        syncSelectedRowClasses();
       } else if (searchToolbar && !searchToolbar.classList.contains('is-hidden')) {
         hideSearchToolbar();
       }
@@ -392,7 +419,8 @@ async function createSettingsPurchasesView(navigate: (path: string) => void): Pr
     if (searchInput) {
       searchInput.value = '';
       btnClearSearch.classList.add('is-hidden');
-      renderRows(allPurchases);
+      activeSearchQuery = '';
+      void loadPurchasesPage(true);
       searchInput.focus();
     }
   });
@@ -401,7 +429,7 @@ async function createSettingsPurchasesView(navigate: (path: string) => void): Pr
     e.preventDefault();
     selectedPurchaseId = null;
     updateSelectionUI();
-    renderRows(currentlyDisplayedPurchases);
+    syncSelectedRowClasses();
   });
 
   btnCopyReference?.addEventListener('click', async (e) => {
@@ -454,48 +482,85 @@ async function createSettingsPurchasesView(navigate: (path: string) => void): Pr
   });
 
   searchInput?.addEventListener('input', () => {
-    const query = searchInput.value.trim().toLowerCase();
+    const query = searchInput.value.trim();
     if (btnClearSearch) {
       btnClearSearch.classList.toggle('is-hidden', query.length === 0);
     }
-
-    if (!query) {
-      renderRows(allPurchases);
-      return;
+    if (searchDebounceTimer) {
+      clearTimeout(searchDebounceTimer);
     }
-
-    const filtered = allPurchases.filter((p) => {
-      const planName = getPlanLabel(p.plan_id).toLowerCase();
-      const periodName = getPeriodLabel(p.billing_period, p.plan_id, p.canvas_name, p.pixel_count).toLowerCase();
-      const status = (p.status || '').toLowerCase();
-      const amount = String(p.amount_total || '');
-      const titleText = (p.placement_title || '').toLowerCase();
-      const refId = String(
-        p.stripe_subscription_id ||
-        p.stripe_payment_intent_id ||
-        p.stripe_session_id ||
-        p.id ||
-        ''
-      ).toLowerCase();
-
-      return (
-        planName.includes(query) ||
-        periodName.includes(query) ||
-        status.includes(query) ||
-        amount.includes(query) ||
-        titleText.includes(query) ||
-        refId.includes(query)
-      );
-    });
-
-    renderRows(filtered, true);
+    searchDebounceTimer = setTimeout(() => {
+      activeSearchQuery = query;
+      void loadPurchasesPage(true);
+    }, 250);
   });
 
-  const renderRows = (purchases: PurchaseRecord[], isSearchResult = false) => {
-    currentlyDisplayedPurchases = purchases;
+  const buildPurchaseRow = (p: PurchaseRecord): HTMLTableRowElement => {
+    const isSelected = selectedPurchaseId === p.id;
+    const row = document.createElement('tr');
+    row.className = `component-table__row component-cursor-pointer${isSelected ? ' is-selected' : ''}`;
+    row.setAttribute('data-ref', `purchase-row-${p.id}`);
+    row.setAttribute('data-purchase-id', String(p.id ?? ''));
+
+    const planName = getPlanLabel(p.plan_id);
+    const periodName = getPeriodLabel(p.billing_period, p.plan_id, p.canvas_name, p.pixel_count);
+    const amount = Number(p.amount_total || 0).toFixed(2);
+    const currency = (p.currency || 'USD').toUpperCase();
+
+    let dateFormatted = '—';
+    if (p.created_at) {
+      try {
+        const d = new Date(p.created_at);
+        dateFormatted = d.toLocaleDateString(undefined, {
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+          month: 'short',
+          year: 'numeric',
+        });
+      } catch (_) {}
+    }
+
+    const statusKey = `settings.purchases.status_${p.status || 'active'}`;
+    const statusText = i18n.t(statusKey) !== statusKey ? i18n.t(statusKey) : (p.status || i18n.t('settings.purchases.status_active'));
+
+    const refId = String(
+      p.stripe_subscription_id ||
+      p.stripe_payment_intent_id ||
+      p.stripe_session_id ||
+      `#${p.id}`
+    );
+    const shortRef = refId.length > 20 ? `${refId.slice(0, 10)}...${refId.slice(-6)}` : refId;
+
+    row.innerHTML = `
+      <td class="component-table__cell component-table__cell--pl20" data-ref="cell-plan-${p.id}">
+        <span class="component-badge component-badge--sm" data-ref="text-plan-${p.id}">${escapeHtml(planName)}</span>
+      </td>
+      <td class="component-table__cell" data-ref="cell-period-${p.id}">
+        <span class="component-badge component-badge--sm" data-ref="text-period-${p.id}">${escapeHtml(periodName)}</span>
+      </td>
+      <td class="component-table__cell" data-ref="cell-amount-${p.id}">
+        <span class="component-badge component-badge--sm" data-ref="text-amount-${p.id}">$${escapeHtml(amount)} ${escapeHtml(currency)}</span>
+      </td>
+      <td class="component-table__cell" data-ref="cell-status-${p.id}">
+        <span class="component-badge component-badge--sm" data-ref="text-status-${p.id}">${escapeHtml(statusText)}</span>
+      </td>
+      <td class="component-table__cell" data-ref="cell-date-${p.id}">
+        <span class="component-badge component-badge--sm" data-ref="text-date-${p.id}">${escapeHtml(dateFormatted)}</span>
+      </td>
+      <td class="component-table__cell component-table__cell--pr20" data-ref="cell-ref-${p.id}">
+        <span class="component-badge component-badge--sm" data-ref="text-ref-${p.id}" data-tooltip="${escapeHtml(refId)}">${escapeHtml(shortRef)}</span>
+      </td>
+    `;
+
+    return row;
+  };
+
+  const renderRows = (purchases: PurchaseRecord[], append: boolean, isSearchResult = false) => {
     if (!tbody) return;
 
-    if (purchases.length === 0) {
+    if (!append && purchases.length === 0) {
+      tbody.innerHTML = '';
       tableEl?.classList.add('is-hidden');
       if (tableWrapper) {
         const emptyStateEl = renderEmptyState({
@@ -532,93 +597,72 @@ async function createSettingsPurchasesView(navigate: (path: string) => void): Pr
       removeEmptyState(tableWrapper, 'purchases-empty-state');
     }
 
-    tbody.innerHTML = '';
-    purchases.forEach((p) => {
-      const isSelected = selectedPurchaseId === p.id;
-      const row = document.createElement('tr');
-      row.className = `component-table__row component-cursor-pointer${isSelected ? ' is-selected' : ''}`;
-      row.setAttribute('data-ref', `purchase-row-${p.id}`);
-
-      const planName = getPlanLabel(p.plan_id);
-      const periodName = getPeriodLabel(p.billing_period, p.plan_id, p.canvas_name, p.pixel_count);
-      const amount = Number(p.amount_total || 0).toFixed(2);
-      const currency = (p.currency || 'USD').toUpperCase();
-
-      let dateFormatted = '—';
-      if (p.created_at) {
-        try {
-          const d = new Date(p.created_at);
-          dateFormatted = d.toLocaleDateString(undefined, {
-            day: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-            month: 'short',
-            year: 'numeric',
-          });
-        } catch (_) {}
-      }
-
-      const statusKey = `settings.purchases.status_${p.status || 'active'}`;
-      const statusText = i18n.t(statusKey) !== statusKey ? i18n.t(statusKey) : (p.status || i18n.t('settings.purchases.status_active'));
-
-      const refId = String(
-        p.stripe_subscription_id ||
-        p.stripe_payment_intent_id ||
-        p.stripe_session_id ||
-        `#${p.id}`
-      );
-      const shortRef = refId.length > 20 ? `${refId.slice(0, 10)}...${refId.slice(-6)}` : refId;
-
-      row.innerHTML = `
-        <td class="component-table__cell component-table__cell--pl20" data-ref="cell-plan-${p.id}">
-          <span class="component-badge component-badge--sm" data-ref="text-plan-${p.id}">${escapeHtml(planName)}</span>
-        </td>
-        <td class="component-table__cell" data-ref="cell-period-${p.id}">
-          <span class="component-badge component-badge--sm" data-ref="text-period-${p.id}">${escapeHtml(periodName)}</span>
-        </td>
-        <td class="component-table__cell" data-ref="cell-amount-${p.id}">
-          <span class="component-badge component-badge--sm" data-ref="text-amount-${p.id}">$${escapeHtml(amount)} ${escapeHtml(currency)}</span>
-        </td>
-        <td class="component-table__cell" data-ref="cell-status-${p.id}">
-          <span class="component-badge component-badge--sm" data-ref="text-status-${p.id}">${escapeHtml(statusText)}</span>
-        </td>
-        <td class="component-table__cell" data-ref="cell-date-${p.id}">
-          <span class="component-badge component-badge--sm" data-ref="text-date-${p.id}">${escapeHtml(dateFormatted)}</span>
-        </td>
-        <td class="component-table__cell component-table__cell--pr20" data-ref="cell-ref-${p.id}">
-          <span class="component-badge component-badge--sm" data-ref="text-ref-${p.id}" data-tooltip="${escapeHtml(refId)}">${escapeHtml(shortRef)}</span>
-        </td>
-      `;
-
-      row.addEventListener('click', () => {
-        if (p.id !== undefined && selectedPurchaseId === p.id) {
-          selectedPurchaseId = null;
-        } else {
-          selectedPurchaseId = p.id ?? null;
-        }
-        updateSelectionUI();
-        renderRows(currentlyDisplayedPurchases, isSearchResult);
-      });
-
-      tbody.appendChild(row);
-    });
-
-    renderIcons(tbody);
-  };
-
-  const loadPurchases = async () => {
-    try {
-      const res = await getApi('/api/subscription/purchases');
-      allPurchases = res.purchases || [];
-      renderRows(allPurchases);
-    } catch (_) {
-      allPurchases = [];
-      renderRows([]);
+    if (!append) {
+      tbody.innerHTML = '';
     }
+
+    const fragment = document.createDocumentFragment();
+    purchases.forEach((p) => {
+      fragment.appendChild(buildPurchaseRow(p));
+    });
+    tbody.appendChild(fragment);
   };
+
+  const scrollController = setupInfiniteScroll({
+    hasMore: () => hasMore,
+    loadingText: i18n.t('common.loading'),
+    onLoadMore: async () => {
+      await loadPurchasesPage(false);
+    },
+    root: scrollableEl,
+    sentinel: sentinelEl,
+  });
+
+  const loadPurchasesPage = async (reset: boolean) => {
+    const currentSeq = reset ? ++requestSeq : requestSeq;
+    const reqOffset = reset ? 0 : allPurchases.length;
+    if (reset) {
+      hasMore = false;
+    }
+    try {
+      const searchParam = activeSearchQuery ? `&search=${encodeURIComponent(activeSearchQuery)}` : '';
+      const res = await getApi(`/api/subscription/purchases?limit=${PURCHASES_PAGE_SIZE}&offset=${reqOffset}${searchParam}`);
+      if (currentSeq !== requestSeq) return;
+      const batch: PurchaseRecord[] = res.purchases || [];
+      if (reset) {
+        allPurchases = [...batch];
+        renderRows(allPurchases, false, Boolean(activeSearchQuery));
+        hasMore = Boolean(res.hasMore);
+      } else {
+        const seenIds = new Set(allPurchases.map((p) => String(p.id)));
+        const incoming = batch.filter((p) => !seenIds.has(String(p.id)));
+        if (incoming.length > 0) {
+          allPurchases.push(...incoming);
+          renderRows(incoming, true, Boolean(activeSearchQuery));
+        }
+        hasMore = Boolean(res.hasMore) && incoming.length > 0;
+      }
+    } catch (_) {
+      if (currentSeq !== requestSeq) return;
+      if (reset) {
+        allPurchases = [];
+        renderRows([], false, Boolean(activeSearchQuery));
+      }
+      hasMore = false;
+    }
+    scrollController.refresh();
+  };
+
+  registerViewCleanup(container, () => {
+    scrollController.destroy();
+    if (searchDebounceTimer) {
+      clearTimeout(searchDebounceTimer);
+      searchDebounceTimer = null;
+    }
+  });
 
   renderIcons(container);
-  await loadPurchases();
+  await loadPurchasesPage(true);
 
   return container;
 }

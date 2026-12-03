@@ -41,8 +41,10 @@ async function getBackupTargetsHandler(_req: Request, res: Response): Promise<vo
 
 async function listBackupsHandler(req: Request, res: Response): Promise<void> {
   try {
-    const limit = Number(req.query.limit || 50);
-    const data = await listBackups(limit);
+    const limit = Number(req.query.limit || 25);
+    const offset = Number(req.query.offset || 0);
+    const search = typeof req.query.search === 'string' ? req.query.search : '';
+    const data = await listBackups(limit, offset, search);
     sendSuccess(res, data);
   } catch (error) {
     logger.app.error('[AdminBackups] Error listing backups:', error);

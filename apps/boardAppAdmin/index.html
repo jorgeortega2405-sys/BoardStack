@@ -106,51 +106,51 @@
                 <button type="button" class="component-button component-button--avatar" data-ref="btn-avatar" data-tooltip="Perfil" data-i18n-tooltip="nav.profile" aria-label="Perfil">
                   <img class="component-avatar__img" data-ref="avatar-img" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'%3E%3C/svg%3E" alt="" referrerpolicy="no-referrer" />
                 </button>
-                <div class="component-menu-backdrop dropdown-backdrop" data-ref="avatar-menu-backdrop">
-                  <div class="component-menu component-menu--dropdown component-menu--floating component-menu--w-325 component-menu--h-auto menu-panel menu-panel--dropdown menu-panel--w-325 menu-panel--h-auto component-rail__floating-panel" data-ref="avatar-menu">
-                    <div class="component-menu__drag-zone modal-card__drag-zone" data-ref="avatar-menu-drag-zone" aria-hidden="true">
-                      <div class="component-menu__drag-handle modal-card__drag-handle"></div>
+                <div class="component-menu-backdrop" data-ref="avatar-menu-backdrop">
+                  <div class="component-menu component-menu--dropdown component-menu--floating component-menu--w-325 component-menu--h-auto component-rail__floating-panel" data-ref="avatar-menu">
+                    <div class="component-menu__drag-zone component-modal-card__drag-zone" data-ref="avatar-menu-drag-zone" aria-hidden="true">
+                      <div class="component-menu__drag-handle component-modal-card__drag-handle"></div>
                     </div>
-                    <div class="component-menu__list menu-panel__list" data-ref="panel-main-options">
-                      <div class="component-menu__header menu-panel__header" data-ref="section-header-accounts">
-                        <span class="drawer-section__title" data-i18n="nav.accounts">Cuentas</span>
+                    <div class="component-menu__list" data-ref="panel-main-options">
+                      <div class="component-menu__header" data-ref="section-header-accounts">
+                        <span class="component-drawer__section-title" data-i18n="nav.accounts">Cuentas</span>
                       </div>
-                      <button type="button" class="component-menu__item component-menu__item--bordered menu-item menu-item--bordered account-item" data-ref="btn-switch-account-menu">
+                      <button type="button" class="component-menu__item component-menu__item--bordered component-account-item" data-ref="btn-switch-account-menu">
                         <div class="component-avatar component-avatar--sm" data-ref="active-account-avatar-box">
                           <img class="component-avatar__img" data-ref="active-account-avatar" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'%3E%3C/svg%3E" alt="" referrerpolicy="no-referrer" />
                         </div>
-                        <div class="account-item__info" data-ref="active-account-info">
-                          <span class="account-item__name" data-ref="active-account-name"></span>
-                          <span class="account-item__email" data-ref="active-account-email"></span>
+                        <div class="component-account-item__info" data-ref="active-account-info">
+                          <span class="component-account-item__name" data-ref="active-account-name"></span>
+                          <span class="component-account-item__email" data-ref="active-account-email"></span>
                         </div>
-                        <svg class="component-icon account-item__arrow" aria-hidden="true"><use href="/icons.svg#navigate_next"></use></svg>
+                        <svg class="component-icon component-account-item__arrow" aria-hidden="true"><use href="/icons.svg#navigate_next"></use></svg>
                       </button>
-                      <div class="component-menu__divider menu-divider" data-ref="active-account-divider"></div>
-                      <button type="button" class="component-menu__item component-menu__item--bordered menu-item menu-item--bordered" data-ref="btn-toggle-theme">
-                        <svg class="component-icon component-menu__item-icon menu-item__icon" data-ref="theme-toggle-icon" aria-hidden="true"><use href="/icons.svg#dark_mode"></use></svg>
-                        <span class="component-menu__item-text menu-item__text" data-ref="theme-toggle-label" data-i18n="admin.menu.toggle_theme">Cambiar tema</span>
+                      <div class="component-menu__divider" data-ref="active-account-divider"></div>
+                      <button type="button" class="component-menu__item component-menu__item--bordered" data-ref="btn-toggle-theme">
+                        <svg class="component-icon component-menu__item-icon" data-ref="theme-toggle-icon" aria-hidden="true"><use href="/icons.svg#dark_mode"></use></svg>
+                        <span class="component-menu__item-text" data-ref="theme-toggle-label" data-i18n="admin.menu.toggle_theme">Cambiar tema</span>
                       </button>
-                      <div class="component-menu__divider menu-divider" data-ref="theme-divider"></div>
-                      <button type="button" class="component-menu__item component-menu__item--danger menu-item menu-item--danger" data-ref="btn-logout">
-                        <svg class="component-icon component-menu__item-icon menu-item__icon" aria-hidden="true"><use href="/icons.svg#logout"></use></svg>
-                        <span class="component-menu__item-text menu-item__text" data-i18n="nav.logout">Cerrar sesión</span>
+                      <div class="component-menu__divider" data-ref="theme-divider"></div>
+                      <button type="button" class="component-menu__item component-menu__item--danger" data-ref="btn-logout">
+                        <svg class="component-icon component-menu__item-icon" aria-hidden="true"><use href="/icons.svg#logout"></use></svg>
+                        <span class="component-menu__item-text" data-i18n="nav.logout">Cerrar sesión</span>
                       </button>
                     </div>
-                    <div class="component-menu__list menu-panel__list is-hidden" data-ref="panel-account-switcher">
-                      <button type="button" class="component-menu__item component-menu__item--bordered menu-item menu-item--bordered" data-ref="btn-back-to-main-menu">
-                        <svg class="component-icon component-menu__item-icon menu-item__icon" aria-hidden="true"><use href="/icons.svg#arrow_back"></use></svg>
-                        <span class="component-menu__item-text menu-item__text" data-i18n="common.back">Volver</span>
+                    <div class="component-menu__list is-hidden" data-ref="panel-account-switcher">
+                      <button type="button" class="component-menu__item component-menu__item--bordered" data-ref="btn-back-to-main-menu">
+                        <svg class="component-icon component-menu__item-icon" aria-hidden="true"><use href="/icons.svg#arrow_back"></use></svg>
+                        <span class="component-menu__item-text" data-i18n="common.back">Volver</span>
                       </button>
-                      <div class="component-menu__divider menu-divider" data-ref="switcher-divider"></div>
-                      <div class="account-switcher__list" data-ref="account-switcher-list"></div>
-                      <button type="button" class="component-menu__item component-menu__item--bordered menu-item menu-item--bordered" data-ref="btn-add-account">
-                        <svg class="component-icon component-menu__item-icon menu-item__icon" aria-hidden="true"><use href="/icons.svg#add"></use></svg>
-                        <span class="component-menu__item-text menu-item__text" data-i18n="nav.add_account">Agregar cuenta</span>
+                      <div class="component-menu__divider" data-ref="switcher-divider"></div>
+                      <div class="component-account-list" data-ref="account-switcher-list"></div>
+                      <button type="button" class="component-menu__item component-menu__item--bordered" data-ref="btn-add-account">
+                        <svg class="component-icon component-menu__item-icon" aria-hidden="true"><use href="/icons.svg#add"></use></svg>
+                        <span class="component-menu__item-text" data-i18n="nav.add_account">Agregar cuenta</span>
                       </button>
-                      <div class="component-menu__divider menu-divider" data-ref="switcher-divider-bottom"></div>
-                      <button type="button" class="component-menu__item component-menu__item--danger menu-item menu-item--danger" data-ref="btn-logout-all">
-                        <svg class="component-icon component-menu__item-icon menu-item__icon" aria-hidden="true"><use href="/icons.svg#logout"></use></svg>
-                        <span class="component-menu__item-text menu-item__text" data-i18n="nav.logout_all">Cerrar todas las sesiones</span>
+                      <div class="component-menu__divider" data-ref="switcher-divider-bottom"></div>
+                      <button type="button" class="component-menu__item component-menu__item--danger" data-ref="btn-logout-all">
+                        <svg class="component-icon component-menu__item-icon" aria-hidden="true"><use href="/icons.svg#logout"></use></svg>
+                        <span class="component-menu__item-text" data-i18n="nav.logout_all">Cerrar todas las sesiones</span>
                       </button>
                     </div>
                   </div>
@@ -159,35 +159,38 @@
             </div>
           </div>
 
-          <div class="component-menu-backdrop component-menu-backdrop--drawer dropdown-backdrop drawer-backdrop" data-ref="drawer-backdrop">
-            <div class="component-menu component-menu--drawer menu-panel component-drawer" data-ref="layout-drawer">
-              <div class="component-menu__drag-zone modal-card__drag-zone" data-ref="drawer-drag-zone" aria-hidden="true">
-                <div class="component-menu__drag-handle modal-card__drag-handle"></div>
+          <div class="component-menu-backdrop component-menu-backdrop--drawer" data-ref="drawer-backdrop">
+            <div class="component-menu component-menu--drawer component-drawer" data-ref="layout-drawer">
+              <div class="component-menu__drag-zone component-modal-card__drag-zone" data-ref="drawer-drag-zone" aria-hidden="true">
+                <div class="component-menu__drag-handle component-modal-card__drag-handle"></div>
               </div>
 
               <div class="component-drawer__collapse-box" data-ref="drawer-collapse-wrapper">
-                <div class="component-dropdown component-dropdown--context dropdown-wrapper" data-ref="dropdown-wrapper-app-selector">
-                  <button type="button" class="component-dropdown__trigger dropdown-trigger" data-ref="btn-trigger-app-selector" data-i18n-tooltip="admin.topbar.select_app" data-tooltip="Seleccionar aplicación" aria-label="Seleccionar aplicación">
-                    <div class="component-dropdown__trigger-left dropdown-trigger__left">
-                      <svg class="component-icon component-dropdown__trigger-icon dropdown-trigger__icon" data-ref="app-selector-icon" aria-hidden="true"><use href="/icons.svg#apps"></use></svg>
-                      <span class="component-dropdown__trigger-text dropdown-trigger__text" data-ref="app-selector-selected-text" data-i18n="admin.topbar.loading_scope">Cargando...</span>
-                    </div>
-                    <svg class="component-icon component-dropdown__trigger-chevron dropdown-trigger__chevron" aria-hidden="true"><use href="/icons.svg#expand_more"></use></svg>
-                  </button>
-                  <div class="component-menu-backdrop dropdown-backdrop" data-ref="dropdown-backdrop-app-selector">
-                    <div class="component-menu component-menu--dropdown component-menu--w-full component-menu--h-auto menu-panel menu-panel--dropdown menu-panel--w-full menu-panel--h-auto" data-ref="dropdown-menu-app-selector">
-                      <div class="component-menu__search menu-panel__search" data-ref="search-wrapper-apps">
-                        <svg class="component-icon component-menu__search-icon menu-panel__search-icon" aria-hidden="true"><use href="/icons.svg#search"></use></svg>
-                        <input class="component-menu__search-input menu-panel__search-input" data-ref="input-search-app" data-i18n-placeholder="admin.topbar.search_app" placeholder="Buscar aplicación..." type="text" maxlength="60" autocomplete="off" />
-                      </div>
-                      <div class="component-menu__list component-menu__list--scrollable menu-panel__list menu-panel__list--scrollable" data-ref="list-apps"></div>
-                      <div class="component-menu__empty menu-panel__empty is-hidden" data-ref="empty-apps" data-i18n="admin.topbar.no_apps">Sin aplicaciones disponibles</div>
-                    </div>
-                  </div>
-                </div>
                 <button type="button" class="component-drawer__collapse-btn" data-ref="btn-drawer-collapse" data-tooltip="Cerrar menú lateral" data-i18n-tooltip="nav.close_drawer" aria-label="Cerrar menú lateral">
                   <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#chevron_left"></use></svg>
                 </button>
+              </div>
+
+              <div class="component-drawer__header" data-ref="drawer-scope-header">
+                <div class="component-dropdown component-dropdown--context component-dropdown--w-full" data-ref="dropdown-wrapper-app-selector">
+                  <button type="button" class="component-dropdown__trigger component-dropdown__trigger--w-full" data-ref="btn-trigger-app-selector" data-i18n-tooltip="admin.topbar.select_app" data-tooltip="Seleccionar aplicación" aria-label="Seleccionar aplicación">
+                    <div class="component-dropdown__trigger-left">
+                      <svg class="component-icon component-dropdown__trigger-icon" data-ref="app-selector-icon" aria-hidden="true"><use href="/icons.svg#apps"></use></svg>
+                      <span class="component-dropdown__trigger-text" data-ref="app-selector-selected-text"></span>
+                    </div>
+                    <svg class="component-icon component-dropdown__trigger-chevron" aria-hidden="true"><use href="/icons.svg#expand_more"></use></svg>
+                  </button>
+                  <div class="component-menu-backdrop" data-ref="dropdown-backdrop-app-selector">
+                    <div class="component-menu component-menu--dropdown component-menu--w-full component-menu--h-auto" data-ref="dropdown-menu-app-selector">
+                      <div class="component-menu__search" data-ref="search-wrapper-apps">
+                        <svg class="component-icon component-menu__search-icon" aria-hidden="true"><use href="/icons.svg#search"></use></svg>
+                        <input class="component-menu__search-input" data-ref="input-search-app" data-i18n-placeholder="admin.topbar.search_app" placeholder="Buscar aplicación..." type="text" maxlength="60" autocomplete="off" />
+                      </div>
+                      <div class="component-menu__list component-menu__list--scrollable" data-ref="list-apps"></div>
+                      <div class="component-menu__empty is-hidden" data-ref="empty-apps" data-i18n="admin.topbar.no_apps">Sin aplicaciones disponibles</div>
+                    </div>
+                  </div>
+                </div>
               </div>
 
               <div class="component-menu__list component-drawer__body" data-ref="drawer-body"></div>

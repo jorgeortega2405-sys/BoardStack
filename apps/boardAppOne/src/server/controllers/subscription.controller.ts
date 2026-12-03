@@ -159,8 +159,11 @@ async function getPurchasesHandler(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    const purchases = await getUserPurchases(user.id);
-    sendSuccess(res, { purchases });
+    const limit = req.query.limit !== undefined ? Number(req.query.limit) : 25;
+    const offset = req.query.offset !== undefined ? Number(req.query.offset) : 0;
+    const search = typeof req.query.search === 'string' ? req.query.search : '';
+    const { hasMore, purchases } = await getUserPurchases(user.id, { limit, offset, search });
+    sendSuccess(res, { hasMore, purchases });
   } catch (error) {
     logger.app.error('[Subscription] Error fetching purchases:', error);
     sendError(res, 'Error fetching purchase history.', 500);

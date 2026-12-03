@@ -9,17 +9,17 @@ let tooltipText: HTMLElement | null = null;
 
 function createTooltipElement(text: string): { arrow: HTMLElement; content: HTMLElement; el: HTMLElement } {
   const el = document.createElement('div');
-  el.className = 'tooltip';
+  el.className = 'component-tooltip';
   el.setAttribute('data-ref', 'app-tooltip');
   el.setAttribute('role', 'tooltip');
 
   const content = document.createElement('span');
-  content.className = 'tooltip__content';
+  content.className = 'component-tooltip__content';
   content.setAttribute('data-ref', 'tooltip-text');
   content.textContent = text;
 
   const arrow = document.createElement('div');
-  arrow.className = 'tooltip__arrow';
+  arrow.className = 'component-tooltip__arrow';
   arrow.setAttribute('data-ref', 'tooltip-arrow');
   arrow.setAttribute('data-popper-arrow', '');
 

@@ -47,6 +47,31 @@ interface DropdownController {
 }
 
 const activeDropdownClosers = new Set<() => void>();
+const viewCleanups = new WeakMap<HTMLElement, Array<() => void>>();
+
+function registerViewCleanup(container: HTMLElement, cleanup: () => void): void {
+  const list = viewCleanups.get(container) || [];
+  list.push(cleanup);
+  viewCleanups.set(container, list);
+}
+
+function runViewCleanups(root: HTMLElement | null): void {
+  if (!root) return;
+  const targets: HTMLElement[] = [
+    root,
+    ...Array.from(root.children).filter((el): el is HTMLElement => el instanceof HTMLElement),
+  ];
+  for (const target of targets) {
+    const cleanups = viewCleanups.get(target);
+    if (!cleanups || cleanups.length === 0) continue;
+    viewCleanups.delete(target);
+    for (const fn of cleanups) {
+      try {
+        fn();
+      } catch {}
+    }
+  }
+}
 
 function setupSheetDragToDismiss(
   dragZone: HTMLElement,
@@ -91,7 +116,7 @@ function setupSheetDragToDismiss(
     if (e.button !== 0 && e.pointerType === 'mouse') return;
 
     const target = e.target as HTMLElement | null;
-    const isInteractive = target?.closest('button:not(.modal-card__drag-handle):not(.component-menu__drag-handle), input, select, textarea, a');
+    const isInteractive = target?.closest('button:not(.component-modal-card__drag-handle):not(.component-menu__drag-handle), input, select, textarea, a');
     if (isInteractive && !dragZone.contains(isInteractive)) return;
 
     clearResetTimer();
@@ -230,10 +255,10 @@ function setupDropdown(wrapper: HTMLElement | null, options: DropdownOptions = {
   let dragZone = menu?.querySelector<HTMLElement>('.component-menu__drag-zone, .modal-card__drag-zone, [data-ref*="drag-zone"]');
   if (menu && !dragZone) {
     dragZone = document.createElement('div');
-    dragZone.className = 'component-menu__drag-zone modal-card__drag-zone';
+    dragZone.className = 'component-menu__drag-zone component-modal-card__drag-zone';
     dragZone.setAttribute('data-ref', 'dropdown-drag-zone');
     dragZone.setAttribute('aria-hidden', 'true');
-    dragZone.innerHTML = '<div class="component-menu__drag-handle modal-card__drag-handle"></div>';
+    dragZone.innerHTML = '<div class="component-menu__drag-handle component-modal-card__drag-handle"></div>';
     menu.insertBefore(dragZone, menu.firstChild);
   }
 
@@ -259,7 +284,7 @@ function setupDropdown(wrapper: HTMLElement | null, options: DropdownOptions = {
     backdrop?.classList.remove('is-open');
     menu?.classList.remove('is-open');
     clearInlineStyles();
-    if (document.querySelectorAll('.component-menu-backdrop.is-open, .dropdown-backdrop.is-open, .drawer-backdrop.is-open').length === 0) {
+    if (document.querySelectorAll('.component-menu-backdrop.is-open, .component-menu-backdrop--drawer.is-open').length === 0) {
       document.body.classList.remove('dropdown-open');
     }
     options.onClose?.();
@@ -373,14 +398,14 @@ function setupDropdown(wrapper: HTMLElement | null, options: DropdownOptions = {
   };
 
   const handleMenuClick = (e: MouseEvent) => {
-    const item = (e.target as HTMLElement | null)?.closest<HTMLElement>('.component-menu__item, .menu-item, [data-val], [data-value], [data-lang]');
+    const item = (e.target as HTMLElement | null)?.closest<HTMLElement>('.component-menu__item, [data-val], [data-value], [data-lang]');
     if (!item || !menu?.contains(item)) return;
 
     e.preventDefault();
     const value = item.getAttribute('data-value') || item.getAttribute('data-val') || item.getAttribute('data-lang') || '';
-    const label = item.querySelector('.component-menu__item-text, .menu-item__text')?.textContent || item.textContent || '';
+    const label = item.querySelector('.component-menu__item-text')?.textContent || item.textContent || '';
 
-    menu.querySelectorAll('.component-menu__item, .menu-item').forEach((mi) => mi.classList.remove('is-active'));
+    menu.querySelectorAll('.component-menu__item').forEach((mi) => mi.classList.remove('is-active'));
     item.classList.add('is-active');
 
     if (textEl && label.trim()) {
@@ -510,12 +535,144 @@ function setupSliderPill(
   };
 }
 
+interface InfiniteScrollOptions {
+  hasMore: () => boolean;
+  loadingText?: string;
+  onLoadMore: () => Promise<void> | void;
+  root?: HTMLElement | null;
+  rootMargin?: string;
+  sentinel: HTMLElement | null;
+}
+
+interface InfiniteScrollController {
+  destroy: () => void;
+  refresh: () => void;
+  setLoading: (loading: boolean) => void;
+}
+
+function setupInfiniteScroll(options: InfiniteScrollOptions): InfiniteScrollController {
+  const { sentinel, root = null, rootMargin = '240px 0px', hasMore, onLoadMore, loadingText = '' } = options;
+  let destroyed = false;
+  let isLoading = false;
+  let observer: IntersectionObserver | null = null;
+  let pendingRaf = 0;
+
+  if (sentinel) {
+    sentinel.className = 'component-infinite-sentinel is-hidden';
+    sentinel.innerHTML = `<span class="component-badge component-badge--sm is-hidden" data-ref="infinite-scroll-label">${escapeHtml(loadingText)}</span>`;
+  }
+
+  const labelEl = sentinel?.querySelector<HTMLElement>('[data-ref="infinite-scroll-label"]') || null;
+
+  const updateVisibility = () => {
+    if (!sentinel) return;
+    if (destroyed || (!hasMore() && !isLoading)) {
+      sentinel.classList.add('is-hidden');
+      labelEl?.classList.add('is-hidden');
+    } else {
+      sentinel.classList.remove('is-hidden');
+      if (isLoading && loadingText) {
+        labelEl?.classList.remove('is-hidden');
+      } else {
+        labelEl?.classList.add('is-hidden');
+      }
+    }
+  };
+
+  const triggerLoad = async () => {
+    if (destroyed || isLoading || !hasMore() || !sentinel) {
+      updateVisibility();
+      return;
+    }
+    isLoading = true;
+    updateVisibility();
+    try {
+      await onLoadMore();
+    } finally {
+      isLoading = false;
+      updateVisibility();
+      if (!destroyed && hasMore()) {
+        pendingRaf = requestAnimationFrame(() => {
+          pendingRaf = 0;
+          if (!destroyed && observer && sentinel) {
+            observer.unobserve(sentinel);
+            observer.observe(sentinel);
+          }
+        });
+      }
+    }
+  };
+
+  if (sentinel && typeof IntersectionObserver === 'function') {
+    void root;
+    observer = new IntersectionObserver(
+      (entries) => {
+        if (destroyed || isLoading || !hasMore() || !sentinel.isConnected) return;
+        for (const entry of entries) {
+          if (entry.isIntersecting && (entry.boundingClientRect.height > 0 || entry.boundingClientRect.width > 0)) {
+            void triggerLoad();
+            break;
+          }
+        }
+      },
+      {
+        root: null,
+        rootMargin,
+        threshold: 0,
+      }
+    );
+    observer.observe(sentinel);
+  }
+
+  updateVisibility();
+
+  return {
+    destroy() {
+      destroyed = true;
+      if (pendingRaf) {
+        cancelAnimationFrame(pendingRaf);
+        pendingRaf = 0;
+      }
+      if (observer) {
+        observer.disconnect();
+        observer = null;
+      }
+      if (sentinel) {
+        sentinel.classList.add('is-hidden');
+      }
+    },
+    refresh() {
+      updateVisibility();
+      if (!destroyed && observer && sentinel && hasMore() && !isLoading) {
+        if (!sentinel.isConnected) {
+          requestAnimationFrame(() => {
+            if (!destroyed && observer && sentinel && sentinel.isConnected && hasMore() && !isLoading) {
+              observer.unobserve(sentinel);
+              observer.observe(sentinel);
+            }
+          });
+          return;
+        }
+        observer.unobserve(sentinel);
+        observer.observe(sentinel);
+      }
+    },
+    setLoading(loading: boolean) {
+      isLoading = loading;
+      updateVisibility();
+    },
+  };
+}
+
 export {
   escapeHtml,
   hideElement,
+  registerViewCleanup,
   removeEmptyState,
   renderEmptyState,
+  runViewCleanups,
   setupDropdown,
+  setupInfiniteScroll,
   setupSheetDragToDismiss,
   setupSliderPill,
   showElement,
@@ -525,5 +682,7 @@ export {
 export type {
   DropdownController,
   DropdownOptions,
+  InfiniteScrollController,
+  InfiniteScrollOptions,
   RenderEmptyStateOptions,
 };

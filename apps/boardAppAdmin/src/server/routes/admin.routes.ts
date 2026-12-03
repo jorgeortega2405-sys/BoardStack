@@ -15,6 +15,7 @@ import {
 import { asyncHandler } from '../middlewares/async.middleware.js';
 import {
   createAdminCanvasHandler,
+  deleteAdminCanvasSecretImageHandler,
   listAdminCanvasesHandler,
   toggleAdminCanvasClosedHandler,
   toggleAdminCanvasStatusHandler,
@@ -36,8 +37,10 @@ import { createRateLimiter } from '../middlewares/rate-limit.middleware.js';
 import {
   deleteAdminDesignHandler,
   getAdminDesignPreviewHandler,
+  listAdminDesignReportsHandler,
   listAdminDesignsHandler,
   toggleAdminDesignVisibilityHandler,
+  updateAdminDesignReportStatusHandler,
 } from '../controllers/admin-designs.controller.js';
 import express, { Router } from 'express';
 import { requireAdminAuth, requireScopedPermission } from '../middlewares/auth.middleware.js';
@@ -94,9 +97,17 @@ router.post(
   express.raw({ limit: '20mb', type: 'image/png' }),
   asyncHandler(uploadAdminCanvasSecretImageHandler)
 );
+router.delete(
+  '/admin/canvases/:uuid/secret-image',
+  adminActionLimiter,
+  requireScopedPermission('operations:manage'),
+  asyncHandler(deleteAdminCanvasSecretImageHandler)
+);
 
 router.get('/admin/designs', requireScopedPermission('admin:overview:view'), asyncHandler(listAdminDesignsHandler));
 router.get('/admin/designs/:uuid/preview', requireScopedPermission('admin:overview:view'), asyncHandler(getAdminDesignPreviewHandler));
+router.get('/admin/designs/:uuid/reports', requireScopedPermission('admin:overview:view'), asyncHandler(listAdminDesignReportsHandler));
+router.patch('/admin/designs/:uuid/reports/:reportUuid', adminActionLimiter, requireScopedPermission('operations:manage'), asyncHandler(updateAdminDesignReportStatusHandler));
 router.patch('/admin/designs/:uuid/visibility', adminActionLimiter, requireScopedPermission('operations:manage'), asyncHandler(toggleAdminDesignVisibilityHandler));
 router.delete('/admin/designs/:uuid', adminActionLimiter, requireScopedPermission('operations:manage'), asyncHandler(deleteAdminDesignHandler));
 

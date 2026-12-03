@@ -9,6 +9,14 @@ const viteConfig = defineConfig({
     emptyOutDir: true,
     minify: 'esbuild',
     outDir: 'dist/client',
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          popper: ['@popperjs/core'],
+          qrcode: ['qr-code-styling'],
+        },
+      },
+    },
     target: 'es2022',
   },
   publicDir: 'public',

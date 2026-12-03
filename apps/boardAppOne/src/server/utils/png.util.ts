@@ -1,5 +1,7 @@
-import { deflateSync } from 'node:zlib';
+import { deflate, deflateSync } from 'node:zlib';
+import { promisify } from 'node:util';
 
+const deflateAsync = promisify(deflate);
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 const CRC_TABLE = (() => {
@@ -34,26 +36,48 @@ function createPngChunk(type: string, data: Buffer): Buffer {
   return Buffer.concat([lengthBuffer, crcInput, crcBuffer]);
 }
 
+function hexCharToNibble(code: number): number {
+  if (code >= 48 && code <= 57) return code - 48;
+  if (code >= 65 && code <= 70) return code - 55;
+  if (code >= 97 && code <= 102) return code - 87;
+  return -1;
+}
+
 function parseHexColorToRgb(hex: string): [number, number, number] {
-  const normalized = hex.trim().replace(/^#/, '');
-  if (/^[0-9a-fA-F]{6}$/.test(normalized)) {
-    return [
-      Number.parseInt(normalized.slice(0, 2), 16),
-      Number.parseInt(normalized.slice(2, 4), 16),
-      Number.parseInt(normalized.slice(4, 6), 16),
-    ];
-  }
-  if (/^[0-9a-fA-F]{3}$/.test(normalized)) {
-    return [
-      Number.parseInt(normalized[0] + normalized[0], 16),
-      Number.parseInt(normalized[1] + normalized[1], 16),
-      Number.parseInt(normalized[2] + normalized[2], 16),
-    ];
+  const len = hex.length;
+  let start = 0;
+  let end = len;
+  while (start < end && hex.charCodeAt(start) <= 32) start += 1;
+  while (end > start && hex.charCodeAt(end - 1) <= 32) end -= 1;
+  if (start < end && hex.charCodeAt(start) === 35) start += 1;
+
+  const span = end - start;
+  if (span === 6) {
+    const r1 = hexCharToNibble(hex.charCodeAt(start));
+    const r2 = hexCharToNibble(hex.charCodeAt(start + 1));
+    const g1 = hexCharToNibble(hex.charCodeAt(start + 2));
+    const g2 = hexCharToNibble(hex.charCodeAt(start + 3));
+    const b1 = hexCharToNibble(hex.charCodeAt(start + 4));
+    const b2 = hexCharToNibble(hex.charCodeAt(start + 5));
+    if (r1 >= 0 && r2 >= 0 && g1 >= 0 && g2 >= 0 && b1 >= 0 && b2 >= 0) {
+      return [(r1 << 4) | r2, (g1 << 4) | g2, (b1 << 4) | b2];
+    }
+  } else if (span === 3) {
+    const r = hexCharToNibble(hex.charCodeAt(start));
+    const g = hexCharToNibble(hex.charCodeAt(start + 1));
+    const b = hexCharToNibble(hex.charCodeAt(start + 2));
+    if (r >= 0 && g >= 0 && b >= 0) {
+      return [(r << 4) | r, (g << 4) | g, (b << 4) | b];
+    }
   }
   return [255, 255, 255];
 }
 
-function encodeRgbPng(width: number, height: number, rgbPixels: Uint8Array): Buffer {
+function buildRgbPngRawBuffer(width: number, height: number, rgbPixels: Uint8Array): {
+  raw: Buffer;
+  safeHeight: number;
+  safeWidth: number;
+} {
   const safeWidth = Math.max(1, Math.floor(width));
   const safeHeight = Math.max(1, Math.floor(height));
   const stride = safeWidth * 3;
@@ -66,6 +90,10 @@ function encodeRgbPng(width: number, height: number, rgbPixels: Uint8Array): Buf
     raw.set(rgbPixels.subarray(srcStart, srcStart + stride), rowStart + 1);
   }
 
+  return { raw, safeHeight, safeWidth };
+}
+
+function assembleRgbPng(safeWidth: number, safeHeight: number, compressed: Buffer): Buffer {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(safeWidth, 0);
   ihdr.writeUInt32BE(safeHeight, 4);
@@ -75,8 +103,6 @@ function encodeRgbPng(width: number, height: number, rgbPixels: Uint8Array): Buf
   ihdr[11] = 0;
   ihdr[12] = 0;
 
-  const compressed = deflateSync(raw);
-
   return Buffer.concat([
     PNG_SIGNATURE,
     createPngChunk('IHDR', ihdr),
@@ -85,7 +111,20 @@ function encodeRgbPng(width: number, height: number, rgbPixels: Uint8Array): Buf
   ]);
 }
 
+function encodeRgbPng(width: number, height: number, rgbPixels: Uint8Array): Buffer {
+  const { raw, safeHeight, safeWidth } = buildRgbPngRawBuffer(width, height, rgbPixels);
+  const compressed = deflateSync(raw, { level: 6 });
+  return assembleRgbPng(safeWidth, safeHeight, compressed);
+}
+
+async function encodeRgbPngAsync(width: number, height: number, rgbPixels: Uint8Array): Promise<Buffer> {
+  const { raw, safeHeight, safeWidth } = buildRgbPngRawBuffer(width, height, rgbPixels);
+  const compressed = await deflateAsync(raw, { level: 6 });
+  return assembleRgbPng(safeWidth, safeHeight, compressed);
+}
+
 export {
   encodeRgbPng,
+  encodeRgbPngAsync,
   parseHexColorToRgb
 };

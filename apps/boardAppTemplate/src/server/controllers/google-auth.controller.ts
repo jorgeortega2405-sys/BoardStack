@@ -21,7 +21,7 @@ import {
 } from '../services/role.service.js';
 import { escapeHtml } from '../utils/html.util.js';
 import { getClientIp } from '../utils/ip.util.js';
-import { getValidatedCurrentUser } from '../middlewares/auth.middleware.js';
+import { getValidatedCurrentUser, resetAuthStatusCache } from '../middlewares/auth.middleware.js';
 import { logger } from '../utils/logger.js';
 import type { Request, Response } from 'express';
 import { sanitizeUser } from '../utils/user.util.js';
@@ -442,6 +442,7 @@ async function handleGoogleCallback(req: Request, res: Response): Promise<void> 
 
       const user = sanitizeUser(userRowWithRoles);
       void updateUserLastLogin(user.id, clientIp);
+      await resetAuthStatusCache(user.id);
       await addAccountToSession(res, req, user);
 
       const target = isValidRedirect(statePayload.redirect) ? statePayload.redirect : '/';

@@ -801,8 +801,9 @@ async function getBackupByUuid(backupUuid: string): Promise<BackupRecordItem | n
   return mapBackupRow(rows[0]);
 }
 
-async function listBackups(limit = 50): Promise<{
+async function listBackups(limit = 50, offset = 0, search = ''): Promise<{
   backups: BackupRecordItem[];
+  hasMore: boolean;
   security: {
     backupsBucketConfigured: boolean;
     encryptionAlgorithm: string;
@@ -810,19 +811,34 @@ async function listBackups(limit = 50): Promise<{
     storageBucket: string;
   };
 }> {
-  const safeLimit = Math.max(1, Math.min(100, Number(limit) || 50));
+  const safeLimit = Math.max(1, Math.min(100, Math.floor(Number(limit) || 50)));
+  const safeOffset = Math.max(0, Math.floor(Number(offset) || 0));
+  const cleanSearch = String(search || '').trim();
+  const params: any[] = [];
+  let whereSql = "WHERE b.status != 'deleted'";
+
+  if (cleanSearch) {
+    const likePattern = `%${cleanSearch}%`;
+    whereSql += ` AND (b.filename LIKE ? OR b.scope_type LIKE ? OR b.status LIKE ? OR COALESCE(b.notes, '') LIKE ? OR COALESCE(b.databases_json, '') LIKE ? OR COALESCE(u.username, '') LIKE ?)`;
+    params.push(likePattern, likePattern, likePattern, likePattern, likePattern, likePattern);
+  }
+
   const [rows] = await centralPool.query<RowDataPacket[]>(
     `SELECT b.*, u.username AS created_by_username, u.email AS created_by_email
      FROM database_backups b
      LEFT JOIN users u ON u.id = b.created_by_user_id
-     WHERE b.status != 'deleted'
+     ${whereSql}
      ORDER BY b.created_at DESC, b.id DESC
-     LIMIT ?`,
-    [safeLimit]
+     LIMIT ${safeLimit + 1} OFFSET ${safeOffset}`,
+    params
   );
 
+  const hasMore = rows.length > safeLimit;
+  const slicedRows = hasMore ? rows.slice(0, safeLimit) : rows;
+
   return {
-    backups: rows.map(mapBackupRow),
+    backups: slicedRows.map(mapBackupRow),
+    hasMore,
     security: {
       backupsBucketConfigured: Boolean(config.awsS3.backupsBucket),
       encryptionAlgorithm: 'AES-256-GCM',

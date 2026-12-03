@@ -270,6 +270,7 @@ async function createUser(params: {
   }
 
   await ensureUserAppProfile(newUserId);
+  await invalidateUserCache(newUserId);
 
   return {
     ...createdRow,

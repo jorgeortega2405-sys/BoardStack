@@ -77,7 +77,7 @@ function setupUserMenu(onNavigate: (path: string) => void): () => void {
       }
       if (panelMain) panelMain.classList.remove('is-hidden');
       if (panelSwitcher) panelSwitcher.classList.add('is-hidden');
-      if (document.querySelectorAll('.component-menu-backdrop.is-open, .dropdown-backdrop.is-open, .drawer-backdrop.is-open').length === 0) {
+      if (document.querySelectorAll('.component-menu-backdrop.is-open, .component-menu-backdrop--drawer.is-open').length === 0) {
         document.body.classList.remove('dropdown-open');
       }
       return;
@@ -110,7 +110,7 @@ function setupUserMenu(onNavigate: (path: string) => void): () => void {
       }
       if (panelMain) panelMain.classList.remove('is-hidden');
       if (panelSwitcher) panelSwitcher.classList.add('is-hidden');
-      if (document.querySelectorAll('.component-menu-backdrop.is-open, .dropdown-backdrop.is-open, .drawer-backdrop.is-open').length === 0) {
+      if (document.querySelectorAll('.component-menu-backdrop.is-open, .component-menu-backdrop--drawer.is-open').length === 0) {
         document.body.classList.remove('dropdown-open');
       }
     }, 200);
@@ -147,14 +147,14 @@ function setupUserMenu(onNavigate: (path: string) => void): () => void {
       avatarBox.appendChild(img);
 
       const infoBox = document.createElement('div');
-      infoBox.className = 'account-item__info';
+      infoBox.className = 'component-account-item__info';
 
       const nameSpan = document.createElement('span');
-      nameSpan.className = 'account-item__name';
+      nameSpan.className = 'component-account-item__name';
       nameSpan.textContent = acc.username || '';
 
       const emailSpan = document.createElement('span');
-      emailSpan.className = 'account-item__email';
+      emailSpan.className = 'component-account-item__email';
       emailSpan.textContent = acc.email || '';
 
       infoBox.appendChild(nameSpan);

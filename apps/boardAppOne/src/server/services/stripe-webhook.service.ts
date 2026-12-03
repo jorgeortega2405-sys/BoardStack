@@ -189,6 +189,7 @@ function extractInvoiceDetails(invoice: Stripe.Invoice): {
   amountPaidCents: number;
   currency: string;
   customerId: string;
+  isRenewal: boolean;
   paymentIntentId: string;
   periodEndUnix: number;
   subscriptionId: string;
@@ -197,7 +198,7 @@ function extractInvoiceDetails(invoice: Stripe.Invoice): {
   const subRef = rawInvoice.subscription ?? rawInvoice.parent?.subscription_details?.subscription;
   const subscriptionId = typeof subRef === 'string' ? subRef : (subRef?.id || '');
   const customerId = typeof invoice.customer === 'string' ? invoice.customer : (invoice.customer?.id || '');
-  const piRef = rawInvoice.payment_intent;
+  const piRef = rawInvoice.payment_intent ?? rawInvoice.payments?.data?.[0]?.payment?.payment_intent;
   const paymentIntentId = typeof piRef === 'string' ? piRef : (piRef?.id || '');
   const periodEndUnix = Number(invoice.lines?.data?.[0]?.period?.end || 0);
 
@@ -205,6 +206,7 @@ function extractInvoiceDetails(invoice: Stripe.Invoice): {
     amountPaidCents: Number(invoice.amount_paid || 0),
     currency: String(invoice.currency || 'usd').toUpperCase(),
     customerId,
+    isRenewal: rawInvoice.billing_reason === 'subscription_cycle',
     paymentIntentId,
     periodEndUnix,
     subscriptionId,

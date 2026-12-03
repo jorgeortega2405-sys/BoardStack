@@ -15,6 +15,7 @@ import {
   listCanvasesHandler,
   listMyDesignsHandler,
   recordCanvasPlacementEventHandler,
+  reportCanvasPlacementHandler,
   updateMyDesignMetadataHandler,
   voteCanvasPlacementHandler,
 } from '../controllers/canvas.controller.js';
@@ -23,6 +24,7 @@ import {
   canvasEventRateLimiter,
   canvasPaymentRateLimiter,
   canvasReadRateLimiter,
+  canvasReportRateLimiter,
 } from '../middlewares/rate-limit.middleware.js';
 import multer from 'multer';
 import { requireAuth } from '../middlewares/auth.middleware.js';
@@ -94,6 +96,7 @@ router.get('/canvases/my-designs/:placementUuid/preview', canvasReadRateLimiter,
 router.patch('/canvases/my-designs/:placementUuid', canvasPaymentRateLimiter, requireAuth, asyncHandler(updateMyDesignMetadataHandler));
 router.delete('/canvases/my-designs', canvasPaymentRateLimiter, requireAuth, asyncHandler(deleteMyDesignsHandler));
 router.post('/canvases/placements/:placementUuid/event', canvasEventRateLimiter, asyncHandler(recordCanvasPlacementEventHandler));
+router.post('/canvases/placements/:placementUuid/report', canvasReportRateLimiter, asyncHandler(reportCanvasPlacementHandler));
 router.post('/canvases/placements/:placementUuid/vote', canvasEventRateLimiter, requireAuth, asyncHandler(voteCanvasPlacementHandler));
 
 router.get('/canvases', canvasReadRateLimiter, asyncHandler(listCanvasesHandler));

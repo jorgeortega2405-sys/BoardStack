@@ -4,6 +4,12 @@ import crypto from 'crypto';
 import { getAppByCode, getConfiguredAppCode } from './role.service.js';
 import { getRedisClient } from '../config/redis.config.js';
 import { hashBackupCode } from './two-factor.service.js';
+import {
+  MemoryLruCache,
+  onCacheInvalidation,
+  publishCacheInvalidation,
+  singleflight,
+} from '../utils/cache.util.js';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import { verifyPassword } from './auth.service.js';
 
@@ -56,6 +62,18 @@ interface UserPreferences {
 
 const ALLOWED_THEMES = new Set(['dark', 'light', 'system']);
 const LANGUAGE_CODE_REGEX = /^[a-z]{2}(-[a-z]{2})?$/;
+const USER_PREFS_L1_TTL_MS = 300000;
+const USER_PREFS_REDIS_TTL_SECONDS = 3600;
+const userPrefsL1 = new MemoryLruCache<UserPreferences>({
+  maxBytes: 1024 * 1024,
+  maxEntries: 2048,
+});
+
+onCacheInvalidation((msg) => {
+  if (msg.scope === 'user' && typeof msg.userId === 'number') {
+    userPrefsL1.delete(String(msg.userId));
+  }
+});
 
 const DEFAULT_PREFERENCES: UserPreferences = {
   extended_alerts: false,
@@ -78,6 +96,7 @@ const DEFAULT_APP_PROFILE = {
 };
 
 async function invalidateUserCache(userId: number): Promise<void> {
+  userPrefsL1.delete(String(userId));
   try {
     const redis = getRedisClient();
     const appCode = getConfiguredAppCode();
@@ -86,8 +105,11 @@ async function invalidateUserCache(userId: number): Promise<void> {
       `user:cache:${appCode}:${userId}`,
       `user:cache:board_app_one:${userId}`,
       `user:cache:board_app_admin:${userId}`,
-      `user:auth_status:${userId}`
+      `user:auth_status:${userId}`,
+      `user:sub:${appCode}:${userId}`,
+      `user:sub:board_app_one:${userId}`
     );
+    await publishCacheInvalidation({ scope: 'user', userId });
   } catch {}
 }
 
@@ -270,6 +292,7 @@ async function createUser(params: {
   }
 
   await ensureUserAppProfile(newUserId);
+  await invalidateUserCache(newUserId);
 
   return {
     ...createdRow,
@@ -403,47 +426,64 @@ async function deleteUserPermanently(userId: number): Promise<boolean> {
 }
 
 async function getUserPreferences(userId: number): Promise<UserPreferences> {
-  const cacheKey = `user:prefs:${userId}`;
-  try {
-    const redis = getRedisClient();
-    const cachedRaw = await redis.get(cacheKey);
-    if (cachedRaw) {
-      const parsed = JSON.parse(cachedRaw) as Partial<UserPreferences>;
-      if (parsed && typeof parsed === 'object') {
-        return {
-          extended_alerts: Boolean(parsed.extended_alerts),
-          high_contrast: Boolean(parsed.high_contrast),
-          language: typeof parsed.language === 'string' && parsed.language ? parsed.language : DEFAULT_PREFERENCES.language,
-          reduce_motion: Boolean(parsed.reduce_motion),
-          theme: typeof parsed.theme === 'string' && ALLOWED_THEMES.has(parsed.theme) ? parsed.theme : DEFAULT_PREFERENCES.theme,
-        };
-      }
+  const l1Key = String(userId);
+  const l1Prefs = userPrefsL1.get(l1Key);
+  if (l1Prefs) {
+    return l1Prefs;
+  }
+
+  return singleflight(`user:prefs:${userId}`, async () => {
+    const l1Retry = userPrefsL1.get(l1Key);
+    if (l1Retry) {
+      return l1Retry;
     }
-  } catch {}
 
-  const [rows] = await centralPool.execute<RowDataPacket[]>(
-    'SELECT theme, language, reduce_motion, high_contrast, extended_alerts FROM user_preferences WHERE user_id = ? LIMIT 1',
-    [userId]
-  );
+    const cacheKey = `user:prefs:${userId}`;
+    try {
+      const redis = getRedisClient();
+      const cachedRaw = await redis.get(cacheKey);
+      if (cachedRaw) {
+        const parsed = JSON.parse(cachedRaw) as Partial<UserPreferences>;
+        if (parsed && typeof parsed === 'object') {
+          const hydrated: UserPreferences = {
+            extended_alerts: Boolean(parsed.extended_alerts),
+            high_contrast: Boolean(parsed.high_contrast),
+            language: typeof parsed.language === 'string' && parsed.language ? parsed.language : DEFAULT_PREFERENCES.language,
+            reduce_motion: Boolean(parsed.reduce_motion),
+            theme: typeof parsed.theme === 'string' && ALLOWED_THEMES.has(parsed.theme) ? parsed.theme : DEFAULT_PREFERENCES.theme,
+          };
+          userPrefsL1.set(l1Key, hydrated, 256, USER_PREFS_L1_TTL_MS);
+          return hydrated;
+        }
+      }
+    } catch {}
 
-  const prefs: UserPreferences = rows.length === 0
-    ? { ...DEFAULT_PREFERENCES }
-    : {
-        extended_alerts: Boolean(rows[0].extended_alerts),
-        high_contrast: Boolean(rows[0].high_contrast),
-        language: rows[0].language || DEFAULT_PREFERENCES.language,
-        reduce_motion: Boolean(rows[0].reduce_motion),
-        theme: rows[0].theme && ALLOWED_THEMES.has(String(rows[0].theme).toLowerCase())
-          ? String(rows[0].theme).toLowerCase()
-          : DEFAULT_PREFERENCES.theme,
-      };
+    const [rows] = await centralPool.execute<RowDataPacket[]>(
+      'SELECT theme, language, reduce_motion, high_contrast, extended_alerts FROM user_preferences WHERE user_id = ? LIMIT 1',
+      [userId]
+    );
 
-  try {
-    const redis = getRedisClient();
-    await redis.set(cacheKey, JSON.stringify(prefs), 'EX', 300);
-  } catch {}
+    const prefs: UserPreferences = rows.length === 0
+      ? { ...DEFAULT_PREFERENCES }
+      : {
+          extended_alerts: Boolean(rows[0].extended_alerts),
+          high_contrast: Boolean(rows[0].high_contrast),
+          language: rows[0].language || DEFAULT_PREFERENCES.language,
+          reduce_motion: Boolean(rows[0].reduce_motion),
+          theme: rows[0].theme && ALLOWED_THEMES.has(String(rows[0].theme).toLowerCase())
+            ? String(rows[0].theme).toLowerCase()
+            : DEFAULT_PREFERENCES.theme,
+        };
 
-  return prefs;
+    userPrefsL1.set(l1Key, prefs, 256, USER_PREFS_L1_TTL_MS);
+
+    try {
+      const redis = getRedisClient();
+      await redis.set(cacheKey, JSON.stringify(prefs), 'EX', USER_PREFS_REDIS_TTL_SECONDS);
+    } catch {}
+
+    return prefs;
+  });
 }
 
 async function updateUserPreferences(
@@ -491,9 +531,12 @@ async function updateUserPreferences(
     ]
   );
 
+  userPrefsL1.set(String(userId), next, 256, USER_PREFS_L1_TTL_MS);
+
   try {
     const redis = getRedisClient();
-    await redis.set(`user:prefs:${userId}`, JSON.stringify(next), 'EX', 300);
+    await redis.set(`user:prefs:${userId}`, JSON.stringify(next), 'EX', USER_PREFS_REDIS_TTL_SECONDS);
+    await publishCacheInvalidation({ scope: 'user', userId });
   } catch {}
 
   return next;

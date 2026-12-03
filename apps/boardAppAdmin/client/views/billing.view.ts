@@ -1,5 +1,5 @@
 import { adminContextService } from '../services/admin-context.service.js';
-import { escapeHtml, removeEmptyState, renderEmptyState } from '../utils/dom.util.js';
+import { escapeHtml, registerViewCleanup, removeEmptyState, renderEmptyState, setupInfiniteScroll } from '../utils/dom.util.js';
 import { getApi } from '../services/api.service.js';
 import { i18n } from '../i18n/i18n.service.js';
 
@@ -42,13 +42,6 @@ interface BillingSummaryData {
   proUsers: number;
   totalPurchases: number;
   totalRevenue: number;
-}
-
-function getStatusBadgeClass(status: string): string {
-  if (status === 'active' || status === 'completed') return 'component-badge--success';
-  if (status === 'pending') return 'component-badge--warning';
-  if (status === 'cancelled') return 'component-badge--danger';
-  return 'component-badge--neutral';
 }
 
 function formatStatusLabel(status: string): string {
@@ -94,16 +87,51 @@ async function createBillingView(): Promise<HTMLElement> {
     <div data-ref="billing-content"></div>
   `;
 
+  const BILLING_PAGE_SIZE = 25;
   const contentHost = container.querySelector<HTMLElement>('[data-ref="billing-content"]');
   if (!contentHost) return container;
 
+  const buildSubRowsHtml = (rows: BillingSubscriptionRow[]) => rows.map((row) => `
+    <tr>
+      <td class="component-table__cell--truncate">
+        <div class="component-table__badge-stack">
+          <span class="component-badge component-badge--sm component-badge--truncate" title="${escapeHtml(row.user.username)}">${escapeHtml(row.user.username)}</span>
+          <span class="component-badge component-badge--sm component-badge--truncate" title="${escapeHtml(row.user.email)}">${escapeHtml(row.user.email)}</span>
+        </div>
+      </td>
+      <td><span class="component-badge component-badge--sm">${escapeHtml(row.planId)}</span></td>
+      <td><span class="component-badge component-badge--sm">${escapeHtml(formatPeriodLabel(row.billingPeriod))}</span></td>
+      <td><span class="component-badge component-badge--sm">$${Number(row.amount || 0).toFixed(2)} ${escapeHtml(String(row.currency || '').toUpperCase())}</span></td>
+      <td><span class="component-badge component-badge--sm">${escapeHtml(formatStatusLabel(row.status))}</span></td>
+      <td><span class="component-badge component-badge--sm">${escapeHtml(formatDateValue(row.createdAt))}</span></td>
+    </tr>
+  `).join('');
+
+  const buildPurchaseRowsHtml = (rows: BillingPurchaseRow[]) => rows.map((row) => `
+    <tr>
+      <td class="component-table__cell--truncate">
+        <div class="component-table__badge-stack">
+          <span class="component-badge component-badge--sm component-badge--truncate" title="${escapeHtml(row.user.username)}">${escapeHtml(row.user.username)}</span>
+          <span class="component-badge component-badge--sm component-badge--truncate" title="${escapeHtml(row.user.email)}">${escapeHtml(row.user.email)}</span>
+        </div>
+      </td>
+      <td><span class="component-badge component-badge--sm">${escapeHtml(row.planId)}</span></td>
+      <td class="component-table__cell--truncate"><span class="component-badge component-badge--sm component-badge--truncate" title="${escapeHtml(row.reference)}">${escapeHtml(row.reference)}</span></td>
+      <td><span class="component-badge component-badge--sm">$${Number(row.amountTotal || 0).toFixed(2)} ${escapeHtml(String(row.currency || '').toUpperCase())}</span></td>
+      <td><span class="component-badge component-badge--sm">${escapeHtml(formatStatusLabel(row.status))}</span></td>
+      <td><span class="component-badge component-badge--sm">${escapeHtml(formatDateValue(row.createdAt))}</span></td>
+    </tr>
+  `).join('');
+
   try {
     const res = await getApi<{
+      hasMorePurchases?: boolean;
+      hasMoreSubscriptions?: boolean;
       ok?: boolean;
       purchases?: BillingPurchaseRow[];
       subscriptions?: BillingSubscriptionRow[];
       summary?: BillingSummaryData;
-    }>(`/api/admin/billing?app=${encodeURIComponent(scopeCode)}`);
+    }>(`/api/admin/billing?app=${encodeURIComponent(scopeCode)}&subsLimit=${BILLING_PAGE_SIZE}&subsOffset=0&purchasesLimit=${BILLING_PAGE_SIZE}&purchasesOffset=0`);
 
     if (!res.ok || !res.summary) {
       renderEmptyState({
@@ -117,8 +145,10 @@ async function createBillingView(): Promise<HTMLElement> {
 
     removeEmptyState(contentHost, 'billing-empty-state');
     const s = res.summary;
-    const subs = Array.isArray(res.subscriptions) ? res.subscriptions : [];
-    const purchases = Array.isArray(res.purchases) ? res.purchases : [];
+    const subs = Array.isArray(res.subscriptions) ? [...res.subscriptions] : [];
+    const purchases = Array.isArray(res.purchases) ? [...res.purchases] : [];
+    let hasMoreSubs = Boolean(res.hasMoreSubscriptions);
+    let hasMorePurchases = Boolean(res.hasMorePurchases);
 
     contentHost.innerHTML = `
       <div class="component-form-stack">
@@ -170,22 +200,11 @@ async function createBillingView(): Promise<HTMLElement> {
                 <th>${escapeHtml(i18n.t('admin.billing.col_date'))}</th>
               </tr>
             </thead>
-            <tbody>
-              ${subs.map((row) => `
-                <tr>
-                  <td>
-                    <div class="component-table__primary">${escapeHtml(row.user.username)}</div>
-                    <div class="component-table__subtext">${escapeHtml(row.user.email)}</div>
-                  </td>
-                  <td><span class="component-table__primary">${escapeHtml(row.planId)}</span></td>
-                  <td>${escapeHtml(formatPeriodLabel(row.billingPeriod))}</td>
-                  <td>$${Number(row.amount || 0).toFixed(2)} ${escapeHtml(String(row.currency || '').toUpperCase())}</td>
-                  <td><span class="component-badge component-badge--pill ${getStatusBadgeClass(row.status)}">${escapeHtml(formatStatusLabel(row.status))}</span></td>
-                  <td>${escapeHtml(formatDateValue(row.createdAt))}</td>
-                </tr>
-              `).join('')}
+            <tbody data-ref="billing-subs-tbody">
+              ${buildSubRowsHtml(subs)}
             </tbody>
           </table>
+          <div class="component-infinite-sentinel is-hidden" data-ref="billing-subs-sentinel"></div>
         </div>
 
         <div class="component-group">
@@ -205,25 +224,84 @@ async function createBillingView(): Promise<HTMLElement> {
                 <th>${escapeHtml(i18n.t('admin.billing.col_date'))}</th>
               </tr>
             </thead>
-            <tbody>
-              ${purchases.map((row) => `
-                <tr>
-                  <td>
-                    <div class="component-table__primary">${escapeHtml(row.user.username)}</div>
-                    <div class="component-table__subtext">${escapeHtml(row.user.email)}</div>
-                  </td>
-                  <td><span class="component-table__primary">${escapeHtml(row.planId)}</span></td>
-                  <td><span class="component-table__subtext">${escapeHtml(row.reference)}</span></td>
-                  <td>$${Number(row.amountTotal || 0).toFixed(2)} ${escapeHtml(String(row.currency || '').toUpperCase())}</td>
-                  <td><span class="component-badge component-badge--pill ${getStatusBadgeClass(row.status)}">${escapeHtml(formatStatusLabel(row.status))}</span></td>
-                  <td>${escapeHtml(formatDateValue(row.createdAt))}</td>
-                </tr>
-              `).join('')}
+            <tbody data-ref="billing-purchases-tbody">
+              ${buildPurchaseRowsHtml(purchases)}
             </tbody>
           </table>
+          <div class="component-infinite-sentinel is-hidden" data-ref="billing-purchases-sentinel"></div>
         </div>
       </div>
     `;
+
+    const scrollRoot = document.querySelector<HTMLElement>('[data-ref="scrollable-body"]');
+    const subsTbody = contentHost.querySelector<HTMLElement>('[data-ref="billing-subs-tbody"]');
+    const purchasesTbody = contentHost.querySelector<HTMLElement>('[data-ref="billing-purchases-tbody"]');
+    const subsSentinel = contentHost.querySelector<HTMLElement>('[data-ref="billing-subs-sentinel"]');
+    const purchasesSentinel = contentHost.querySelector<HTMLElement>('[data-ref="billing-purchases-sentinel"]');
+
+    const subsScrollController = setupInfiniteScroll({
+      hasMore: () => hasMoreSubs,
+      loadingText: i18n.t('common.loading'),
+      onLoadMore: async () => {
+        if (!hasMoreSubs) return;
+        try {
+          const nextRes = await getApi<{ hasMoreSubscriptions?: boolean; ok?: boolean; subscriptions?: BillingSubscriptionRow[] }>(
+            `/api/admin/billing?app=${encodeURIComponent(scopeCode)}&subsLimit=${BILLING_PAGE_SIZE}&subsOffset=${subs.length}&purchasesLimit=1&purchasesOffset=0`
+          );
+          if (!nextRes.ok) {
+            hasMoreSubs = false;
+            return;
+          }
+          const seen = new Set(subs.map((item) => item.id));
+          const incoming = (nextRes.subscriptions || []).filter((item) => !seen.has(item.id));
+          if (incoming.length > 0) {
+            subs.push(...incoming);
+            subsTbody?.insertAdjacentHTML('beforeend', buildSubRowsHtml(incoming));
+          }
+          hasMoreSubs = Boolean(nextRes.hasMoreSubscriptions) && incoming.length > 0;
+        } catch {
+          hasMoreSubs = false;
+        }
+      },
+      root: scrollRoot,
+      sentinel: subsSentinel,
+    });
+
+    const purchasesScrollController = setupInfiniteScroll({
+      hasMore: () => hasMorePurchases,
+      loadingText: i18n.t('common.loading'),
+      onLoadMore: async () => {
+        if (!hasMorePurchases) return;
+        try {
+          const nextRes = await getApi<{ hasMorePurchases?: boolean; ok?: boolean; purchases?: BillingPurchaseRow[] }>(
+            `/api/admin/billing?app=${encodeURIComponent(scopeCode)}&subsLimit=1&subsOffset=0&purchasesLimit=${BILLING_PAGE_SIZE}&purchasesOffset=${purchases.length}`
+          );
+          if (!nextRes.ok) {
+            hasMorePurchases = false;
+            return;
+          }
+          const seen = new Set(purchases.map((item) => item.id));
+          const incoming = (nextRes.purchases || []).filter((item) => !seen.has(item.id));
+          if (incoming.length > 0) {
+            purchases.push(...incoming);
+            purchasesTbody?.insertAdjacentHTML('beforeend', buildPurchaseRowsHtml(incoming));
+          }
+          hasMorePurchases = Boolean(nextRes.hasMorePurchases) && incoming.length > 0;
+        } catch {
+          hasMorePurchases = false;
+        }
+      },
+      root: scrollRoot,
+      sentinel: purchasesSentinel,
+    });
+
+    registerViewCleanup(container, () => {
+      subsScrollController.destroy();
+      purchasesScrollController.destroy();
+    });
+
+    subsScrollController.refresh();
+    purchasesScrollController.refresh();
   } catch {
     renderEmptyState({
       container: contentHost,

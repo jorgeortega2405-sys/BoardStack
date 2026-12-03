@@ -14,10 +14,17 @@ import {
 } from './config/redis.config.js';
 import {
   cleanupExpiredPendingPlacements,
-  getCanvasSummaryByUuid,
+  flushPendingCanvasPlacementEvents,
+  getCanvasMetaAndPlacementsByUuid,
+  getUserPlacementVotesMap,
   isValidCanvasUuid,
   listPublicCanvases,
+  warmPublicCanvasCaches,
 } from './services/canvas.service.js';
+import {
+  closeCacheInvalidationSubscriber,
+  initCacheInvalidationSubscriber,
+} from './utils/cache.util.js';
 import compression from 'compression';
 import { config } from './config/env.config.js';
 import cookieParser from 'cookie-parser';
@@ -27,6 +34,7 @@ import { escapeHtml } from './utils/html.util.js';
 import express, { Request, Response } from 'express';
 import fs from 'fs';
 import { getLinkedAccounts, getValidatedCurrentUser } from './middlewares/auth.middleware.js';
+import { getUserPreferences } from './services/user.service.js';
 import http from 'http';
 import { initS3Bucket } from './services/s3.service.js';
 import { logger } from './utils/logger.js';
@@ -44,7 +52,7 @@ if (config.trustProxy) {
   app.set('trust proxy', config.trustProxy);
 }
 
-app.use(compression());
+app.use(compression({ threshold: 1024 }));
 app.use(httpLoggerMiddleware);
 app.post(
   '/api/subscription/webhook',
@@ -220,10 +228,50 @@ const appRoot = fs.existsSync(path.resolve(process.cwd(), 'apps/boardAppOne/publ
 const clientDistPath = path.resolve(appRoot, 'dist/client');
 const publicPath = path.resolve(appRoot, 'public');
 
-if (fs.existsSync(clientDistPath)) {
-  app.use(express.static(clientDistPath, { index: false }));
+function setStaticCacheHeaders(res: Response, filePath: string): void {
+  const normalized = filePath.replace(/\\/g, '/');
+  if (normalized.includes('/assets/')) {
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    return;
+  }
+  const ext = path.extname(normalized).toLowerCase();
+  if (
+    ext === '.png' ||
+    ext === '.jpg' ||
+    ext === '.jpeg' ||
+    ext === '.webp' ||
+    ext === '.svg' ||
+    ext === '.ico' ||
+    ext === '.woff2'
+  ) {
+    res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
+    return;
+  }
+  if (ext === '.css' || ext === '.js') {
+    res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
+    return;
+  }
+  res.setHeader('Cache-Control', 'public, max-age=3600');
 }
-app.use(express.static(publicPath, { index: false }));
+
+if (fs.existsSync(clientDistPath)) {
+  app.use(
+    express.static(clientDistPath, {
+      etag: true,
+      index: false,
+      lastModified: true,
+      setHeaders: setStaticCacheHeaders,
+    })
+  );
+}
+app.use(
+  express.static(publicPath, {
+    etag: true,
+    index: false,
+    lastModified: true,
+    setHeaders: setStaticCacheHeaders,
+  })
+);
 
 const SUPPORTED_LANGS = [
   'es', 'en', 'de', 'fr', 'it', 'pt', 'ca', 'gl', 'eu', 'nl', 'pl',
@@ -385,6 +433,14 @@ function getIndexTemplate(): { content: string; path: string } | null {
   return { content: cachedIndexHtml, path: resolvedPath };
 }
 
+function serializeForInlineScript(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
 app.get('*', async (req: Request, res: Response) => {
   if (req.path.startsWith('/api')) {
     return res.status(404).json({ error: 'API endpoint not found.', ok: false });
@@ -414,6 +470,11 @@ app.get('*', async (req: Request, res: Response) => {
     return res.redirect(301, `/${lang}/publications${queryString}`);
   }
 
+  if (normRoute === '/account') {
+    const queryString = req.url.includes('?') ? '?' + req.url.split('?')[1] : '';
+    return res.redirect(302, `/${lang}/settings/account${queryString}`);
+  }
+
   const indexData = getIndexTemplate();
   if (!indexData) {
     return res.status(404).send('BoardStack: index.html not found');
@@ -421,7 +482,12 @@ app.get('*', async (req: Request, res: Response) => {
 
   try {
     let html = indexData.content;
-    const seo = ROUTE_SEO[normRoute] || (normRoute.startsWith('/c/') ? ROUTE_SEO['/c'] : ROUTE_SEO['/']);
+    const isStaticKnownRoute = normRoute !== '/c' && Object.prototype.hasOwnProperty.call(ROUTE_SEO, normRoute);
+    const canvasMatch = normRoute.match(/^\/c\/([^/]+)$/);
+    const isCanvasRoutePath = Boolean(canvasMatch);
+    let isNotFound = !isStaticKnownRoute && !isCanvasRoutePath;
+
+    const seo = ROUTE_SEO[normRoute] || (isCanvasRoutePath ? ROUTE_SEO['/c'] : ROUTE_SEO['/']);
     const appBaseUrl = config.appUrl.replace(/\/+$/, '') || `${req.protocol}://${req.get('host') || 'localhost'}`;
     const localizedUrl = `${appBaseUrl}/${lang}${normRoute === '/' ? '' : normRoute}`;
 
@@ -429,21 +495,74 @@ app.get('*', async (req: Request, res: Response) => {
     let seoDescription = seo.description;
     let ogImageUrl = `${appBaseUrl}/logo.svg`;
 
-    const canvasMatch = normRoute.match(/^\/c\/([0-9a-f-]{36})$/i);
-    if (canvasMatch && isValidCanvasUuid(canvasMatch[1])) {
-      try {
-        const canvasMeta = await getCanvasSummaryByUuid(canvasMatch[1], lang);
-        if (canvasMeta) {
-          seoTitle = `${canvasMeta.name} - BoardStack`;
-          seoDescription = canvasMeta.description || ROUTE_SEO['/c'].description;
-          const previewVersion = encodeURIComponent(String(canvasMeta.updated_at || ''));
-          ogImageUrl = `${appBaseUrl}/api/canvases/${encodeURIComponent(canvasMeta.uuid)}/preview${previewVersion ? `?v=${previewVersion}` : ''}`;
-        }
-      } catch {}
-    }
-
     const user = await getValidatedCurrentUser(req, res);
     const accounts = user ? getLinkedAccounts(req) : [];
+    const preferences = user ? await getUserPreferences(user.id).catch(() => null) : null;
+    const preloadLinks: string[] = [];
+    const inlineScripts: string[] = [];
+
+    if (normRoute === '/') {
+      try {
+        const allCanvases = await listPublicCanvases(lang);
+        const canvases = allCanvases.slice(0, 24);
+        const hasMore = allCanvases.length > canvases.length;
+        inlineScripts.push(
+          `window.__INITIAL_CANVASES__ = ${serializeForInlineScript({ canvases, hasMore, lang })};`
+        );
+        for (const c of canvases.slice(0, 4)) {
+          const previewHref = `/api/canvases/${encodeURIComponent(c.uuid)}/preview?v=${encodeURIComponent(String(c.updated_at || ''))}`;
+          preloadLinks.push(`<link rel="preload" as="image" href="${escapeHtml(previewHref)}" fetchpriority="high">`);
+        }
+      } catch {}
+    } else if (isCanvasRoutePath && canvasMatch) {
+      if (!isValidCanvasUuid(canvasMatch[1])) {
+        isNotFound = true;
+      } else {
+        try {
+          const metaResult = await getCanvasMetaAndPlacementsByUuid(canvasMatch[1], lang);
+          if (metaResult) {
+            const canvasMeta = metaResult.canvas;
+            seoTitle = `${canvasMeta.name} - BoardStack`;
+            seoDescription = canvasMeta.description || ROUTE_SEO['/c'].description;
+            const previewVersion = encodeURIComponent(String(canvasMeta.updated_at || ''));
+            const previewPath = `/api/canvases/${encodeURIComponent(canvasMeta.uuid)}/preview${previewVersion ? `?v=${previewVersion}` : ''}`;
+            ogImageUrl = `${appBaseUrl}${previewPath}`;
+            preloadLinks.push(`<link rel="preload" as="image" href="${escapeHtml(previewPath)}" fetchpriority="high">`);
+
+            let placements = metaResult.placements;
+            if (user && placements.length > 0) {
+              const votesMap = await getUserPlacementVotesMap(
+                user.id,
+                placements.map((pl) => pl.id)
+              );
+              placements = placements.map((pl) => ({
+                ...pl,
+                user_vote: votesMap.get(pl.id) || null,
+              }));
+            }
+
+            inlineScripts.push(
+              `window.__INITIAL_CANVAS_META__ = ${serializeForInlineScript({
+                canvas: canvasMeta,
+                lang,
+                placements,
+                uuid: canvasMeta.uuid,
+              })};`
+            );
+          } else {
+            isNotFound = true;
+          }
+        } catch {}
+      }
+    }
+
+    if (isNotFound) {
+      seoTitle = '404 - Página no encontrada - BoardStack';
+      seoDescription = 'La página o el lienzo que buscas no existe o ya no está disponible en BoardStack.';
+      inlineScripts.push('window.__INITIAL_NOT_FOUND__ = true;');
+      html = html.replace(/<meta\s+name="robots"\s+content="[^"]*"/i, '<meta name="robots" content="noindex, nofollow"');
+    }
+
     const isAuth = ['/login', '/register', '/forgot-password', '/reset-password'].includes(normRoute);
 
     const htmlClasses: string[] = [];
@@ -481,14 +600,14 @@ app.get('*', async (req: Request, res: Response) => {
     html = html.replace(/<meta\s+name="twitter:description"\s+content="[^"]*"/i, `<meta name="twitter:description" content="${safeSeoDesc}"`);
     html = html.replace(/<meta\s+name="twitter:image"\s+content="[^"]*"/i, `<meta name="twitter:image" content="${safeOgImageUrl}"`);
 
-    const sessionPayload = user ? { accounts, user } : null;
-    const serializedSession = JSON.stringify(sessionPayload)
-      .replace(/</g, '\\u003c')
-      .replace(/>/g, '\\u003e')
-      .replace(/\u2028/g, '\\u2028')
-      .replace(/\u2029/g, '\\u2029');
-    const sessionScript = `<script>window.__INITIAL_SESSION__ = ${serializedSession};</script>\n</head>`;
-    html = html.replace('</head>', sessionScript);
+    const sessionPayload = user ? { accounts, preferences, user } : null;
+    inlineScripts.unshift(`window.__INITIAL_SESSION__ = ${serializeForInlineScript(sessionPayload)};`);
+    const headInjection = [
+      ...preloadLinks,
+      `<script>${inlineScripts.join('\n')}</script>`,
+      '</head>',
+    ].join('\n');
+    html = html.replace('</head>', headInjection);
 
     if (isAuth) {
       html = html.replace('class="component-nav"', 'class="component-nav is-hidden"');
@@ -514,13 +633,14 @@ app.get('*', async (req: Request, res: Response) => {
 
       const safeName = escapeHtml(user.username || '');
       const safeEmail = escapeHtml(user.email || '');
-      html = html.replace('<span class="account-item__name" data-ref="active-account-name"></span>', `<span class="account-item__name" data-ref="active-account-name">${safeName}</span>`);
-      html = html.replace('<span class="account-item__email" data-ref="active-account-email"></span>', `<span class="account-item__email" data-ref="active-account-email">${safeEmail}</span>`);
+      html = html.replace('<span class="component-account-item__name" data-ref="active-account-name"></span>', `<span class="component-account-item__name" data-ref="active-account-name">${safeName}</span>`);
+      html = html.replace('<span class="component-account-item__email" data-ref="active-account-email"></span>', `<span class="component-account-item__email" data-ref="active-account-email">${safeEmail}</span>`);
     } else {
       html = html.replace('class="component-rail__item" data-ref="rail-item-settings"', 'class="component-rail__item is-hidden" data-ref="rail-item-settings"');
     }
 
-    res.type('html').send(html);
+    res.setHeader('Cache-Control', 'no-store, private');
+    res.status(isNotFound ? 404 : 200).type('html').send(html);
   } catch (err) {
     logger.system.error('Error serving index.html:', err);
     res.sendFile(indexData.path);
@@ -533,10 +653,11 @@ const server = http.createServer(app);
 
 server.listen(PORT, HOST, async () => {
   logger.system.info(`[BoardStack] Server listening on http://${HOST}:${PORT}`);
-  void testDatabaseConnection();
-  void testRedisConnection();
+  await Promise.allSettled([testDatabaseConnection(), testRedisConnection()]);
+  void initCacheInvalidationSubscriber();
   void initS3Bucket();
   void runDatabaseHousekeeping();
+  void warmPublicCanvasCaches();
 });
 
 const gracefulShutdown = async (signal: string, exitCode = 0): Promise<void> => {
@@ -567,6 +688,7 @@ const gracefulShutdown = async (signal: string, exitCode = 0): Promise<void> => 
     logger.system.error('[BoardStack] Error closing HTTP server:', err);
   }
 
+  await Promise.allSettled([flushPendingCanvasPlacementEvents(), closeCacheInvalidationSubscriber()]);
   await Promise.allSettled([closeDatabasePools(), closeRedisConnection()]);
   clearTimeout(forceExitTimer);
   logger.system.info('[BoardStack] Database pools and Redis closed. Exiting.');

@@ -189,9 +189,16 @@ async function getUsersHandler(req: Request, res: Response): Promise<void> {
       params.push(`%${search}%`, `%${search}%`);
     }
 
-    sql += ' ORDER BY u.id ASC LIMIT 200';
+    const hasPagination = req.query.limit !== undefined || req.query.offset !== undefined;
+    const safeLimit = hasPagination ? Math.min(100, Math.max(1, Math.floor(Number(req.query.limit) || 25))) : 200;
+    const safeOffset = hasPagination ? Math.max(0, Math.floor(Number(req.query.offset) || 0)) : 0;
+    const queryLimit = hasPagination ? safeLimit + 1 : safeLimit;
 
-    const [userRows] = await centralPool.execute<RowDataPacket[]>(sql, params);
+    sql += ` ORDER BY u.id ASC LIMIT ${queryLimit} OFFSET ${safeOffset}`;
+
+    const [rawUserRows] = await centralPool.execute<RowDataPacket[]>(sql, params);
+    const hasMore = hasPagination && rawUserRows.length > safeLimit;
+    const userRows = hasMore ? rawUserRows.slice(0, safeLimit) : rawUserRows;
     const userIds = userRows.map((r) => Number(r.id));
 
     const rolesByUser = new Map<number, any[]>();
@@ -267,7 +274,7 @@ async function getUsersHandler(req: Request, res: Response): Promise<void> {
       username: u.username,
     }));
 
-    sendSuccess(res, { scope: scopeCode, users });
+    sendSuccess(res, { hasMore, scope: scopeCode, users });
   } catch (error) {
     logger.app.error('[AdminUsers] Error listing users:', error);
     sendError(res, 'Failed to retrieve users.', 500);
@@ -805,6 +812,14 @@ async function getBillingHandler(req: Request, res: Response): Promise<void> {
       return;
     }
 
+    const subsHasPagination = req.query.subsLimit !== undefined || req.query.subsOffset !== undefined;
+    const subsLimit = subsHasPagination ? Math.min(100, Math.max(1, Math.floor(Number(req.query.subsLimit) || 25))) : 100;
+    const subsOffset = subsHasPagination ? Math.max(0, Math.floor(Number(req.query.subsOffset) || 0)) : 0;
+
+    const purchHasPagination = req.query.purchasesLimit !== undefined || req.query.purchasesOffset !== undefined;
+    const purchLimit = purchHasPagination ? Math.min(100, Math.max(1, Math.floor(Number(req.query.purchasesLimit) || 25))) : 100;
+    const purchOffset = purchHasPagination ? Math.max(0, Math.floor(Number(req.query.purchasesOffset) || 0)) : 0;
+
     const [profileRows] = await appTemplatePool.execute<RowDataPacket[]>(
       `SELECT
          COUNT(*) AS total_profiles,
@@ -812,21 +827,27 @@ async function getBillingHandler(req: Request, res: Response): Promise<void> {
        FROM user_app_profiles`
     );
 
-    const [subRows] = await appTemplatePool.execute<RowDataPacket[]>(
+    const [rawSubRows] = await appTemplatePool.execute<RowDataPacket[]>(
       `SELECT id, user_id, plan_id, billing_type, billing_period, amount, currency, status,
               cancel_at_period_end, current_period_start, current_period_end, created_at
        FROM subscriptions
        ORDER BY id DESC
-       LIMIT 100`
+       LIMIT ${subsHasPagination ? subsLimit + 1 : subsLimit} OFFSET ${subsOffset}`
     );
 
-    const [purchRows] = await appTemplatePool.execute<RowDataPacket[]>(
+    const [rawPurchRows] = await appTemplatePool.execute<RowDataPacket[]>(
       `SELECT id, user_id, plan_id, billing_type, billing_period, amount_total, currency, status,
               stripe_payment_intent_id, created_at
        FROM purchases
        ORDER BY id DESC
-       LIMIT 100`
+       LIMIT ${purchHasPagination ? purchLimit + 1 : purchLimit} OFFSET ${purchOffset}`
     );
+
+    const hasMoreSubscriptions = subsHasPagination && rawSubRows.length > subsLimit;
+    const subRows = hasMoreSubscriptions ? rawSubRows.slice(0, subsLimit) : rawSubRows;
+
+    const hasMorePurchases = purchHasPagination && rawPurchRows.length > purchLimit;
+    const purchRows = hasMorePurchases ? rawPurchRows.slice(0, purchLimit) : rawPurchRows;
 
     const userIdSet = new Set<number>();
     subRows.forEach((s) => userIdSet.add(Number(s.user_id)));
@@ -845,14 +866,25 @@ async function getBillingHandler(req: Request, res: Response): Promise<void> {
       }
     }
 
-    const [revenueRows] = await appTemplatePool.execute<RowDataPacket[]>(
-      `SELECT COALESCE(SUM(amount_total), 0) AS total_revenue
-       FROM purchases
-       WHERE status = 'completed'`
+    const [subCountRows] = await appTemplatePool.execute<RowDataPacket[]>(
+      `SELECT COUNT(*) AS active_count
+       FROM subscriptions
+       WHERE status = 'active'`
     );
+    const activeSubscriptions = Number(subCountRows[0]?.active_count || 0);
+
+    const [revenueRows] = await appTemplatePool.execute<RowDataPacket[]>(
+      `SELECT
+         COUNT(*) AS total_purchases,
+         COALESCE(SUM(CASE WHEN status = 'completed' THEN amount_total ELSE 0 END), 0) AS total_revenue
+       FROM purchases`
+    );
+    const totalPurchases = Number(revenueRows[0]?.total_purchases || 0);
     const totalRevenue = Number(revenueRows[0]?.total_revenue || 0);
 
     sendSuccess(res, {
+      hasMorePurchases,
+      hasMoreSubscriptions,
       purchases: purchRows.map((p) => ({
         amountTotal: Number(p.amount_total || 0),
         billingPeriod: p.billing_period,
@@ -881,9 +913,9 @@ async function getBillingHandler(req: Request, res: Response): Promise<void> {
         userId: Number(s.user_id),
       })),
       summary: {
-        activeSubscriptions: subRows.filter((s) => s.status === 'active').length,
+        activeSubscriptions,
         proUsers: Number(profileRows[0]?.pro_users || 0),
-        totalPurchases: purchRows.length,
+        totalPurchases,
         totalRevenue,
       },
     });
@@ -921,9 +953,16 @@ async function getAuditLogsHandler(req: Request, res: Response): Promise<void> {
       params.push(appId);
     }
 
-    sql += ' ORDER BY l.id DESC LIMIT 100';
+    const hasPagination = req.query.limit !== undefined || req.query.offset !== undefined;
+    const safeLimit = hasPagination ? Math.min(100, Math.max(1, Math.floor(Number(req.query.limit) || 25))) : 100;
+    const safeOffset = hasPagination ? Math.max(0, Math.floor(Number(req.query.offset) || 0)) : 0;
+    const queryLimit = hasPagination ? safeLimit + 1 : safeLimit;
 
-    const [rows] = await centralPool.execute<RowDataPacket[]>(sql, params);
+    sql += ` ORDER BY l.id DESC LIMIT ${queryLimit} OFFSET ${safeOffset}`;
+
+    const [rawRows] = await centralPool.execute<RowDataPacket[]>(sql, params);
+    const hasMore = hasPagination && rawRows.length > safeLimit;
+    const rows = hasMore ? rawRows.slice(0, safeLimit) : rawRows;
 
     const logs = rows.map((row) => {
       let parsedDetails = row.details;
@@ -951,7 +990,7 @@ async function getAuditLogsHandler(req: Request, res: Response): Promise<void> {
       };
     });
 
-    sendSuccess(res, { logs, scope: scopeCode });
+    sendSuccess(res, { hasMore, logs, scope: scopeCode });
   } catch (error) {
     logger.app.error('[AdminAudit] Error loading audit logs:', error);
     sendError(res, 'Failed to retrieve audit logs.', 500);

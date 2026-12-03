@@ -105,6 +105,7 @@ interface UserCanvasDesignItem {
 
 interface UserCanvasDesignsResult {
   designs: UserCanvasDesignItem[];
+  hasMore: boolean;
   isPro: boolean;
 }
 

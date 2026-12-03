@@ -5,13 +5,14 @@ import { createAuditView } from '../views/audit.view.js';
 import { createBackupsView } from '../views/backups.view.js';
 import { createBillingView } from '../views/billing.view.js';
 import { createCanvasesView } from '../views/canvases.view.js';
+import { createDesignReportsView } from '../views/design-reports.view.js';
 import { createDesignsView } from '../views/designs.view.js';
 import { createForgotPasswordView, createLoginView, createResetPasswordView } from '../views/auth.view.js';
 import { createOverviewView } from '../views/overview.view.js';
 import { createRolesView } from '../views/roles.view.js';
 import { createUsersView } from '../views/users.view.js';
 import { currentUser, fetchCurrentUser, onAuthChange } from '../services/api.service.js';
-import { escapeHtml, setupDropdown, setupSheetDragToDismiss, type DropdownController } from '../utils/dom.util.js';
+import { escapeHtml, runViewCleanups, setupDropdown, setupSheetDragToDismiss, type DropdownController } from '../utils/dom.util.js';
 import { finishNavigationProgress, startNavigationProgress } from '../services/navigation-progress.service.js';
 import { i18n, t } from '../i18n/i18n.service.js';
 import { renderIcons } from '../services/icon.service.js';
@@ -19,9 +20,12 @@ import { setupUserMenu } from './layout-user-menu.component.js';
 import { themeService } from '../services/theme.service.js';
 
 interface RouteConfig {
+  designUuid?: string;
   path: string;
   titleKey: string;
 }
+
+const DESIGN_REPORTS_ROUTE_REGEX = /^\/designs\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/reports$/i;
 
 const ROUTES: Record<string, RouteConfig> = {
   '/': { path: '/', titleKey: 'seo.home_title' },
@@ -117,19 +121,28 @@ class LayoutNavController {
     await this.navigate(window.location.pathname + window.location.search, false);
 
     i18n.onLanguageChange(() => {
-      this.renderAppSelectorOptions();
-      this.renderDynamicNavigation();
       const currentRoute = this.resolveRoute(this.currentPath);
       this.updateSeoMeta(currentRoute);
       i18n.translateDocument(this.appLayoutEl || document.body);
+      this.renderAppSelectorOptions();
+      this.renderDynamicNavigation();
     });
 
     i18n.translateDocument(this.appLayoutEl || document.body);
+    this.renderAppSelectorOptions();
   }
 
   private resolveRoute(rawPath: string): RouteConfig {
     const { cleanPath } = i18n.stripLanguage(rawPath);
     const clean = (cleanPath || '/').replace(/\/+$/, '') || '/';
+    const designReportsMatch = clean.match(DESIGN_REPORTS_ROUTE_REGEX);
+    if (designReportsMatch) {
+      return {
+        designUuid: designReportsMatch[1],
+        path: clean,
+        titleKey: 'seo.design_reports_title',
+      };
+    }
     return ROUTES[clean] || ROUTES['/'];
   }
 
@@ -187,11 +200,14 @@ class LayoutNavController {
 
     if (activeScope) {
       if (this.appSelectorTextEl) {
+        this.appSelectorTextEl.removeAttribute('data-i18n');
         this.appSelectorTextEl.textContent = this.getScopeDisplayName(activeScope);
       }
       if (this.appSelectorIconUse) {
         this.appSelectorIconUse.setAttribute('href', `/icons.svg#${activeScope.icon || 'apps'}`);
       }
+    } else if (this.appSelectorTextEl) {
+      this.appSelectorTextEl.textContent = t('admin.topbar.loading_scope');
     }
 
     if (!this.appSelectorListEl) return;
@@ -211,9 +227,9 @@ class LayoutNavController {
         const isActive = activeScope?.code === scope.code;
         const label = escapeHtml(this.getScopeDisplayName(scope));
         return `
-          <button type="button" class="component-menu__item menu-item${isActive ? ' is-active' : ''}" data-ref="option-app-${escapeHtml(scope.code)}" data-value="${escapeHtml(scope.code)}">
-            <svg class="component-icon component-menu__item-icon menu-item__icon" aria-hidden="true"><use href="/icons.svg#${escapeHtml(scope.icon || 'apps')}"></use></svg>
-            <span class="component-menu__item-text menu-item__text">${label}</span>
+          <button type="button" class="component-menu__item component-menu__item${isActive ? ' is-active' : ''}" data-ref="option-app-${escapeHtml(scope.code)}" data-value="${escapeHtml(scope.code)}">
+            <svg class="component-icon component-menu__item-icon" aria-hidden="true"><use href="/icons.svg#${escapeHtml(scope.icon || 'apps')}"></use></svg>
+            <span class="component-menu__item-text">${label}</span>
           </button>
         `;
       })
@@ -231,7 +247,8 @@ class LayoutNavController {
       } else {
         this.railCenterSectionEl.innerHTML = pages
           .map((page) => {
-            const isActive = this.currentPath === page.route_path;
+            const isActive = this.currentPath === page.route_path ||
+              (page.route_path === '/designs' && DESIGN_REPORTS_ROUTE_REGEX.test(this.currentPath));
             const label = escapeHtml(t(page.label_key));
             return `
               <div class="component-rail__item${isActive ? ' is-active' : ''}" data-ref="rail-item-${escapeHtml(page.module_key)}" data-route="${escapeHtml(page.route_path)}">
@@ -270,14 +287,15 @@ class LayoutNavController {
         let html = `<div class="component-drawer__group" data-ref="drawer-admin-group">`;
         html += `<div class="component-drawer__title">${sectionTitle}</div>`;
         for (const page of pages) {
-          const isActive = this.currentPath === page.route_path;
+          const isActive = this.currentPath === page.route_path ||
+            (page.route_path === '/designs' && DESIGN_REPORTS_ROUTE_REGEX.test(this.currentPath));
           const label = escapeHtml(t(page.label_key));
           html += `
-            <button type="button" class="component-menu__item menu-item${isActive ? ' is-active' : ''}" data-ref="btn-nav-${escapeHtml(page.module_key)}" data-route="${escapeHtml(page.route_path)}">
-              <div class="component-menu__item-icon tool-item__mini-icon">
+            <button type="button" class="component-menu__item component-menu__item${isActive ? ' is-active' : ''}" data-ref="btn-nav-${escapeHtml(page.module_key)}" data-route="${escapeHtml(page.route_path)}">
+              <div class="component-menu__item-icon">
                 <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#${escapeHtml(page.icon)}"></use></svg>
               </div>
-              <span class="component-menu__item-text menu-item__text">${label}</span>
+              <span class="component-menu__item-text">${label}</span>
             </button>
           `;
         }
@@ -328,7 +346,7 @@ class LayoutNavController {
         drawerBackdrop?.style.removeProperty('background-color');
         drawerBackdrop?.style.removeProperty('opacity');
         drawerBackdrop?.style.removeProperty('transition');
-        if (document.querySelectorAll('.component-menu-backdrop.is-open, .dropdown-backdrop.is-open, .modal-backdrop.is-open').length === 0) {
+        if (document.querySelectorAll('.component-menu-backdrop.is-open, .component-modal-backdrop.is-open').length === 0) {
           document.body.classList.remove('dropdown-open');
         }
       }
@@ -388,8 +406,9 @@ class LayoutNavController {
       if (activeScope.pages.length === 0) {
         cleanPath = '/';
       } else {
+        const effectivePath = DESIGN_REPORTS_ROUTE_REGEX.test(cleanPath) ? '/designs' : cleanPath;
         const allowedPaths = activeScope.pages.map((p) => p.route_path);
-        if (!allowedPaths.includes(cleanPath)) {
+        if (!allowedPaths.includes(effectivePath)) {
           cleanPath = allowedPaths[0] || '/';
         }
       }
@@ -456,6 +475,7 @@ class LayoutNavController {
 
         this.clearAuthViews();
         if (this.viewContainerEl) {
+          runViewCleanups(this.viewContainerEl);
           this.viewContainerEl.innerHTML = '';
         }
 
@@ -474,13 +494,17 @@ class LayoutNavController {
         this.renderDynamicNavigation();
 
         if (this.viewContainerEl) {
+          runViewCleanups(this.viewContainerEl);
           this.viewContainerEl.innerHTML = '';
           let nextView: HTMLElement | null = null;
           const activePages = adminContextService.getActiveScope()?.pages || [];
-          const hasMatchingPage = activePages.some((p) => p.route_path === targetRoute.path);
+          const effectiveRoutePath = targetRoute.designUuid ? '/designs' : targetRoute.path;
+          const hasMatchingPage = activePages.some((p) => p.route_path === effectiveRoutePath);
 
           if (hasMatchingPage) {
-            if (targetRoute.path === '/') {
+            if (targetRoute.designUuid) {
+              nextView = await createDesignReportsView(targetRoute.designUuid, (p) => this.navigate(p));
+            } else if (targetRoute.path === '/') {
               nextView = await createOverviewView((p) => this.navigate(p));
             } else if (targetRoute.path === '/users') {
               nextView = await createUsersView();
@@ -493,7 +517,7 @@ class LayoutNavController {
             } else if (targetRoute.path === '/canvases') {
               nextView = await createCanvasesView();
             } else if (targetRoute.path === '/designs') {
-              nextView = await createDesignsView();
+              nextView = await createDesignsView((p) => this.navigate(p));
             } else if (targetRoute.path === '/audit') {
               nextView = await createAuditView();
             } else if (targetRoute.path === '/backups') {
@@ -576,7 +600,7 @@ class LayoutNavController {
         drawerBackdrop.style.removeProperty('opacity');
         drawerBackdrop.style.removeProperty('transition');
       }
-      if (document.querySelectorAll('.component-menu-backdrop.is-open, .dropdown-backdrop.is-open, .drawer-backdrop.is-open, .modal-backdrop.is-open').length === 0) {
+      if (document.querySelectorAll('.component-menu-backdrop.is-open, .component-menu-backdrop--drawer.is-open, .component-modal-backdrop.is-open').length === 0) {
         document.body.classList.remove('dropdown-open');
       }
     };

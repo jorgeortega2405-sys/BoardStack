@@ -116,13 +116,7 @@ async function createSettingsBillingView(navigate: (path: string, addToHistory?:
                   <h3 class="component-item__title" data-ref="current-plan-name">
                     ${isPro ? i18n.t('settings.billing.pro_plan_name', { period: periodLabel }) : i18n.t('settings.billing.free_plan_name')}
                   </h3>
-                  <span class="component-badge component-badge--sm ${
-                    isPro
-                      ? billingInfo.cancel_at_period_end
-                        ? 'component-badge--warning'
-                        : 'component-badge--success'
-                      : 'component-badge--neutral'
-                  }" data-ref="current-plan-badge">
+                  <span class="component-badge component-badge--sm ${isPro ? (billingInfo.cancel_at_period_end ? 'component-badge--warning' : 'component-badge--success') : 'component-badge--neutral'}" data-ref="current-plan-badge">
                     ${
                       isPro
                         ? billingInfo.cancel_at_period_end

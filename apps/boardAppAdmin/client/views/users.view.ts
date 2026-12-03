@@ -1,6 +1,6 @@
 import { adminContextService } from '../services/admin-context.service.js';
 import { currentUser, deleteApi, getApi, patchApi, postApi } from '../services/api.service.js';
-import { escapeHtml, hideElement, removeEmptyState, renderEmptyState, showElement } from '../utils/dom.util.js';
+import { escapeHtml, hideElement, registerViewCleanup, removeEmptyState, renderEmptyState, setupInfiniteScroll, showElement } from '../utils/dom.util.js';
 import { getUserAvatarUrl } from '../utils/avatar.util.js';
 import { i18n } from '../i18n/i18n.service.js';
 import { openConfirmModal, openModal } from '../components/modal.component.js';
@@ -51,13 +51,6 @@ interface CatalogAppOption {
   isActive: boolean;
   isAdminApp: boolean;
   name: string;
-}
-
-function getStatusBadgeClass(status: string): string {
-  if (status === 'active') return 'component-badge--success';
-  if (status === 'suspended') return 'component-badge--warning';
-  if (status === 'disabled' || status === 'revoked') return 'component-badge--danger';
-  return 'component-badge--neutral';
 }
 
 function formatRoleLabel(roleCode: string, fallbackName: string): string {
@@ -142,13 +135,17 @@ async function createUsersView(): Promise<HTMLElement> {
       </table>
     </div>
     <div data-ref="users-empty-host"></div>
+    <div class="component-infinite-sentinel is-hidden" data-ref="users-sentinel"></div>
   `;
 
+  const USERS_PAGE_SIZE = 25;
   const searchInput = container.querySelector<HTMLInputElement>('[data-ref="users-search-input"]');
   const statusTabs = container.querySelectorAll<HTMLButtonElement>('[data-status-filter]');
   const tableWrapper = container.querySelector<HTMLElement>('[data-ref="users-table-wrapper"]');
   const tbody = container.querySelector<HTMLElement>('[data-ref="users-tbody"]');
   const emptyHost = container.querySelector<HTMLElement>('[data-ref="users-empty-host"]');
+  const sentinelEl = container.querySelector<HTMLElement>('[data-ref="users-sentinel"]');
+  const scrollRoot = document.querySelector<HTMLElement>('[data-ref="scrollable-body"]');
 
   let activeStatus = 'all';
   let searchQuery = '';
@@ -156,6 +153,8 @@ async function createUsersView(): Promise<HTMLElement> {
   let rolesCatalogCache: CatalogRoleOption[] | null = null;
   let appsCatalogCache: CatalogAppOption[] | null = null;
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  let hasMore = false;
+  let requestSeq = 0;
 
   const ensureCatalogs = async (): Promise<{ apps: CatalogAppOption[]; roles: CatalogRoleOption[] }> => {
     if (!rolesCatalogCache) {
@@ -168,6 +167,89 @@ async function createUsersView(): Promise<HTMLElement> {
     }
     return { apps: appsCatalogCache || [], roles: rolesCatalogCache };
   };
+
+  const buildUserRowsHtml = (batch: AdminUserRow[]) => batch.map((u) => {
+    const avatarSrc = getUserAvatarUrl({ avatar_url: u.avatarUrl, id: u.id, username: u.username }, 32);
+    const effectiveStatus = scope?.isGlobal ? u.status : (u.appStatus || u.status);
+
+    const appsHtml = u.apps.length > 0
+      ? `<div class="component-table__badge-group">${u.apps.map((app) => `
+          <span class="component-badge component-badge--sm">
+            ${escapeHtml(app.appName)}
+          </span>
+        `).join('')}</div>`
+      : `<span class="component-badge component-badge--sm">${escapeHtml(i18n.t('admin.users.no_apps'))}</span>`;
+
+    const rolesHtml = u.roles.length > 0
+      ? `<div class="component-table__badge-group">${u.roles.map((r) => {
+          const roleLabel = formatRoleLabel(r.roleCode, r.roleName);
+          const scopeTag = r.isGlobal ? i18n.t('admin.roles.scope_global') : r.appName;
+          const revokeBtn = canAssignRoles
+            ? `<button type="button" class="component-chip__btn" data-action="revoke-role" data-user-id="${u.id}" data-role-code="${escapeHtml(r.roleCode)}" data-role-scope="${escapeHtml(r.appCode)}" data-tooltip="${escapeHtml(i18n.t('admin.users.confirm_revoke_title'))}" aria-label="${escapeHtml(i18n.t('admin.users.confirm_revoke_title'))}">
+                 <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#close"></use></svg>
+               </button>`
+            : '';
+          return `
+            <span class="component-badge component-badge--sm">
+              <span>${escapeHtml(roleLabel)} (${escapeHtml(scopeTag)})</span>
+              ${revokeBtn}
+            </span>
+          `;
+        }).join('')}</div>`
+      : `<span class="component-badge component-badge--sm">${escapeHtml(i18n.t('admin.users.no_roles'))}</span>`;
+
+    const actionButtons: string[] = [];
+    if (canAssignRoles) {
+      actionButtons.push(`
+        <button type="button" class="component-button component-button--h34" data-action="assign-role" data-user-id="${u.id}">
+          ${escapeHtml(i18n.t('admin.users.action_assign_role'))}
+        </button>
+      `);
+    }
+    if (canManageUsers && scope?.isGlobal) {
+      actionButtons.push(`
+        <button type="button" class="component-button component-button--h34" data-action="enroll-app" data-user-id="${u.id}">
+          ${escapeHtml(i18n.t('admin.users.action_enroll_app'))}
+        </button>
+      `);
+    }
+    if (canManageUsers && u.id !== currentUser?.id) {
+      const nextStatus = effectiveStatus === 'active' ? 'suspended' : 'active';
+      const toggleLabel = effectiveStatus === 'active'
+        ? i18n.t('admin.users.action_suspend')
+        : i18n.t('admin.users.action_activate');
+      const toggleClass = effectiveStatus === 'active' ? 'component-button--danger' : 'component-button--black';
+      actionButtons.push(`
+        <button type="button" class="component-button component-button--h34 ${toggleClass}" data-action="toggle-status" data-user-id="${u.id}" data-next-status="${escapeHtml(nextStatus)}">
+          ${escapeHtml(toggleLabel)}
+        </button>
+      `);
+    }
+
+    return `
+      <tr data-ref="user-row-${u.id}">
+        <td class="component-table__cell--truncate">
+          <div class="component-inline-row component-inline-row--md">
+            <div class="component-avatar component-avatar--sm">
+              <img class="component-avatar__img" src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(u.username)}" referrerpolicy="no-referrer" />
+            </div>
+            <div class="component-table__badge-stack">
+              <span class="component-badge component-badge--sm component-badge--truncate" title="${escapeHtml(u.username)}">${escapeHtml(u.username)}</span>
+              <span class="component-badge component-badge--sm component-badge--truncate" title="${escapeHtml(u.email)}">${escapeHtml(u.email)}</span>
+            </div>
+          </div>
+        </td>
+        <td>${appsHtml}</td>
+        <td>${rolesHtml}</td>
+        <td>
+          <span class="component-badge component-badge--sm">
+            ${escapeHtml(formatStatusLabel(effectiveStatus))}
+          </span>
+        </td>
+        ${(canManageUsers || canAssignRoles) ? `<td><div class="component-table__actions">${actionButtons.join('')}</div></td>` : ''}
+      </tr>
+    `;
+  }).join('');
 
   const renderRows = () => {
     if (!tbody || !tableWrapper || !emptyHost) return;
@@ -189,108 +271,69 @@ async function createUsersView(): Promise<HTMLElement> {
     removeEmptyState(emptyHost, 'users-empty-state');
     showElement(tableWrapper);
 
-    tbody.innerHTML = usersCache.map((u) => {
-      const avatarSrc = getUserAvatarUrl({ avatar_url: u.avatarUrl, id: u.id, username: u.username }, 32);
-      const effectiveStatus = scope?.isGlobal ? u.status : (u.appStatus || u.status);
-
-      const appsHtml = u.apps.length > 0
-        ? `<div class="component-chip-list">${u.apps.map((app) => `
-            <span class="component-badge component-badge--pill ${getStatusBadgeClass(app.status)}">
-              ${escapeHtml(app.appName)}
-            </span>
-          `).join('')}</div>`
-        : `<span class="component-table__subtext">${escapeHtml(i18n.t('admin.users.no_apps'))}</span>`;
-
-      const rolesHtml = u.roles.length > 0
-        ? `<div class="component-chip-list">${u.roles.map((r) => {
-            const roleLabel = formatRoleLabel(r.roleCode, r.roleName);
-            const scopeTag = r.isGlobal ? i18n.t('admin.roles.scope_global') : r.appName;
-            const revokeBtn = canAssignRoles
-              ? `<button type="button" class="component-chip__btn" data-action="revoke-role" data-user-id="${u.id}" data-role-code="${escapeHtml(r.roleCode)}" data-role-scope="${escapeHtml(r.appCode)}" data-tooltip="${escapeHtml(i18n.t('admin.users.confirm_revoke_title'))}" aria-label="${escapeHtml(i18n.t('admin.users.confirm_revoke_title'))}">
-                   <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#close"></use></svg>
-                 </button>`
-              : '';
-            return `
-              <span class="component-chip${r.isGlobal ? ' component-chip--global' : ''}">
-                <span>${escapeHtml(roleLabel)} (${escapeHtml(scopeTag)})</span>
-                ${revokeBtn}
-              </span>
-            `;
-          }).join('')}</div>`
-        : `<span class="component-table__subtext">${escapeHtml(i18n.t('admin.users.no_roles'))}</span>`;
-
-      const actionButtons: string[] = [];
-      if (canAssignRoles) {
-        actionButtons.push(`
-          <button type="button" class="component-button component-button--h34" data-action="assign-role" data-user-id="${u.id}">
-            ${escapeHtml(i18n.t('admin.users.action_assign_role'))}
-          </button>
-        `);
-      }
-      if (canManageUsers && scope?.isGlobal) {
-        actionButtons.push(`
-          <button type="button" class="component-button component-button--h34" data-action="enroll-app" data-user-id="${u.id}">
-            ${escapeHtml(i18n.t('admin.users.action_enroll_app'))}
-          </button>
-        `);
-      }
-      if (canManageUsers && u.id !== currentUser?.id) {
-        const nextStatus = effectiveStatus === 'active' ? 'suspended' : 'active';
-        const toggleLabel = effectiveStatus === 'active'
-          ? i18n.t('admin.users.action_suspend')
-          : i18n.t('admin.users.action_activate');
-        const toggleClass = effectiveStatus === 'active' ? 'component-button--danger' : 'component-button--black';
-        actionButtons.push(`
-          <button type="button" class="component-button component-button--h34 ${toggleClass}" data-action="toggle-status" data-user-id="${u.id}" data-next-status="${escapeHtml(nextStatus)}">
-            ${escapeHtml(toggleLabel)}
-          </button>
-        `);
-      }
-
-      return `
-        <tr data-ref="user-row-${u.id}">
-          <td>
-            <div class="component-inline-row component-inline-row--md">
-              <div class="component-avatar component-avatar--sm">
-                <img class="component-avatar__img" src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(u.username)}" referrerpolicy="no-referrer" />
-              </div>
-              <div>
-                <div class="component-table__primary">${escapeHtml(u.username)}</div>
-                <div class="component-table__subtext">${escapeHtml(u.email)}</div>
-              </div>
-            </div>
-          </td>
-          <td>${appsHtml}</td>
-          <td>${rolesHtml}</td>
-          <td>
-            <span class="component-badge component-badge--pill ${getStatusBadgeClass(effectiveStatus)}">
-              ${escapeHtml(formatStatusLabel(effectiveStatus))}
-            </span>
-          </td>
-          ${(canManageUsers || canAssignRoles) ? `<td><div class="component-table__actions">${actionButtons.join('')}</div></td>` : ''}
-        </tr>
-      `;
-    }).join('');
+    tbody.innerHTML = buildUserRowsHtml(usersCache);
   };
 
-  const loadUsers = async () => {
+  const scrollController = setupInfiniteScroll({
+    hasMore: () => hasMore,
+    loadingText: i18n.t('common.loading'),
+    onLoadMore: async () => {
+      await loadUsers(false);
+    },
+    root: scrollRoot,
+    sentinel: sentinelEl,
+  });
+
+  const loadUsers = async (reset = true) => {
+    const currentSeq = reset ? ++requestSeq : requestSeq;
+    const reqOffset = reset ? 0 : usersCache.length;
+    if (reset) {
+      hasMore = false;
+    }
     try {
-      const params = new URLSearchParams({ app: scopeCode });
+      const params = new URLSearchParams({
+        app: scopeCode,
+        limit: String(USERS_PAGE_SIZE),
+        offset: String(reqOffset),
+      });
       if (searchQuery.trim()) {
         params.set('search', searchQuery.trim());
       }
       if (activeStatus !== 'all') {
         params.set('status', activeStatus);
       }
-      const res = await getApi<{ ok?: boolean; users?: AdminUserRow[] }>(`/api/admin/users?${params.toString()}`);
+      const res = await getApi<{ hasMore?: boolean; ok?: boolean; users?: AdminUserRow[] }>(`/api/admin/users?${params.toString()}`);
+      if (currentSeq !== requestSeq) return;
       if (res.ok && Array.isArray(res.users)) {
-        usersCache = res.users;
-        renderRows();
+        if (reset) {
+          usersCache = res.users;
+          renderRows();
+          hasMore = Boolean(res.hasMore);
+        } else {
+          const seenIds = new Set(usersCache.map((u) => u.id));
+          const incoming = res.users.filter((u) => !seenIds.has(u.id));
+          if (incoming.length > 0) {
+            usersCache.push(...incoming);
+            tbody?.insertAdjacentHTML('beforeend', buildUserRowsHtml(incoming));
+          }
+          hasMore = Boolean(res.hasMore) && incoming.length > 0;
+        }
       }
     } catch {
+      if (currentSeq !== requestSeq) return;
+      hasMore = false;
       toast.error(i18n.t('common.error'));
     }
+    scrollController.refresh();
   };
+
+  registerViewCleanup(container, () => {
+    scrollController.destroy();
+    if (debounceTimer) {
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+  });
 
   const openAssignRoleModal = async (targetUser: AdminUserRow) => {
     const { roles } = await ensureCatalogs();

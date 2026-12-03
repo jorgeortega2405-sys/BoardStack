@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot, Notify};
 
 pub const CHUNK_SIZE: u32 = 256;
+const CACHE_INVAL_CHANNEL: &str = "boardstack:cache:inval:v1";
 const MAX_MYSQL_BATCH_ROWS: usize = 1000;
 const PERSIST_CHANNEL_CAPACITY: usize = 32_768;
 const SUMMARY_THROTTLE_SECS: u64 = 3;
@@ -209,8 +210,44 @@ async fn flush_to_mysql_and_redis(
     total_flushed: &AtomicU64,
 ) {
     let mut written_rows = 0u64;
+    let mut new_pixels_by_canvas: HashMap<i32, i64> = HashMap::new();
 
     for slice in pixels.chunks(MAX_MYSQL_BATCH_ROWS) {
+        let mut slice_counts: HashMap<i32, i64> = HashMap::new();
+        for px in slice {
+            *slice_counts.entry(px.canvas_id).or_insert(0) += 1;
+        }
+
+        let mut existing_builder: QueryBuilder<'_, sqlx::MySql> = QueryBuilder::new(
+            "SELECT canvas_id, CAST(COUNT(*) AS SIGNED) FROM canvas_pixels WHERE (canvas_id, x, y) IN (",
+        );
+        for (idx, px) in slice.iter().enumerate() {
+            if idx > 0 {
+                existing_builder.push(", ");
+            }
+            existing_builder
+                .push("(")
+                .push_bind(px.canvas_id)
+                .push(", ")
+                .push_bind(px.x)
+                .push(", ")
+                .push_bind(px.y)
+                .push(")");
+        }
+        existing_builder.push(") GROUP BY canvas_id");
+
+        let existing_counts: HashMap<i32, i64> = match existing_builder
+            .build_query_as::<(i32, i64)>()
+            .fetch_all(db)
+            .await
+        {
+            Ok(rows) => rows.into_iter().collect(),
+            Err(err) => {
+                tracing::error!("Write-behind existing pixel count query failed: {err}");
+                HashMap::new()
+            }
+        };
+
         let mut builder: QueryBuilder<'_, sqlx::MySql> = QueryBuilder::new(
             "INSERT INTO canvas_pixels (canvas_id, x, y, color, user_id, placement_id) ",
         );
@@ -229,6 +266,13 @@ async fn flush_to_mysql_and_redis(
         match builder.build().execute(db).await {
             Ok(_) => {
                 written_rows += slice.len() as u64;
+                for (cid, total_in_slice) in slice_counts {
+                    let already_existed = existing_counts.get(&cid).copied().unwrap_or(0);
+                    let inserted_count = (total_in_slice - already_existed).max(0);
+                    if inserted_count > 0 {
+                        *new_pixels_by_canvas.entry(cid).or_insert(0) += inserted_count;
+                    }
+                }
             }
             Err(err) => {
                 tracing::error!("Write-behind MySQL batch upsert failed: {err}");
@@ -241,7 +285,23 @@ async fn flush_to_mysql_and_redis(
     }
 
     let now = Instant::now();
+    for (&canvas_id, &added) in &new_pixels_by_canvas {
+        if added > 0 {
+            last_canvas_touch.insert(canvas_id, now);
+            let _ = sqlx::query(
+                "UPDATE canvases SET placed_pixels_count = placed_pixels_count + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+            )
+            .bind(added)
+            .bind(canvas_id)
+            .execute(db)
+            .await;
+        }
+    }
+
     for &canvas_id in touched_canvases.keys() {
+        if new_pixels_by_canvas.get(&canvas_id).copied().unwrap_or(0) > 0 {
+            continue;
+        }
         let should_update = last_canvas_touch
             .get(&canvas_id)
             .map(|prev| now.duration_since(*prev).as_secs() >= UPDATED_AT_THROTTLE_SECS)
@@ -281,5 +341,23 @@ async fn flush_to_mysql_and_redis(
     if !keys_to_del.is_empty() {
         let mut conn = redis.clone();
         let _: Result<(), redis::RedisError> = conn.del(keys_to_del).await;
+
+        let mut chunks_by_canvas: HashMap<&str, Vec<[u32; 2]>> = HashMap::new();
+        for (uuid, cx, cy) in dirty_chunks {
+            chunks_by_canvas
+                .entry(uuid.as_str())
+                .or_default()
+                .push([*cx, *cy]);
+        }
+
+        for (uuid, chunks) in chunks_by_canvas {
+            let msg = serde_json::json!({
+                "scope": "canvas_pixels",
+                "canvasUuid": uuid,
+                "chunks": chunks
+            })
+            .to_string();
+            let _: Result<i64, redis::RedisError> = conn.publish(CACHE_INVAL_CHANNEL, msg).await;
+        }
     }
 }

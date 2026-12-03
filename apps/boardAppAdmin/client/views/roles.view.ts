@@ -150,24 +150,26 @@ async function createRolesView(): Promise<HTMLElement> {
         : (r.defaultScope === 'app' ? 'admin.roles.scope_app' : 'admin.roles.scope_both');
       const catKey = `admin.categories.${r.category}`;
       const catLabel = i18n.t(catKey);
-      const accessClass = r.canAccessAdmin ? 'component-badge--success' : 'component-badge--neutral';
       const accessLabel = r.canAccessAdmin
         ? i18n.t('admin.roles.access_admin_yes')
         : i18n.t('admin.roles.access_admin_no');
+      const roleSub = `${r.code}${r.description ? ` · ${r.description}` : ''}`;
 
       return `
         <tr data-ref="role-row-${escapeHtml(r.code)}">
-          <td>
-            <div class="component-table__primary">${escapeHtml(formatRoleLabel(r.code, r.name))}</div>
-            <div class="component-table__subtext">${escapeHtml(r.code)}${r.description ? ` · ${escapeHtml(r.description)}` : ''}</div>
+          <td class="component-table__cell--truncate">
+            <div class="component-table__badge-stack">
+              <span class="component-badge component-badge--sm">${escapeHtml(formatRoleLabel(r.code, r.name))}</span>
+              <span class="component-badge component-badge--sm component-badge--truncate" title="${escapeHtml(roleSub)}">${escapeHtml(roleSub)}</span>
+            </div>
           </td>
-          <td>${escapeHtml(catLabel && catLabel !== catKey ? catLabel : r.category)}</td>
-          <td><span class="component-badge component-badge--pill component-badge--neutral">${escapeHtml(i18n.t(scopeKey))}</span></td>
-          <td><span class="component-badge component-badge--pill ${accessClass}">${escapeHtml(accessLabel)}</span></td>
-          <td><span class="component-table__primary">${escapeHtml(String(r.userCount))}</span></td>
+          <td><span class="component-badge component-badge--sm">${escapeHtml(catLabel && catLabel !== catKey ? catLabel : r.category)}</span></td>
+          <td><span class="component-badge component-badge--sm">${escapeHtml(i18n.t(scopeKey))}</span></td>
+          <td><span class="component-badge component-badge--sm">${escapeHtml(accessLabel)}</span></td>
+          <td><span class="component-badge component-badge--sm">${escapeHtml(String(r.userCount))}</span></td>
           <td>
             <div class="component-table__actions">
-              <span class="component-table__subtext">${escapeHtml(i18n.t('admin.roles.permissions_count', { count: r.permissions.length }))}</span>
+              <span class="component-badge component-badge--sm">${escapeHtml(i18n.t('admin.roles.permissions_count', { count: r.permissions.length }))}</span>
               <button type="button" class="component-button component-button--h34" data-action="view-permissions" data-role-code="${escapeHtml(r.code)}">
                 ${escapeHtml(i18n.t('admin.roles.view_permissions'))}
               </button>

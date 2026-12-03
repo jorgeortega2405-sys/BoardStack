@@ -47,28 +47,28 @@ async function createSettingsAccessibilityView(_navigate: (path: string) => void
             <p class="component-item__desc" data-ref="item-theme-desc">${i18n.t('settings.accessibility.theme_desc')}</p>
           </div>
         </div>
-        <div class="component-dropdown dropdown-wrapper" data-ref="dropdown-wrapper-theme">
-          <button type="button" class="component-dropdown__trigger dropdown-trigger" data-ref="btn-trigger-theme" aria-label="${i18n.t('settings.accessibility.theme')}">
-            <div class="component-dropdown__trigger-left dropdown-trigger__left">
-              <svg class="component-icon component-dropdown__trigger-icon dropdown-trigger__icon" aria-hidden="true"><use href="/icons.svg#palette"></use></svg>
-              <span class="component-dropdown__trigger-text dropdown-trigger__text" data-ref="theme-selected-text">${themeNames[prefs.theme] || themeNames.light}</span>
+        <div class="component-dropdown" data-ref="dropdown-wrapper-theme">
+          <button type="button" class="component-dropdown__trigger" data-ref="btn-trigger-theme" aria-label="${i18n.t('settings.accessibility.theme')}">
+            <div class="component-dropdown__trigger-left">
+              <svg class="component-icon component-dropdown__trigger-icon" aria-hidden="true"><use href="/icons.svg#palette"></use></svg>
+              <span class="component-dropdown__trigger-text" data-ref="theme-selected-text">${themeNames[prefs.theme] || themeNames.light}</span>
             </div>
-            <svg class="component-icon component-dropdown__trigger-chevron dropdown-trigger__chevron" aria-hidden="true"><use href="/icons.svg#expand_more"></use></svg>
+            <svg class="component-icon component-dropdown__trigger-chevron" aria-hidden="true"><use href="/icons.svg#expand_more"></use></svg>
           </button>
-          <div class="component-menu-backdrop dropdown-backdrop" data-ref="dropdown-backdrop-theme">
-            <div class="component-menu component-menu--dropdown component-menu--w-full component-menu--h-auto menu-panel menu-panel--dropdown menu-panel--w-full menu-panel--h-auto" data-ref="dropdown-menu-theme">
-              <div class="component-menu__list menu-panel__list" data-ref="list-themes">
-                <button type="button" class="component-menu__item menu-item${prefs.theme === 'light' ? ' is-active' : ''}" data-ref="option-theme-light" data-value="light">
-                  <svg class="component-icon component-menu__item-icon menu-item__icon" aria-hidden="true"><use href="/icons.svg#light_mode"></use></svg>
-                  <span class="component-menu__item-text menu-item__text">${i18n.t('settings.accessibility.theme_light')}</span>
+          <div class="component-menu-backdrop" data-ref="dropdown-backdrop-theme">
+            <div class="component-menu component-menu--dropdown component-menu--w-full component-menu--h-auto" data-ref="dropdown-menu-theme">
+              <div class="component-menu__list" data-ref="list-themes">
+                <button type="button" class="component-menu__item component-menu__item${prefs.theme === 'light' ? ' is-active' : ''}" data-ref="option-theme-light" data-value="light">
+                  <svg class="component-icon component-menu__item-icon" aria-hidden="true"><use href="/icons.svg#light_mode"></use></svg>
+                  <span class="component-menu__item-text">${i18n.t('settings.accessibility.theme_light')}</span>
                 </button>
-                <button type="button" class="component-menu__item menu-item${prefs.theme === 'dark' ? ' is-active' : ''}" data-ref="option-theme-dark" data-value="dark">
-                  <svg class="component-icon component-menu__item-icon menu-item__icon" aria-hidden="true"><use href="/icons.svg#dark_mode"></use></svg>
-                  <span class="component-menu__item-text menu-item__text">${i18n.t('settings.accessibility.theme_dark')}</span>
+                <button type="button" class="component-menu__item component-menu__item${prefs.theme === 'dark' ? ' is-active' : ''}" data-ref="option-theme-dark" data-value="dark">
+                  <svg class="component-icon component-menu__item-icon" aria-hidden="true"><use href="/icons.svg#dark_mode"></use></svg>
+                  <span class="component-menu__item-text">${i18n.t('settings.accessibility.theme_dark')}</span>
                 </button>
-                <button type="button" class="component-menu__item menu-item${prefs.theme === 'system' ? ' is-active' : ''}" data-ref="option-theme-system" data-value="system">
-                  <svg class="component-icon component-menu__item-icon menu-item__icon" aria-hidden="true"><use href="/icons.svg#desktop_windows"></use></svg>
-                  <span class="component-menu__item-text menu-item__text">${i18n.t('settings.accessibility.theme_system')}</span>
+                <button type="button" class="component-menu__item component-menu__item${prefs.theme === 'system' ? ' is-active' : ''}" data-ref="option-theme-system" data-value="system">
+                  <svg class="component-icon component-menu__item-icon" aria-hidden="true"><use href="/icons.svg#desktop_windows"></use></svg>
+                  <span class="component-menu__item-text">${i18n.t('settings.accessibility.theme_system')}</span>
                 </button>
               </div>
             </div>
@@ -152,7 +152,7 @@ async function createSettingsAccessibilityView(_navigate: (path: string) => void
       themeSelectedText.textContent = currentNames[prefs.theme] || currentNames.light;
     }
     if (themeWrapper) {
-      themeWrapper.querySelectorAll('.component-menu__item, .menu-item').forEach((item) => {
+      themeWrapper.querySelectorAll('.component-menu__item').forEach((item) => {
         const val = item.getAttribute('data-value');
         item.classList.toggle('is-active', val === prefs.theme);
       });

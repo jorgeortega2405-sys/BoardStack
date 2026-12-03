@@ -1,5 +1,5 @@
 import { adminContextService } from '../services/admin-context.service.js';
-import { escapeHtml, hideElement, removeEmptyState, renderEmptyState, showElement } from '../utils/dom.util.js';
+import { escapeHtml, hideElement, registerViewCleanup, removeEmptyState, renderEmptyState, setupInfiniteScroll, showElement } from '../utils/dom.util.js';
 import { getApi } from '../services/api.service.js';
 import { i18n } from '../i18n/i18n.service.js';
 
@@ -65,22 +65,90 @@ async function createAuditView(): Promise<HTMLElement> {
       </table>
     </div>
     <div data-ref="audit-empty-host"></div>
+    <div class="component-infinite-sentinel is-hidden" data-ref="audit-sentinel"></div>
   `;
 
+  const AUDIT_PAGE_SIZE = 25;
   const tableWrapper = container.querySelector<HTMLElement>('[data-ref="audit-table-wrapper"]');
   const tbody = container.querySelector<HTMLElement>('[data-ref="audit-tbody"]');
   const emptyHost = container.querySelector<HTMLElement>('[data-ref="audit-empty-host"]');
+  const sentinelEl = container.querySelector<HTMLElement>('[data-ref="audit-sentinel"]');
+  const scrollRoot = document.querySelector<HTMLElement>('[data-ref="scrollable-body"]');
 
-  try {
-    const res = await getApi<{ logs?: AuditLogRow[]; ok?: boolean }>(
-      `/api/admin/audit?app=${encodeURIComponent(scopeCode)}`
-    );
-    const logs = res.ok && Array.isArray(res.logs) ? res.logs : [];
+  let logsCache: AuditLogRow[] = [];
+  let hasMore = false;
 
-    if (tableWrapper && tbody && emptyHost) {
-      if (logs.length === 0) {
+  const buildRowsHtml = (rows: AuditLogRow[]) => rows.map((row) => {
+    const actorName = row.actorUsername || i18n.t('admin.audit.system_actor');
+    const scopeLabel = row.appCode === 'global' ? i18n.t('admin.topbar.global_scope') : row.appName;
+    const targetLabel = row.targetUsername
+      ? `${row.targetUsername} (${row.resourceType})`
+      : `${row.resourceType}${row.resourceId ? ` #${row.resourceId}` : ''}`;
+    const detailsText = row.details ? JSON.stringify(row.details) : '—';
+
+    return `
+      <tr data-ref="audit-row-${row.id}">
+        <td><span class="component-badge component-badge--sm">${escapeHtml(formatAuditDate(row.createdAt))}</span></td>
+        <td class="component-table__cell--truncate">
+          <div class="component-table__badge-stack">
+            <span class="component-badge component-badge--sm component-badge--truncate" title="${escapeHtml(actorName)}">${escapeHtml(actorName)}</span>
+            ${row.actorEmail ? `<span class="component-badge component-badge--sm component-badge--truncate" title="${escapeHtml(row.actorEmail)}">${escapeHtml(row.actorEmail)}</span>` : ''}
+          </div>
+        </td>
+        <td><span class="component-badge component-badge--sm">${escapeHtml(row.action)}</span></td>
+        <td><span class="component-badge component-badge--sm">${escapeHtml(scopeLabel)}</span></td>
+        <td class="component-table__cell--truncate">
+          <div class="component-table__badge-stack">
+            <span class="component-badge component-badge--sm component-badge--truncate" title="${escapeHtml(targetLabel)}">${escapeHtml(targetLabel)}</span>
+            ${row.ipAddress ? `<span class="component-badge component-badge--sm">${escapeHtml(row.ipAddress)}</span>` : ''}
+          </div>
+        </td>
+        <td class="component-table__cell--truncate"><span class="component-badge component-badge--sm component-badge--truncate" title="${escapeHtml(detailsText)}">${escapeHtml(detailsText)}</span></td>
+      </tr>
+    `;
+  }).join('');
+
+  const loadAuditPage = async (reset: boolean) => {
+    const reqOffset = reset ? 0 : logsCache.length;
+    try {
+      const res = await getApi<{ hasMore?: boolean; logs?: AuditLogRow[]; ok?: boolean }>(
+        `/api/admin/audit?app=${encodeURIComponent(scopeCode)}&limit=${AUDIT_PAGE_SIZE}&offset=${reqOffset}`
+      );
+      const batch = res.ok && Array.isArray(res.logs) ? res.logs : [];
+
+      if (tableWrapper && tbody && emptyHost) {
+        if (reset) {
+          logsCache = [...batch];
+          if (logsCache.length === 0) {
+            hideElement(tableWrapper);
+            tbody.innerHTML = '';
+            renderEmptyState({
+              container: emptyHost,
+              dataRef: 'audit-empty-state',
+              desc: i18n.t('admin.audit.empty_desc'),
+              isTable: true,
+              title: i18n.t('admin.audit.empty_title'),
+            });
+          } else {
+            removeEmptyState(emptyHost, 'audit-empty-state');
+            showElement(tableWrapper);
+            tbody.innerHTML = buildRowsHtml(logsCache);
+          }
+          hasMore = Boolean(res.hasMore);
+        } else {
+          const seenIds = new Set(logsCache.map((r) => r.id));
+          const incoming = batch.filter((r) => !seenIds.has(r.id));
+          if (incoming.length > 0) {
+            logsCache.push(...incoming);
+            tbody.insertAdjacentHTML('beforeend', buildRowsHtml(incoming));
+          }
+          hasMore = Boolean(res.hasMore) && incoming.length > 0;
+        }
+      }
+    } catch {
+      hasMore = false;
+      if (reset && tableWrapper && emptyHost) {
         hideElement(tableWrapper);
-        tbody.innerHTML = '';
         renderEmptyState({
           container: emptyHost,
           dataRef: 'audit-empty-state',
@@ -88,48 +156,26 @@ async function createAuditView(): Promise<HTMLElement> {
           isTable: true,
           title: i18n.t('admin.audit.empty_title'),
         });
-      } else {
-        removeEmptyState(emptyHost, 'audit-empty-state');
-        showElement(tableWrapper);
-        tbody.innerHTML = logs.map((row) => {
-          const actorName = row.actorUsername || i18n.t('admin.audit.system_actor');
-          const scopeLabel = row.appCode === 'global' ? i18n.t('admin.topbar.global_scope') : row.appName;
-          const targetLabel = row.targetUsername
-            ? `${row.targetUsername} (${row.resourceType})`
-            : `${row.resourceType}${row.resourceId ? ` #${row.resourceId}` : ''}`;
-          const detailsText = row.details ? JSON.stringify(row.details) : '—';
-
-          return `
-            <tr data-ref="audit-row-${row.id}">
-              <td>${escapeHtml(formatAuditDate(row.createdAt))}</td>
-              <td>
-                <div class="component-table__primary">${escapeHtml(actorName)}</div>
-                ${row.actorEmail ? `<div class="component-table__subtext">${escapeHtml(row.actorEmail)}</div>` : ''}
-              </td>
-              <td><span class="component-badge component-badge--pill component-badge--info">${escapeHtml(row.action)}</span></td>
-              <td><span class="component-badge component-badge--pill component-badge--neutral">${escapeHtml(scopeLabel)}</span></td>
-              <td>
-                <div class="component-table__primary">${escapeHtml(targetLabel)}</div>
-                ${row.ipAddress ? `<div class="component-table__subtext">${escapeHtml(row.ipAddress)}</div>` : ''}
-              </td>
-              <td><span class="component-table__subtext">${escapeHtml(detailsText)}</span></td>
-            </tr>
-          `;
-        }).join('');
       }
     }
-  } catch {
-    if (tableWrapper && emptyHost) {
-      hideElement(tableWrapper);
-      renderEmptyState({
-        container: emptyHost,
-        dataRef: 'audit-empty-state',
-        desc: i18n.t('admin.audit.empty_desc'),
-        isTable: true,
-        title: i18n.t('admin.audit.empty_title'),
-      });
-    }
-  }
+  };
+
+  const scrollController = setupInfiniteScroll({
+    hasMore: () => hasMore,
+    loadingText: i18n.t('common.loading'),
+    onLoadMore: async () => {
+      await loadAuditPage(false);
+    },
+    root: scrollRoot,
+    sentinel: sentinelEl,
+  });
+
+  registerViewCleanup(container, () => {
+    scrollController.destroy();
+  });
+
+  await loadAuditPage(true);
+  scrollController.refresh();
 
   return container;
 }

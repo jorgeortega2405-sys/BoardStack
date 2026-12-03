@@ -35,7 +35,7 @@ if (config.trustProxy) {
   app.set('trust proxy', config.trustProxy);
 }
 
-app.use(compression());
+app.use(compression({ threshold: 1024 }));
 app.use(cookieParser());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -143,10 +143,50 @@ const appRoot = fs.existsSync(path.resolve(process.cwd(), 'apps/boardAppTemplate
 const clientDistPath = path.resolve(appRoot, 'dist/client');
 const publicPath = path.resolve(appRoot, 'public');
 
-if (fs.existsSync(clientDistPath)) {
-  app.use(express.static(clientDistPath, { index: false }));
+function setStaticCacheHeaders(res: Response, filePath: string): void {
+  const normalized = filePath.replace(/\\/g, '/');
+  if (normalized.includes('/assets/')) {
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    return;
+  }
+  const ext = path.extname(normalized).toLowerCase();
+  if (
+    ext === '.png' ||
+    ext === '.jpg' ||
+    ext === '.jpeg' ||
+    ext === '.webp' ||
+    ext === '.svg' ||
+    ext === '.ico' ||
+    ext === '.woff2'
+  ) {
+    res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
+    return;
+  }
+  if (ext === '.css' || ext === '.js') {
+    res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
+    return;
+  }
+  res.setHeader('Cache-Control', 'public, max-age=3600');
 }
-app.use(express.static(publicPath, { index: false }));
+
+if (fs.existsSync(clientDistPath)) {
+  app.use(
+    express.static(clientDistPath, {
+      etag: true,
+      index: false,
+      lastModified: true,
+      setHeaders: setStaticCacheHeaders,
+    })
+  );
+}
+app.use(
+  express.static(publicPath, {
+    etag: true,
+    index: false,
+    lastModified: true,
+    setHeaders: setStaticCacheHeaders,
+  })
+);
 
 const SUPPORTED_LANGS = [
   'es', 'en', 'de', 'fr', 'it', 'pt', 'ca', 'gl', 'eu', 'nl', 'pl',
@@ -389,12 +429,13 @@ app.get('*', async (req: Request, res: Response) => {
 
       const safeName = escapeHtml(user.username || '');
       const safeEmail = escapeHtml(user.email || '');
-      html = html.replace('<span class="account-item__name" data-ref="active-account-name"></span>', `<span class="account-item__name" data-ref="active-account-name">${safeName}</span>`);
-      html = html.replace('<span class="account-item__email" data-ref="active-account-email"></span>', `<span class="account-item__email" data-ref="active-account-email">${safeEmail}</span>`);
+      html = html.replace('<span class="component-account-item__name" data-ref="active-account-name"></span>', `<span class="component-account-item__name" data-ref="active-account-name">${safeName}</span>`);
+      html = html.replace('<span class="component-account-item__email" data-ref="active-account-email"></span>', `<span class="component-account-item__email" data-ref="active-account-email">${safeEmail}</span>`);
     } else {
       html = html.replace('class="component-rail__item" data-ref="rail-item-settings"', 'class="component-rail__item is-hidden" data-ref="rail-item-settings"');
     }
 
+    res.setHeader('Cache-Control', 'no-store, private');
     res.type('html').send(html);
   } catch (err) {
     logger.system.error('Error serving index.html:', err);

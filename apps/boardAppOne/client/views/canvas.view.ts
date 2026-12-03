@@ -4,10 +4,11 @@ import type {
   CanvasPixel,
   CanvasPlacementPublic,
   CanvasPlacementVoteResponse,
+  CanvasSummary,
   PlaceSessionResponse,
 } from '../types/canvas.types.js';
 import { currentUser, getApi, onAuthChange, postApi } from '../services/api.service.js';
-import { escapeHtml, registerViewCleanup } from '../utils/dom.util.js';
+import { escapeHtml, registerViewCleanup, setupDropdown } from '../utils/dom.util.js';
 import { getCountryDisplayName } from '../utils/countries.util.js';
 import { i18n } from '../i18n/i18n.service.js';
 import { layoutNav } from '../components/layout-nav.component.js';
@@ -16,11 +17,23 @@ import { openModal } from '../components/modal.component.js';
 import { renderIcons } from '../services/icon.service.js';
 import { showToast } from '../services/toast.service.js';
 
+declare global {
+  interface Window {
+    __INITIAL_CANVAS_META__?: {
+      canvas?: CanvasSummary;
+      lang?: string;
+      placements?: CanvasPlacementPublic[];
+      uuid?: string;
+    } | null;
+  }
+}
+
 type ResizeCorner = 'ne' | 'nw' | 'se' | 'sw';
 
 const CANVAS_CHUNK_CONCURRENCY = 6;
 const CANVAS_CHUNK_MAGIC = 0x42534332;
 const CANVAS_CHUNK_SIZE = 256;
+const LOGO_GRID_SIZE = 10;
 const MAX_PLACEMENT_PIXELS = 100000;
 const MAX_SECRET_MESSAGE_LENGTH_FREE = 500;
 const MAX_SECRET_MESSAGE_LENGTH_PRO = 2500;
@@ -43,6 +56,7 @@ const PLACE_RING_CIRCUMFERENCE = 2 * Math.PI * PLACE_RING_RADIUS;
 const SECRET_TOOLTIP_MAX_PREVIEW = 140;
 
 interface DraftPlacement {
+  backgroundColor: string;
   file: File;
   fileName: string;
   height: number;
@@ -175,9 +189,25 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
 
   let res: CanvasDetailResponse;
   try {
-    res = await getApi<CanvasDetailResponse>(
-      `/api/canvases/${encodeURIComponent(uuid)}?lang=${encodeURIComponent(i18n.getLanguage())}&meta=1`
-    );
+    const lang = i18n.getLanguage();
+    const preloadedMeta = typeof window !== 'undefined' ? window.__INITIAL_CANVAS_META__ : null;
+    if (
+      preloadedMeta &&
+      preloadedMeta.canvas &&
+      preloadedMeta.uuid === uuid &&
+      preloadedMeta.lang === lang
+    ) {
+      res = {
+        canvas: preloadedMeta.canvas,
+        ok: true,
+        placements: preloadedMeta.placements || [],
+      };
+      window.__INITIAL_CANVAS_META__ = null;
+    } else {
+      res = await getApi<CanvasDetailResponse>(
+        `/api/canvases/${encodeURIComponent(uuid)}?lang=${encodeURIComponent(lang)}&meta=1`
+      );
+    }
   } catch {
     renderErrorState('canvas.load_error');
     return container;
@@ -215,28 +245,6 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
   nameBadge.textContent = canvasData.name;
   nameOverlay.appendChild(nameBadge);
 
-  let secretProgressBadge: HTMLSpanElement | null = null;
-  if (isSecretCanvas) {
-    const secretTypeBadge = document.createElement('span');
-    secretTypeBadge.className = 'component-badge component-badge--dark-translucent';
-    secretTypeBadge.setAttribute('data-ref', 'canvas-secret-badge');
-    secretTypeBadge.textContent = i18n.t('canvas.secret_badge');
-    nameOverlay.appendChild(secretTypeBadge);
-
-    secretProgressBadge = document.createElement('span');
-    secretProgressBadge.className = 'component-badge component-badge--dark-translucent component-badge--mono';
-    secretProgressBadge.setAttribute('data-ref', 'canvas-secret-progress-badge');
-    nameOverlay.appendChild(secretProgressBadge);
-  }
-
-  if (isPlaceCanvas) {
-    const placeTypeBadge = document.createElement('span');
-    placeTypeBadge.className = 'component-badge component-badge--dark-translucent';
-    placeTypeBadge.setAttribute('data-ref', 'canvas-place-badge');
-    placeTypeBadge.textContent = i18n.t('canvas.place_badge');
-    nameOverlay.appendChild(placeTypeBadge);
-  }
-
   if (canvasData.is_closed) {
     const closedBadge = document.createElement('span');
     closedBadge.className = 'component-badge component-badge--dark-translucent';
@@ -254,6 +262,18 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
   coordsBadge.setAttribute('data-ref', 'canvas-coords-badge');
   coordsBadge.textContent = i18n.t('canvas.coords_empty');
   coordsOverlay.appendChild(coordsBadge);
+
+  let randomSecretBtn: HTMLButtonElement | null = null;
+  if (isSecretCanvas) {
+    randomSecretBtn = document.createElement('button');
+    randomSecretBtn.type = 'button';
+    randomSecretBtn.className = 'component-badge-btn component-badge-btn--dark-translucent is-hidden';
+    randomSecretBtn.setAttribute('data-ref', 'btn-canvas-random-secret');
+    randomSecretBtn.setAttribute('data-tooltip', i18n.t('canvas.secret_random_button'));
+    randomSecretBtn.setAttribute('aria-label', i18n.t('canvas.secret_random_button'));
+    randomSecretBtn.innerHTML = '<svg class="component-icon" aria-hidden="true"><use href="/icons.svg#shuffle"></use></svg>';
+    coordsOverlay.appendChild(randomSecretBtn);
+  }
 
   const shareBtn = document.createElement('button');
   shareBtn.type = 'button';
@@ -403,6 +423,12 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     placementsByUuid.set(String(pl.uuid), normalizedPlacement);
   }
 
+  const syncRandomSecretButton = () => {
+    if (!randomSecretBtn) return;
+    randomSecretBtn.classList.toggle('is-hidden', placementsById.size === 0);
+  };
+  syncRandomSecretButton();
+
   const occupiedGrid = new Uint8Array(boardWidth * boardHeight);
   const placementIdGrid = new Int32Array(boardWidth * boardHeight);
   const offscreenCanvas = document.createElement('canvas');
@@ -442,20 +468,13 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     }, 'image/png');
   });
 
-  const totalPixels = boardWidth * boardHeight;
-  let revealedPixelsCount = 0;
   let isViewDisposed = false;
+  let allChunksLoaded = false;
+  let previewBackdropReady = false;
+  let previewBackdropImg: HTMLImageElement | null = new Image();
+  previewBackdropImg.decoding = 'async';
   const chunkAbortController = new AbortController();
   const livePaintedPixelKeys = new Set<string>();
-
-  const updateSecretProgressBadge = () => {
-    if (!secretProgressBadge) return;
-    secretProgressBadge.textContent = i18n.t('canvas.secret_progress_badge', {
-      revealed: revealedPixelsCount.toLocaleString(),
-      total: totalPixels.toLocaleString(),
-    });
-  };
-  updateSecretProgressBadge();
 
   const rasterCanvas = document.createElement('canvas');
   const rasterCtx = rasterCanvas.getContext('2d', { willReadFrequently: true });
@@ -635,6 +654,7 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
 
     layoutNav.updateCanvasDrawerState({
       amountCents: pricing.amountCents,
+      backgroundColor: draft.backgroundColor,
       canBuy: draft.pixelCount > 0 && draft.overlapCount === 0 && !draft.isOutOfBounds && !draft.isInvalidLink && !isOverPixelLimit,
       discountCents: pricing.discountCents,
       discountPercent: pricing.discountPercent,
@@ -738,34 +758,17 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       rasterCanvas.height = dh;
     }
     rasterCtx.clearRect(0, 0, dw, dh);
+    rasterCtx.fillStyle = draft.backgroundColor;
+    rasterCtx.fillRect(0, 0, dw, dh);
     rasterCtx.imageSmoothingEnabled = true;
     rasterCtx.imageSmoothingQuality = 'high';
     rasterCtx.drawImage(draft.img, 0, 0, dw, dh);
 
     const imageData = rasterCtx.getImageData(0, 0, dw, dh);
     const data = imageData.data;
-    let visibleCount = 0;
 
-    for (let i = 0; i < data.length; i += 4) {
-      const alpha = data[i + 3];
-      if (alpha < 128) {
-        data[i] = 0;
-        data[i + 1] = 0;
-        data[i + 2] = 0;
-        data[i + 3] = 0;
-        continue;
-      }
-
-      if (alpha < 255) {
-        const a = alpha / 255;
-        const inv = 1 - a;
-        data[i] = Math.round(data[i] * a + bgRgb[0] * inv);
-        data[i + 1] = Math.round(data[i + 1] * a + bgRgb[1] * inv);
-        data[i + 2] = Math.round(data[i + 2] * a + bgRgb[2] * inv);
-        data[i + 3] = 255;
-      }
-
-      visibleCount += 1;
+    for (let i = 3; i < data.length; i += 4) {
+      data[i] = 255;
     }
 
     if (draftOffscreenCtx) {
@@ -777,7 +780,7 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     }
 
     draft.rasterData = data;
-    draft.pixelCount = visibleCount;
+    draft.pixelCount = dw * dh;
     draftNeedsRasterize = false;
     computeDraftState();
   };
@@ -1037,43 +1040,98 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     openShareModal();
   });
 
-  const openPlacementModal = (placement: CanvasPlacementPublic) => {
-    const targetUrl = placement.link_url || '';
-    const hasValidLink = !isSecretCanvas && /^https?:\/\//i.test(targetUrl);
+  let randomSecretBag: number[] = [];
+  let lastRandomSecretId: number | null = null;
 
-    const positionValue = isSecretCanvas
-      ? `(${placement.x}, ${placement.y})`
-      : `${placement.width} × ${placement.height} px · (${placement.x}, ${placement.y})`;
+  const pickRandomSecretPlacement = (excludeId?: number): CanvasPlacementPublic | null => {
+    const allIds = Array.from(placementsById.keys());
+    if (allIds.length === 0) {
+      return null;
+    }
+    if (allIds.length === 1) {
+      const onlyId = allIds[0];
+      lastRandomSecretId = onlyId;
+      return placementsById.get(onlyId) || null;
+    }
+
+    randomSecretBag = randomSecretBag.filter((id) => placementsById.has(id));
+    if (randomSecretBag.length === 0) {
+      randomSecretBag = [...allIds];
+      for (let i = randomSecretBag.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = randomSecretBag[i];
+        randomSecretBag[i] = randomSecretBag[j];
+        randomSecretBag[j] = tmp;
+      }
+      const blockedId = excludeId !== undefined ? excludeId : lastRandomSecretId;
+      if (blockedId !== null && randomSecretBag[randomSecretBag.length - 1] === blockedId) {
+        const lastIdx = randomSecretBag.length - 1;
+        const swapVal = randomSecretBag[0];
+        randomSecretBag[0] = randomSecretBag[lastIdx];
+        randomSecretBag[lastIdx] = swapVal;
+      }
+    }
+
+    let pickedId = randomSecretBag.pop();
+    if (pickedId === excludeId && randomSecretBag.length > 0) {
+      const fallbackId = randomSecretBag.pop();
+      if (pickedId !== undefined) {
+        randomSecretBag.unshift(pickedId);
+      }
+      pickedId = fallbackId;
+    }
+
+    if (pickedId === undefined) {
+      return null;
+    }
+
+    lastRandomSecretId = pickedId;
+    return placementsById.get(pickedId) || null;
+  };
+
+  const openPlacementModal = (placement: CanvasPlacementPublic) => {
+    let activePlacement = placement;
+    const targetUrl = activePlacement.link_url || '';
+    const hasValidLink = !isSecretCanvas && /^https?:\/\//i.test(targetUrl);
+    const canJumpNextSecret = isSecretCanvas && placementsById.size > 1;
+
+    const formatPositionValue = (pl: CanvasPlacementPublic) => (
+      isSecretCanvas
+        ? `(${pl.x}, ${pl.y})`
+        : `${pl.width} × ${pl.height} px · (${pl.x}, ${pl.y})`
+    );
+
+    const positionValue = formatPositionValue(activePlacement);
 
     let bodyTopHtml = '';
     if (isSecretCanvas) {
-      const authorDisplay = placement.is_anonymous || !placement.author_name
+      const authorDisplay = activePlacement.is_anonymous || !activePlacement.author_name
         ? i18n.t('canvas.secret_anonymous')
-        : placement.author_name;
-      const countryDisplay = getCountryDisplayName(placement.country_code, i18n.getLanguage());
+        : activePlacement.author_name;
+      const countryDisplay = getCountryDisplayName(activePlacement.country_code, i18n.getLanguage());
       bodyTopHtml = `
-        <div class="component-secret-message-box" data-ref="secret-placement-message">${escapeHtml(placement.title || i18n.t('canvas.untitled_design'))}</div>
+        <div class="component-secret-message-box" data-ref="secret-placement-message">${escapeHtml(activePlacement.title || i18n.t('canvas.untitled_design'))}</div>
         <div class="component-modal-summary" data-ref="external-link-summary">
           <div class="component-modal-summary__row" data-ref="secret-placement-row-author">
             <span class="component-modal-summary__label">${escapeHtml(i18n.t('canvas.secret_modal_author'))}</span>
-            <span class="component-modal-summary__value">${escapeHtml(authorDisplay)}</span>
+            <span class="component-modal-summary__value" data-ref="secret-placement-author-val">${escapeHtml(authorDisplay)}</span>
           </div>
           <div class="component-modal-summary__row" data-ref="secret-placement-row-country">
             <span class="component-modal-summary__label">${escapeHtml(i18n.t('canvas.secret_modal_country'))}</span>
-            <span class="component-modal-summary__value">${escapeHtml(countryDisplay)}</span>
+            <span class="component-modal-summary__value" data-ref="secret-placement-country-val">${escapeHtml(countryDisplay)}</span>
           </div>
           <div class="component-modal-summary__row" data-ref="placement-row-position">
             <span class="component-modal-summary__label">${escapeHtml(i18n.t('canvas.position_label'))}</span>
-            <span class="component-modal-summary__value">${escapeHtml(positionValue)}</span>
+            <span class="component-modal-summary__value" data-ref="placement-position-val">${escapeHtml(positionValue)}</span>
           </div>
         </div>
       `;
     } else {
-      const titleRow = placement.title
+      const titleRow = activePlacement.title
         ? `
           <div class="component-modal-summary__row" data-ref="external-link-row-title">
             <span class="component-modal-summary__label">${escapeHtml(i18n.t('canvas.title_label'))}</span>
-            <span class="component-modal-summary__value">${escapeHtml(placement.title)}</span>
+            <span class="component-modal-summary__value">${escapeHtml(activePlacement.title)}</span>
           </div>
         `
         : '';
@@ -1093,7 +1151,7 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
           ${linkRow}
           <div class="component-modal-summary__row" data-ref="placement-row-position">
             <span class="component-modal-summary__label">${escapeHtml(i18n.t('canvas.position_label'))}</span>
-            <span class="component-modal-summary__value">${escapeHtml(positionValue)}</span>
+            <span class="component-modal-summary__value" data-ref="placement-position-val">${escapeHtml(positionValue)}</span>
           </div>
         </div>
       `;
@@ -1105,42 +1163,55 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
         <div class="component-vote-group" data-ref="placement-vote-group">
           <button
             type="button"
-            class="component-button component-button--h34 component-vote-btn component-vote-btn--like ${placement.user_vote === 'like' ? 'is-active' : ''}"
+            class="component-button component-button--h34 component-vote-btn component-vote-btn--like ${activePlacement.user_vote === 'like' ? 'is-active' : ''}"
             data-ref="btn-vote-like"
             aria-label="${escapeHtml(i18n.t('canvas.vote_like_label'))}"
-            aria-pressed="${placement.user_vote === 'like' ? 'true' : 'false'}"
+            aria-pressed="${activePlacement.user_vote === 'like' ? 'true' : 'false'}"
           >
             <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#thumb_up"></use></svg>
-            <span data-ref="vote-like-count">${escapeHtml(String(placement.likes_count || 0))}</span>
+            <span data-ref="vote-like-count">${escapeHtml(String(activePlacement.likes_count || 0))}</span>
           </button>
           <button
             type="button"
-            class="component-button component-button--h34 component-vote-btn component-vote-btn--dislike ${placement.user_vote === 'dislike' ? 'is-active' : ''}"
+            class="component-button component-button--h34 component-vote-btn component-vote-btn--dislike ${activePlacement.user_vote === 'dislike' ? 'is-active' : ''}"
             data-ref="btn-vote-dislike"
             aria-label="${escapeHtml(i18n.t('canvas.vote_dislike_label'))}"
-            aria-pressed="${placement.user_vote === 'dislike' ? 'true' : 'false'}"
+            aria-pressed="${activePlacement.user_vote === 'dislike' ? 'true' : 'false'}"
           >
             <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#thumb_down"></use></svg>
-            <span data-ref="vote-dislike-count">${escapeHtml(String(placement.dislikes_count || 0))}</span>
+            <span data-ref="vote-dislike-count">${escapeHtml(String(activePlacement.dislikes_count || 0))}</span>
           </button>
         </div>
-        <button
-          type="button"
-          class="component-button component-button--h34"
-          data-ref="btn-modal-copy-design-link"
-          data-tooltip="${escapeHtml(i18n.t(isSecretCanvas ? 'canvas.share_copy_secret_link' : 'canvas.share_copy_design_link'))}"
-          aria-label="${escapeHtml(i18n.t(isSecretCanvas ? 'canvas.share_copy_secret_link' : 'canvas.share_copy_design_link'))}"
-        >
-          <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#share"></use></svg>
-        </button>
+        <div class="component-vote-group" data-ref="placement-modal-actions">
+          <button
+            type="button"
+            class="component-button component-button--h34"
+            data-ref="btn-modal-copy-design-link"
+            data-tooltip="${escapeHtml(i18n.t(isSecretCanvas ? 'canvas.share_copy_secret_link' : 'canvas.share_copy_design_link'))}"
+            aria-label="${escapeHtml(i18n.t(isSecretCanvas ? 'canvas.share_copy_secret_link' : 'canvas.share_copy_design_link'))}"
+          >
+            <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#share"></use></svg>
+          </button>
+          <button
+            type="button"
+            class="component-button component-button--h34"
+            data-ref="btn-modal-report-design"
+            data-tooltip="${escapeHtml(i18n.t('canvas.report_button'))}"
+            aria-label="${escapeHtml(i18n.t('canvas.report_button'))}"
+          >
+            <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#flag"></use></svg>
+          </button>
+        </div>
       </div>
     `;
+
+    let syncVoteUiRef: (() => void) | null = null;
 
     const modalInst = openModal({
       bodyHtml,
       cancelText: i18n.t(hasValidLink ? 'common.cancel' : 'common.close'),
       confirmClass: 'component-button--black',
-      confirmText: i18n.t('canvas.external_link_confirm'),
+      confirmText: i18n.t(canJumpNextSecret ? 'canvas.secret_random_next_btn' : 'canvas.external_link_confirm'),
       description: i18n.t(
         isSecretCanvas
           ? 'canvas.secret_modal_desc'
@@ -1148,17 +1219,48 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       ),
       onConfirm: hasValidLink
         ? () => {
-            trackPlacementEvent(placement.uuid, 'redirect');
+            trackPlacementEvent(activePlacement.uuid, 'redirect');
             window.open(targetUrl, '_blank', 'noopener,noreferrer');
             return true;
           }
-        : null,
+        : (canJumpNextSecret
+          ? () => {
+              const next = pickRandomSecretPlacement(activePlacement.id);
+              if (!next) {
+                return false;
+              }
+              activePlacement = next;
+              const messageEl = modalInst.body.querySelector<HTMLElement>('[data-ref="secret-placement-message"]');
+              const authorValEl = modalInst.body.querySelector<HTMLElement>('[data-ref="secret-placement-author-val"]');
+              const countryValEl = modalInst.body.querySelector<HTMLElement>('[data-ref="secret-placement-country-val"]');
+              const positionValEl = modalInst.body.querySelector<HTMLElement>('[data-ref="placement-position-val"]');
+              if (messageEl) {
+                messageEl.textContent = next.title || i18n.t('canvas.untitled_design');
+              }
+              if (authorValEl) {
+                authorValEl.textContent = next.is_anonymous || !next.author_name
+                  ? i18n.t('canvas.secret_anonymous')
+                  : next.author_name;
+              }
+              if (countryValEl) {
+                countryValEl.textContent = getCountryDisplayName(next.country_code, i18n.getLanguage());
+              }
+              if (positionValEl) {
+                positionValEl.textContent = formatPositionValue(next);
+              }
+              syncVoteUiRef?.();
+              focusCoordinate(next.x, next.y);
+              scheduleDraw();
+              trackPlacementEvent(next.uuid, 'click');
+              return false;
+            }
+          : null),
       showCancel: true,
-      showConfirm: hasValidLink,
+      showConfirm: hasValidLink || canJumpNextSecret,
       size: 'sm',
       title: isSecretCanvas
         ? i18n.t('canvas.secret_modal_title')
-        : (placement.title || i18n.t(hasValidLink ? 'canvas.external_link_title' : 'canvas.design_modal_title')),
+        : (activePlacement.title || i18n.t(hasValidLink ? 'canvas.external_link_title' : 'canvas.design_modal_title')),
     });
 
     const likeBtn = modalInst.body.querySelector<HTMLButtonElement>('[data-ref="btn-vote-like"]');
@@ -1166,21 +1268,23 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     const likeCountEl = modalInst.body.querySelector<HTMLElement>('[data-ref="vote-like-count"]');
     const dislikeCountEl = modalInst.body.querySelector<HTMLElement>('[data-ref="vote-dislike-count"]');
     const copyLinkBtn = modalInst.body.querySelector<HTMLButtonElement>('[data-ref="btn-modal-copy-design-link"]');
+    const reportBtn = modalInst.body.querySelector<HTMLButtonElement>('[data-ref="btn-modal-report-design"]');
 
     let isVoting = false;
 
     const syncVoteUi = () => {
-      if (likeCountEl) likeCountEl.textContent = String(placement.likes_count || 0);
-      if (dislikeCountEl) dislikeCountEl.textContent = String(placement.dislikes_count || 0);
-      likeBtn?.classList.toggle('is-active', placement.user_vote === 'like');
-      dislikeBtn?.classList.toggle('is-active', placement.user_vote === 'dislike');
-      likeBtn?.setAttribute('aria-pressed', placement.user_vote === 'like' ? 'true' : 'false');
-      dislikeBtn?.setAttribute('aria-pressed', placement.user_vote === 'dislike' ? 'true' : 'false');
-      if (tooltipLikeCountEl) tooltipLikeCountEl.textContent = String(placement.likes_count || 0);
-      if (tooltipDislikeCountEl) tooltipDislikeCountEl.textContent = String(placement.dislikes_count || 0);
-      tooltipLikeItem.classList.toggle('is-like-active', placement.user_vote === 'like');
-      tooltipDislikeItem.classList.toggle('is-dislike-active', placement.user_vote === 'dislike');
+      if (likeCountEl) likeCountEl.textContent = String(activePlacement.likes_count || 0);
+      if (dislikeCountEl) dislikeCountEl.textContent = String(activePlacement.dislikes_count || 0);
+      likeBtn?.classList.toggle('is-active', activePlacement.user_vote === 'like');
+      dislikeBtn?.classList.toggle('is-active', activePlacement.user_vote === 'dislike');
+      likeBtn?.setAttribute('aria-pressed', activePlacement.user_vote === 'like' ? 'true' : 'false');
+      dislikeBtn?.setAttribute('aria-pressed', activePlacement.user_vote === 'dislike' ? 'true' : 'false');
+      if (tooltipLikeCountEl) tooltipLikeCountEl.textContent = String(activePlacement.likes_count || 0);
+      if (tooltipDislikeCountEl) tooltipDislikeCountEl.textContent = String(activePlacement.dislikes_count || 0);
+      tooltipLikeItem.classList.toggle('is-like-active', activePlacement.user_vote === 'like');
+      tooltipDislikeItem.classList.toggle('is-dislike-active', activePlacement.user_vote === 'dislike');
     };
+    syncVoteUiRef = syncVoteUi;
 
     const submitVote = async (vote: 'dislike' | 'like') => {
       if (isVoting) return;
@@ -1195,16 +1299,16 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
 
       try {
         const voteRes = await postApi<CanvasPlacementVoteResponse>(
-          `/api/canvases/placements/${encodeURIComponent(placement.uuid)}/vote`,
+          `/api/canvases/placements/${encodeURIComponent(activePlacement.uuid)}/vote`,
           { vote }
         );
         if (!voteRes.ok) {
           showToast(voteRes.error || i18n.t('canvas.vote_error'), 'error');
           return;
         }
-        placement.likes_count = Number(voteRes.likesCount) || 0;
-        placement.dislikes_count = Number(voteRes.dislikesCount) || 0;
-        placement.user_vote = voteRes.userVote ?? null;
+        activePlacement.likes_count = Number(voteRes.likesCount) || 0;
+        activePlacement.dislikes_count = Number(voteRes.dislikesCount) || 0;
+        activePlacement.user_vote = voteRes.userVote ?? null;
         syncVoteUi();
       } catch {
         showToast(i18n.t('canvas.vote_error'), 'error');
@@ -1224,10 +1328,131 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     });
 
     copyLinkBtn?.addEventListener('click', async () => {
-      const ok = await copyTextToClipboard(buildCanvasShareUrl(placement.uuid));
+      const ok = await copyTextToClipboard(buildCanvasShareUrl(activePlacement.uuid));
       showToast(i18n.t(ok ? (isSecretCanvas ? 'canvas.share_secret_copied' : 'canvas.share_design_copied') : 'canvas.share_copy_error'), ok ? 'success' : 'error');
     });
+
+    reportBtn?.addEventListener('click', () => {
+      const targetPlacement = activePlacement;
+      const reasonOptions = [
+        { labelKey: 'canvas.report_reason_spam', value: 'spam' },
+        { labelKey: 'canvas.report_reason_hate', value: 'hate_or_harassment' },
+        { labelKey: 'canvas.report_reason_nsfw', value: 'nsfw_or_explicit' },
+        { labelKey: 'canvas.report_reason_malicious', value: 'malicious_link' },
+        { labelKey: 'canvas.report_reason_copyright', value: 'copyright_or_trademark' },
+        { labelKey: 'canvas.report_reason_illegal', value: 'illegal_content' },
+        { labelKey: 'canvas.report_reason_other', value: 'other' },
+      ];
+      let selectedReason = 'spam';
+
+      const reportBodyHtml = `
+        <div class="component-form-stack" data-ref="report-placement-form">
+          <div class="component-form-group" data-ref="report-reason-group">
+            <span class="component-form-label">${escapeHtml(i18n.t('canvas.report_reason_label'))}</span>
+            <div class="component-dropdown component-dropdown--w-full" data-ref="dropdown-wrapper-report-reason">
+              <button type="button" class="component-dropdown__trigger component-dropdown__trigger--w-full" data-ref="btn-trigger-report-reason" aria-label="${escapeHtml(i18n.t('canvas.report_reason_label'))}">
+                <div class="component-dropdown__trigger-left">
+                  <svg class="component-icon component-dropdown__trigger-icon" aria-hidden="true"><use href="/icons.svg#flag"></use></svg>
+                  <span class="component-dropdown__trigger-text" data-ref="report-reason-selected-text">${escapeHtml(i18n.t('canvas.report_reason_spam'))}</span>
+                </div>
+                <svg class="component-icon component-dropdown__trigger-chevron" aria-hidden="true"><use href="/icons.svg#expand_more"></use></svg>
+              </button>
+              <div class="component-menu-backdrop" data-ref="dropdown-backdrop-report-reason">
+                <div class="component-menu component-menu--dropdown component-menu--w-full component-menu--h-auto" data-ref="dropdown-menu-report-reason">
+                  <div class="component-menu__drag-zone component-modal-card__drag-zone" data-ref="dropdown-drag-zone" aria-hidden="true">
+                    <div class="component-menu__drag-handle component-modal-card__drag-handle"></div>
+                  </div>
+                  <div class="component-menu__list" data-ref="list-report-reasons">
+                    ${reasonOptions.map((opt, idx) => `
+                      <button type="button" class="component-menu__item component-menu__item${idx === 0 ? ' is-active' : ''}" data-ref="option-report-${escapeHtml(opt.value)}" data-value="${escapeHtml(opt.value)}">
+                        <span class="component-menu__item-text">${escapeHtml(i18n.t(opt.labelKey))}</span>
+                      </button>
+                    `).join('')}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="component-form-group" data-ref="report-details-group">
+            <label class="component-form-label" for="field-report-details">${escapeHtml(i18n.t('canvas.report_details_label'))}</label>
+            <textarea
+              id="field-report-details"
+              class="component-input"
+              data-ref="input-report-details"
+              rows="3"
+              maxlength="500"
+              placeholder="${escapeHtml(i18n.t('canvas.report_details_placeholder'))}"
+            ></textarea>
+          </div>
+        </div>
+      `;
+
+      const reportModal = openModal({
+        bodyHtml: reportBodyHtml,
+        cancelText: i18n.t('common.cancel'),
+        confirmClass: 'component-button--black',
+        confirmText: i18n.t('canvas.report_submit_btn'),
+        description: i18n.t('canvas.report_modal_desc'),
+        onConfirm: async (modal) => {
+          const detailsInput = modal.body.querySelector<HTMLTextAreaElement>('[data-ref="input-report-details"]');
+          const details = (detailsInput?.value || '').trim();
+          try {
+            const res = await postApi<{ code?: string; error?: string; ok?: boolean }>(
+              `/api/canvases/placements/${encodeURIComponent(targetPlacement.uuid)}/report`,
+              { details, reason: selectedReason }
+            );
+            if (!res.ok) {
+              if (res.code === 'ALREADY_REPORTED') {
+                modal.showError(i18n.t('canvas.report_already_submitted'));
+              } else if (res.code === 'CANNOT_REPORT_OWN') {
+                modal.showError(i18n.t('canvas.report_own_error'));
+              } else {
+                modal.showError(res.error || i18n.t('canvas.report_error'));
+              }
+              return false;
+            }
+            showToast(i18n.t('canvas.report_success'), 'success');
+            return true;
+          } catch {
+            modal.showError(i18n.t('canvas.report_error'));
+            return false;
+          }
+        },
+        showCancel: true,
+        showConfirm: true,
+        size: 'sm',
+        title: i18n.t('canvas.report_modal_title'),
+      });
+
+      const reasonDropdownWrap = reportModal.body.querySelector<HTMLElement>('[data-ref="dropdown-wrapper-report-reason"]');
+      setupDropdown(reasonDropdownWrap, {
+        onSelect: (value) => {
+          if (value) {
+            selectedReason = value;
+          }
+        },
+      });
+    });
   };
+
+  const jumpToRandomSecret = (excludeId?: number) => {
+    const picked = pickRandomSecretPlacement(excludeId);
+    if (!picked) {
+      showToast(i18n.t('canvas.secret_random_empty'), 'info');
+      return;
+    }
+    focusCoordinate(picked.x, picked.y);
+    scheduleDraw();
+    trackPlacementEvent(picked.uuid, 'click');
+    openPlacementModal(picked);
+  };
+
+  randomSecretBtn?.addEventListener('click', () => {
+    if (isSharePickMode) {
+      setSharePickMode(false);
+    }
+    jumpToRandomSecret();
+  });
 
   const draw = () => {
     rafId = null;
@@ -1279,6 +1504,9 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       ctx.stroke();
     }
 
+    if (!allChunksLoaded && previewBackdropImg && previewBackdropReady) {
+      ctx.drawImage(previewBackdropImg, bx, by, bw, bh);
+    }
     ctx.drawImage(offscreenCanvas, bx, by, bw, bh);
 
     ctx.strokeStyle = '#e2e8f0';
@@ -1763,12 +1991,14 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     }
 
     if (interactionMode === 'move' && e.pointerId === activePointerId && draft !== null) {
+      const maxGridX = Math.max(LOGO_GRID_SIZE, Math.floor(boardWidth / LOGO_GRID_SIZE) * LOGO_GRID_SIZE);
+      const maxGridY = Math.max(LOGO_GRID_SIZE, Math.floor(boardHeight / LOGO_GRID_SIZE) * LOGO_GRID_SIZE);
       const currWorldX = (e.clientX - rect.left - offsetX) / scale;
       const currWorldY = (e.clientY - rect.top - offsetY) / scale;
-      const deltaX = Math.round(currWorldX - dragStartWorldX);
-      const deltaY = Math.round(currWorldY - dragStartWorldY);
-      const nextX = Math.max(0, Math.min(boardWidth - draft.width, dragOrigX + deltaX));
-      const nextY = Math.max(0, Math.min(boardHeight - draft.height, dragOrigY + deltaY));
+      const deltaX = Math.round((currWorldX - dragStartWorldX) / LOGO_GRID_SIZE) * LOGO_GRID_SIZE;
+      const deltaY = Math.round((currWorldY - dragStartWorldY) / LOGO_GRID_SIZE) * LOGO_GRID_SIZE;
+      const nextX = Math.max(0, Math.min(maxGridX - draft.width, Math.round((dragOrigX + deltaX) / LOGO_GRID_SIZE) * LOGO_GRID_SIZE));
+      const nextY = Math.max(0, Math.min(maxGridY - draft.height, Math.round((dragOrigY + deltaY) / LOGO_GRID_SIZE) * LOGO_GRID_SIZE));
 
       if (nextX !== draft.x || nextY !== draft.y) {
         draft.x = nextX;
@@ -1781,8 +2011,10 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     }
 
     if (interactionMode === 'resize' && e.pointerId === activePointerId && draft !== null && resizeCorner !== null) {
-      const snappedX = Math.max(0, Math.min(boardWidth, Math.round((e.clientX - rect.left - offsetX) / scale)));
-      const snappedY = Math.max(0, Math.min(boardHeight, Math.round((e.clientY - rect.top - offsetY) / scale)));
+      const maxGridX = Math.max(LOGO_GRID_SIZE, Math.floor(boardWidth / LOGO_GRID_SIZE) * LOGO_GRID_SIZE);
+      const maxGridY = Math.max(LOGO_GRID_SIZE, Math.floor(boardHeight / LOGO_GRID_SIZE) * LOGO_GRID_SIZE);
+      const snappedX = Math.max(0, Math.min(maxGridX, Math.round(((e.clientX - rect.left - offsetX) / scale) / LOGO_GRID_SIZE) * LOGO_GRID_SIZE));
+      const snappedY = Math.max(0, Math.min(maxGridY, Math.round(((e.clientY - rect.top - offsetY) / scale) / LOGO_GRID_SIZE) * LOGO_GRID_SIZE));
 
       let nextX = draft.x;
       let nextY = draft.y;
@@ -1790,30 +2022,30 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       let nextH = draft.height;
 
       if (resizeCorner === 'nw' || resizeCorner === 'sw') {
-        const clampedLeft = Math.min(snappedX, resizeAnchorX - 1);
+        const clampedLeft = Math.min(snappedX, resizeAnchorX - LOGO_GRID_SIZE);
         nextX = Math.max(0, clampedLeft);
         nextW = resizeAnchorX - nextX;
       } else {
-        const clampedRight = Math.max(snappedX, resizeAnchorX + 1);
+        const clampedRight = Math.max(snappedX, resizeAnchorX + LOGO_GRID_SIZE);
         nextX = resizeAnchorX;
-        nextW = Math.min(boardWidth - resizeAnchorX, clampedRight - resizeAnchorX);
+        nextW = Math.min(maxGridX - resizeAnchorX, clampedRight - resizeAnchorX);
       }
 
       if (resizeCorner === 'nw' || resizeCorner === 'ne') {
-        const clampedTop = Math.min(snappedY, resizeAnchorY - 1);
+        const clampedTop = Math.min(snappedY, resizeAnchorY - LOGO_GRID_SIZE);
         nextY = Math.max(0, clampedTop);
         nextH = resizeAnchorY - nextY;
       } else {
-        const clampedBottom = Math.max(snappedY, resizeAnchorY + 1);
+        const clampedBottom = Math.max(snappedY, resizeAnchorY + LOGO_GRID_SIZE);
         nextY = resizeAnchorY;
-        nextH = Math.min(boardHeight - resizeAnchorY, clampedBottom - resizeAnchorY);
+        nextH = Math.min(maxGridY - resizeAnchorY, clampedBottom - resizeAnchorY);
       }
 
       if (nextX !== draft.x || nextY !== draft.y || nextW !== draft.width || nextH !== draft.height) {
         draft.x = nextX;
         draft.y = nextY;
-        draft.width = Math.max(1, nextW);
-        draft.height = Math.max(1, nextH);
+        draft.width = Math.max(LOGO_GRID_SIZE, nextW);
+        draft.height = Math.max(LOGO_GRID_SIZE, nextH);
         draftNeedsRasterize = true;
         scheduleDraw();
       }
@@ -2002,27 +2234,30 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       const natW = Math.max(1, img.naturalWidth || 32);
       const natH = Math.max(1, img.naturalHeight || 32);
 
-      const maxInitW = Math.max(1, Math.min(boardWidth, 160, Math.round(boardWidth * 0.35)));
-      const maxInitH = Math.max(1, Math.min(boardHeight, 160, Math.round(boardHeight * 0.35)));
+      const maxGridX = Math.max(LOGO_GRID_SIZE, Math.floor(boardWidth / LOGO_GRID_SIZE) * LOGO_GRID_SIZE);
+      const maxGridY = Math.max(LOGO_GRID_SIZE, Math.floor(boardHeight / LOGO_GRID_SIZE) * LOGO_GRID_SIZE);
+      const maxInitW = Math.max(LOGO_GRID_SIZE, Math.min(maxGridX, 160, Math.round((boardWidth * 0.35) / LOGO_GRID_SIZE) * LOGO_GRID_SIZE));
+      const maxInitH = Math.max(LOGO_GRID_SIZE, Math.min(maxGridY, 160, Math.round((boardHeight * 0.35) / LOGO_GRID_SIZE) * LOGO_GRID_SIZE));
 
       let initW = natW;
       let initH = natH;
       if (initW > maxInitW || initH > maxInitH) {
         const ratio = Math.min(maxInitW / initW, maxInitH / initH);
-        initW = Math.max(1, Math.round(initW * ratio));
-        initH = Math.max(1, Math.round(initH * ratio));
+        initW = Math.max(LOGO_GRID_SIZE, Math.round(initW * ratio));
+        initH = Math.max(LOGO_GRID_SIZE, Math.round(initH * ratio));
       }
 
-      initW = Math.max(1, Math.min(boardWidth, initW));
-      initH = Math.max(1, Math.min(boardHeight, initH));
+      initW = Math.max(LOGO_GRID_SIZE, Math.min(maxGridX, Math.round(initW / LOGO_GRID_SIZE) * LOGO_GRID_SIZE));
+      initH = Math.max(LOGO_GRID_SIZE, Math.min(maxGridY, Math.round(initH / LOGO_GRID_SIZE) * LOGO_GRID_SIZE));
 
       const viewCenterWorldX = initialized ? Math.round((viewportWidth / 2 - offsetX) / scale) : Math.floor(boardWidth / 2);
       const viewCenterWorldY = initialized ? Math.round((viewportHeight / 2 - offsetY) / scale) : Math.floor(boardHeight / 2);
 
-      const initX = Math.max(0, Math.min(boardWidth - initW, Math.round(viewCenterWorldX - initW / 2)));
-      const initY = Math.max(0, Math.min(boardHeight - initH, Math.round(viewCenterWorldY - initH / 2)));
+      const initX = Math.max(0, Math.min(maxGridX - initW, Math.round((viewCenterWorldX - initW / 2) / LOGO_GRID_SIZE) * LOGO_GRID_SIZE));
+      const initY = Math.max(0, Math.min(maxGridY - initH, Math.round((viewCenterWorldY - initH / 2) / LOGO_GRID_SIZE) * LOGO_GRID_SIZE));
 
       draft = {
+        backgroundColor: '#FFFFFF',
         file,
         fileName: file.name || 'logo',
         height: initH,
@@ -2050,6 +2285,17 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     };
 
     img.src = objectUrl;
+  };
+
+  const handleBackgroundColorChange = (color: string) => {
+    if (!draft) return;
+    const clean = (color || '').trim().toUpperCase();
+    if (!/^#[0-9A-F]{6}$/.test(clean)) return;
+    if (draft.backgroundColor === clean) return;
+    draft.backgroundColor = clean;
+    draftNeedsRasterize = true;
+    flushPendingDraftWork();
+    scheduleDraw();
   };
 
   const handleMetadataChange = (meta: { linkUrl: string; title: string }) => {
@@ -2130,6 +2376,8 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
           };
           placementsById.set(normalizedPlaced.id, normalizedPlaced);
           placementsByUuid.set(normalizedPlaced.uuid, normalizedPlaced);
+          randomSecretBag = [];
+          syncRandomSecretButton();
         }
         if (offscreenCtx) {
           for (const px of paintedPixels) {
@@ -2180,7 +2428,6 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     const cleanMsg = selectedSecretPixel.message.trim();
     const canBuy = Boolean(
       !canvasData.is_closed &&
-      hasSecretImage &&
       !isOccupied &&
       cleanMsg.length > 0 &&
       cleanMsg.length <= maxMessageLength
@@ -2234,10 +2481,6 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       }
       return;
     }
-    if (!hasSecretImage) {
-      showToast(i18n.t('canvas.secret_no_image_error'), 'error');
-      return;
-    }
 
     const activeSel = selectedSecretPixel;
     const isOccupied = occupiedGrid[activeSel.y * boardWidth + activeSel.x] === 1;
@@ -2272,6 +2515,8 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
           };
           placementsById.set(normalizedPlaced.id, normalizedPlaced);
           placementsByUuid.set(normalizedPlaced.uuid, normalizedPlaced);
+          randomSecretBag = [];
+          syncRandomSecretButton();
         }
         if (offscreenCtx) {
           for (const px of paintedPixels) {
@@ -2279,9 +2524,6 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
             offscreenCtx.fillRect(px.x, px.y, 1, 1);
             if (px.x >= 0 && px.x < boardWidth && px.y >= 0 && px.y < boardHeight) {
               const flatIdx = px.y * boardWidth + px.x;
-              if (occupiedGrid[flatIdx] === 0) {
-                revealedPixelsCount += 1;
-              }
               occupiedGrid[flatIdx] = 1;
               const resolvedId = placedSecret ? placedSecret.id : px.placement_id;
               if (resolvedId) {
@@ -2290,7 +2532,6 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
             }
           }
         }
-        updateSecretProgressBadge();
         selectedSecretPixel = null;
         syncSecretDrawer();
         scheduleDraw();
@@ -2697,6 +2938,7 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
   layoutNav.setCanvasClosed(Boolean(canvasData.is_closed));
   layoutNav.setCanvasMode(isPlaceCanvas ? 'place' : (isSecretCanvas ? 'secret' : 'logo'));
   layoutNav.setCanvasDrawerHandlers({
+    onBackgroundColorChange: handleBackgroundColorChange,
     onBuySpace: handleBuySpace,
     onClearPlacement: handleClearPlacement,
     onFileSelected: handleFileSelected,
@@ -2759,6 +3001,9 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     let nextIdx = 0;
     const workerCanvas = document.createElement('canvas');
     const workerCtx = workerCanvas.getContext('2d');
+    const chunkVersion = !isPlaceCanvas && canvasData.updated_at
+      ? `?v=${encodeURIComponent(String(canvasData.updated_at))}`
+      : '';
 
     const runWorker = async () => {
       while (!isViewDisposed) {
@@ -2770,14 +3015,14 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
         let buf: ArrayBuffer;
         try {
           const chunkRes = await fetch(
-            `/api/canvases/${encodeURIComponent(uuid)}/chunks/${cx}/${cy}`,
+            `/api/canvases/${encodeURIComponent(uuid)}/chunks/${cx}/${cy}${chunkVersion}`,
             {
               credentials: 'same-origin',
               headers: { Accept: 'application/octet-stream' },
               signal: chunkAbortController.signal,
             }
           );
-          if (!chunkRes.ok) continue;
+          if (chunkRes.status === 204 || !chunkRes.ok) continue;
           buf = await chunkRes.arrayBuffer();
         } catch {
           if (isViewDisposed) return;
@@ -2802,7 +3047,8 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
             workerCanvas.width = chunkW;
             workerCanvas.height = chunkH;
           }
-          const copyRgba = new Uint8ClampedArray(chunkRgba);
+          const hasLivePainted = livePaintedPixelKeys.size > 0;
+          const copyRgba = hasLivePainted ? new Uint8ClampedArray(chunkRgba) : chunkRgba;
           for (let ly = 0; ly < chunkH; ly += 1) {
             const wy = startY + ly;
             const rowWorld = wy * boardWidth;
@@ -2811,7 +3057,7 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
               const wx = startX + lx;
               const localIdx = rowLocal + lx;
               const worldIdx = rowWorld + wx;
-              if (livePaintedPixelKeys.has(`${wx},${wy}`)) {
+              if (hasLivePainted && livePaintedPixelKeys.has(`${wx},${wy}`)) {
                 const o = localIdx * 4;
                 copyRgba[o + 3] = 0;
                 continue;
@@ -2819,11 +3065,9 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
               const pid = chunkIds[localIdx];
               const isOpaque = chunkRgba[localIdx * 4 + 3] === 255;
               if (pid > 0) {
-                if (occupiedGrid[worldIdx] === 0) revealedPixelsCount += 1;
                 occupiedGrid[worldIdx] = 1;
                 placementIdGrid[worldIdx] = pid;
               } else if (pid === -1 || isOpaque) {
-                if (occupiedGrid[worldIdx] === 0) revealedPixelsCount += 1;
                 occupiedGrid[worldIdx] = 1;
               }
             }
@@ -2832,14 +3076,29 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
           offscreenCtx.drawImage(workerCanvas, startX, startY);
         }
 
-        updateSecretProgressBadge();
         scheduleDraw();
       }
     };
 
     const workerCount = Math.min(CANVAS_CHUNK_CONCURRENCY, queue.length);
     await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+    if (!isViewDisposed) {
+      allChunksLoaded = true;
+      previewBackdropImg = null;
+      scheduleDraw();
+    }
   };
+
+  if (previewBackdropImg) {
+    previewBackdropImg.onload = () => {
+      previewBackdropReady = true;
+      scheduleDraw();
+    };
+    previewBackdropImg.onerror = () => {
+      previewBackdropImg = null;
+    };
+    previewBackdropImg.src = `/api/canvases/${encodeURIComponent(uuid)}/preview?v=${encodeURIComponent(String(canvasData.updated_at || ''))}`;
+  }
 
   syncDrawerState();
   syncSecretDrawer();
@@ -2863,6 +3122,11 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
   registerViewCleanup(container, () => {
     isViewDisposed = true;
     chunkAbortController.abort();
+    if (previewBackdropImg) {
+      previewBackdropImg.onload = null;
+      previewBackdropImg.onerror = null;
+      previewBackdropImg = null;
+    }
     isPlaceDisposed = true;
     unsubscribeAuth();
     if (placeReconnectTimer) {
@@ -2884,7 +3148,7 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
       placeWs = null;
     }
     layoutNav.setCanvasClosed(false);
-    layoutNav.setCanvasMode('logo');
+    layoutNav.setCanvasMode(null);
     layoutNav.setCanvasDrawerHandlers(null);
     layoutNav.setSecretDrawerHandlers(null);
     layoutNav.setPlaceDrawerHandlers(null);

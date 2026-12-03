@@ -109,11 +109,11 @@ async function createAppsView(): Promise<HTMLElement> {
           </div>
         </div>
         ${app.description ? `<div class="component-stat-card__meta">${escapeHtml(app.description)}</div>` : ''}
-        <div class="component-chip-list">
-          <span class="component-badge component-badge--pill ${app.isAdminApp ? 'component-badge--info' : 'component-badge--neutral'}">
+        <div class="component-table__badge-group">
+          <span class="component-badge component-badge--sm">
             ${escapeHtml(app.isAdminApp ? i18n.t('admin.apps.mode_admin') : i18n.t('admin.apps.mode_public'))}
           </span>
-          <span class="component-badge component-badge--pill ${app.allowSelfRegistration ? 'component-badge--success' : 'component-badge--warning'}">
+          <span class="component-badge component-badge--sm">
             ${escapeHtml(app.allowSelfRegistration ? i18n.t('admin.apps.registration_open') : i18n.t('admin.apps.registration_closed'))}
           </span>
         </div>
@@ -130,21 +130,21 @@ async function createAppsView(): Promise<HTMLElement> {
              <input type="checkbox" data-action="toggle-page" data-page-id="${p.id}"${p.isEnabled ? ' checked' : ''} />
              <span class="component-switch__slider"></span>
            </label>`
-        : `<span class="component-badge component-badge--pill ${p.isEnabled ? 'component-badge--success' : 'component-badge--neutral'}">
+        : `<span class="component-badge component-badge--sm">
              ${escapeHtml(p.isEnabled ? i18n.t('admin.statuses.active') : i18n.t('admin.statuses.inactive'))}
            </span>`;
 
       return `
         <tr data-ref="app-page-row-${p.id}">
-          <td><span class="component-table__primary">${escapeHtml(appDisplay)}</span></td>
+          <td><span class="component-badge component-badge--sm">${escapeHtml(appDisplay)}</span></td>
           <td>
-            <div class="component-inline-row">
-              <svg class="component-icon component-icon--sm" aria-hidden="true"><use href="/icons.svg#${escapeHtml(p.icon || 'apps')}"></use></svg>
+            <span class="component-badge component-badge--sm">
+              <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#${escapeHtml(p.icon || 'apps')}"></use></svg>
               <span>${escapeHtml(i18n.t(p.labelKey))}</span>
-            </div>
+            </span>
           </td>
-          <td><span class="component-table__subtext">${escapeHtml(p.routePath)}</span></td>
-          <td><span class="component-badge component-badge--pill component-badge--neutral">${escapeHtml(p.requiredPermission)}</span></td>
+          <td><span class="component-badge component-badge--sm">${escapeHtml(p.routePath)}</span></td>
+          <td><span class="component-badge component-badge--sm">${escapeHtml(p.requiredPermission)}</span></td>
           <td class="component-table__cell--right">${statusControl}</td>
         </tr>
       `;

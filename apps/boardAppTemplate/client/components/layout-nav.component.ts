@@ -186,7 +186,7 @@ class LayoutNavController {
         drawerBackdrop?.style.removeProperty('background-color');
         drawerBackdrop?.style.removeProperty('opacity');
         drawerBackdrop?.style.removeProperty('transition');
-        if (document.querySelectorAll('.component-menu-backdrop.is-open, .dropdown-backdrop.is-open, .modal-backdrop.is-open').length === 0) {
+        if (document.querySelectorAll('.component-menu-backdrop.is-open, .component-modal-backdrop.is-open').length === 0) {
           document.body.classList.remove('dropdown-open');
         }
       }
@@ -515,7 +515,7 @@ class LayoutNavController {
         drawerBackdrop.style.removeProperty('opacity');
         drawerBackdrop.style.removeProperty('transition');
       }
-      if (document.querySelectorAll('.component-menu-backdrop.is-open, .dropdown-backdrop.is-open, .drawer-backdrop.is-open, .modal-backdrop.is-open').length === 0) {
+      if (document.querySelectorAll('.component-menu-backdrop.is-open, .component-menu-backdrop--drawer.is-open, .component-modal-backdrop.is-open').length === 0) {
         document.body.classList.remove('dropdown-open');
       }
     };
@@ -545,11 +545,11 @@ class LayoutNavController {
 
   private renderDrawerNavButton(params: { href: string; icon: string; isActive: boolean; name: string; ref: string }): string {
     return `
-      <button type="button" class="component-menu__item menu-item${params.isActive ? ' is-active' : ''}" data-ref="${params.ref}" data-route="${params.href}">
-        <div class="component-menu__item-icon tool-item__mini-icon">
+      <button type="button" class="component-menu__item component-menu__item${params.isActive ? ' is-active' : ''}" data-ref="${params.ref}" data-route="${params.href}">
+        <div class="component-menu__item-icon">
           <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#${params.icon}"></use></svg>
         </div>
-        <span class="component-menu__item-text menu-item__text">${params.name}</span>
+        <span class="component-menu__item-text">${params.name}</span>
       </button>
     `;
   }

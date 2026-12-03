@@ -1,8 +1,22 @@
 import { clearSessionCookie, getMultiAccountSession } from '../services/auth.service.js';
 import { getRedisClient } from '../config/redis.config.js';
 import { getUserStatusById } from '../services/user.service.js';
+import { MemoryLruCache, onCacheInvalidation, publishCacheInvalidation, singleflight } from '../utils/cache.util.js';
 import type { NextFunction, Request, Response } from 'express';
 import type { SessionAccount } from '../types/auth.types.js';
+
+const AUTH_STATUS_L1_TTL_MS = 15000;
+const AUTH_STATUS_REDIS_TTL_SECONDS = 600;
+const authStatusL1 = new MemoryLruCache<{ revokedAt: number; status: string }>({
+  maxBytes: 512 * 1024,
+  maxEntries: 2048,
+});
+
+onCacheInvalidation((msg) => {
+  if (msg.scope === 'user' && typeof msg.userId === 'number') {
+    authStatusL1.delete(String(msg.userId));
+  }
+});
 
 function getCurrentUser(req: Request): SessionAccount | null {
   const session = getMultiAccountSession(req);
@@ -33,6 +47,28 @@ async function getValidatedCurrentUser(req: Request, res?: Response): Promise<Se
   }
 
   const session = getMultiAccountSession(req);
+  const l1Key = String(user.id);
+  const l1Cached = authStatusL1.get(l1Key);
+
+  if (l1Cached) {
+    if (l1Cached.revokedAt > 0 && session?.iat && session.iat < l1Cached.revokedAt) {
+      if (res) {
+        clearSessionCookie(res);
+      }
+      (req as any)._validatedCurrentUser = null;
+      return null;
+    }
+    if (l1Cached.status === 'active') {
+      (req as any)._validatedCurrentUser = user;
+      return user;
+    }
+    if (res) {
+      clearSessionCookie(res);
+    }
+    (req as any)._validatedCurrentUser = null;
+    return null;
+  }
+
   let cachedStatus: string | null = null;
   let revokedAt: string | null = null;
 
@@ -43,7 +79,10 @@ async function getValidatedCurrentUser(req: Request, res?: Response): Promise<Se
     cachedStatus = values[1];
   } catch {}
 
-  if (revokedAt && session?.iat && session.iat < Number(revokedAt)) {
+  const revokedTs = revokedAt ? Number(revokedAt) : 0;
+
+  if (revokedTs > 0 && session?.iat && session.iat < revokedTs) {
+    authStatusL1.set(l1Key, { revokedAt: revokedTs, status: cachedStatus || 'active' }, 64, AUTH_STATUS_L1_TTL_MS);
     if (res) {
       clearSessionCookie(res);
     }
@@ -52,11 +91,13 @@ async function getValidatedCurrentUser(req: Request, res?: Response): Promise<Se
   }
 
   if (cachedStatus === 'active') {
+    authStatusL1.set(l1Key, { revokedAt: revokedTs, status: 'active' }, 64, AUTH_STATUS_L1_TTL_MS);
     (req as any)._validatedCurrentUser = user;
     return user;
   }
 
   if (cachedStatus && cachedStatus !== 'active') {
+    authStatusL1.set(l1Key, { revokedAt: revokedTs, status: cachedStatus }, 64, AUTH_STATUS_L1_TTL_MS);
     if (res) {
       clearSessionCookie(res);
     }
@@ -64,10 +105,21 @@ async function getValidatedCurrentUser(req: Request, res?: Response): Promise<Se
     return null;
   }
 
-  const status = await getUserStatusById(user.id);
+  const status = await singleflight(`user:status:${user.id}`, () => getUserStatusById(user.id));
+
+  if (!status) {
+    if (res) {
+      clearSessionCookie(res);
+    }
+    (req as any)._validatedCurrentUser = null;
+    return null;
+  }
+
+  authStatusL1.set(l1Key, { revokedAt: revokedTs, status }, 64, AUTH_STATUS_L1_TTL_MS);
+
   try {
     const redis = getRedisClient();
-    await redis.set(`user:auth_status:${user.id}`, status || 'missing', 'EX', 60);
+    await redis.set(`user:auth_status:${user.id}`, status, 'EX', AUTH_STATUS_REDIS_TTL_SECONDS);
   } catch {}
 
   if (status !== 'active') {
@@ -80,6 +132,15 @@ async function getValidatedCurrentUser(req: Request, res?: Response): Promise<Se
 
   (req as any)._validatedCurrentUser = user;
   return user;
+}
+
+async function resetAuthStatusCache(userId: number): Promise<void> {
+  authStatusL1.delete(String(userId));
+  try {
+    const redis = getRedisClient();
+    await redis.del(`user:auth_status:${userId}`);
+    await publishCacheInvalidation({ scope: 'user', userId });
+  } catch {}
 }
 
 async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -134,5 +195,6 @@ export {
   getValidatedCurrentUser,
   requireAuth,
   requirePermission,
-  requireRole
+  requireRole,
+  resetAuthStatusCache
 };

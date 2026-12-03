@@ -70,7 +70,7 @@ async function createSettingsAccountView(navigate: (path: string) => void): Prom
               <span class="component-item__value" data-ref="display-username">${username}</span>
             </div>
             <div class="component-edit-row is-hidden" data-ref="username-edit-row">
-              <input class="field__input--simple" data-ref="input-username" type="text" maxlength="30" value="${username}" placeholder="${i18n.t('settings.account.username_placeholder')}" />
+              <input class="component-field__input--simple" data-ref="input-username" type="text" maxlength="30" value="${username}" placeholder="${i18n.t('settings.account.username_placeholder')}" />
               <div class="component-item__actions">
                 <button type="button" class="component-button component-button--h34" data-ref="btn-cancel-username">${i18n.t('common.cancel')}</button>
                 <button type="button" class="component-button component-button--h34 component-button--black" data-ref="btn-save-username">${i18n.t('common.save')}</button>
@@ -93,7 +93,7 @@ async function createSettingsAccountView(navigate: (path: string) => void): Prom
               <span class="component-item__value" data-ref="display-email">${email}</span>
             </div>
             <div class="component-edit-row is-hidden" data-ref="email-edit-row">
-              <input class="field__input--simple" data-ref="input-email" type="email" maxlength="254" value="${email}" placeholder="${i18n.t('settings.account.email_placeholder')}" />
+              <input class="component-field__input--simple" data-ref="input-email" type="email" maxlength="254" value="${email}" placeholder="${i18n.t('settings.account.email_placeholder')}" />
               <div class="component-item__actions">
                 <button type="button" class="component-button component-button--h34" data-ref="btn-cancel-email">${i18n.t('common.cancel')}</button>
                 <button type="button" class="component-button component-button--h34 component-button--black" data-ref="btn-save-email">${i18n.t('common.save')}</button>
@@ -115,22 +115,22 @@ async function createSettingsAccountView(navigate: (path: string) => void): Prom
             <p class="component-item__desc" data-ref="item-language-desc">${i18n.t('settings.account.language_desc')}</p>
           </div>
         </div>
-        <div class="component-dropdown dropdown-wrapper" data-ref="dropdown-wrapper-language">
-          <button type="button" class="component-dropdown__trigger dropdown-trigger" data-ref="btn-trigger-language" aria-label="${i18n.t('settings.account.language')}">
-            <div class="component-dropdown__trigger-left dropdown-trigger__left">
-              <svg class="component-icon component-dropdown__trigger-icon dropdown-trigger__icon" aria-hidden="true"><use href="/icons.svg#language"></use></svg>
-              <span class="component-dropdown__trigger-text dropdown-trigger__text" data-ref="language-selected-text">${escapeHtml(getLanguageName(currentLang))}</span>
+        <div class="component-dropdown" data-ref="dropdown-wrapper-language">
+          <button type="button" class="component-dropdown__trigger" data-ref="btn-trigger-language" aria-label="${i18n.t('settings.account.language')}">
+            <div class="component-dropdown__trigger-left">
+              <svg class="component-icon component-dropdown__trigger-icon" aria-hidden="true"><use href="/icons.svg#language"></use></svg>
+              <span class="component-dropdown__trigger-text" data-ref="language-selected-text">${escapeHtml(getLanguageName(currentLang))}</span>
             </div>
-            <svg class="component-icon component-dropdown__trigger-chevron dropdown-trigger__chevron" aria-hidden="true"><use href="/icons.svg#expand_more"></use></svg>
+            <svg class="component-icon component-dropdown__trigger-chevron" aria-hidden="true"><use href="/icons.svg#expand_more"></use></svg>
           </button>
-          <div class="component-menu-backdrop dropdown-backdrop" data-ref="dropdown-backdrop-language">
-            <div class="component-menu component-menu--dropdown component-menu--w-full component-menu--h-auto menu-panel menu-panel--dropdown menu-panel--w-full menu-panel--h-auto" data-ref="dropdown-menu-language">
-              <div class="component-menu__search menu-panel__search" data-ref="search-wrapper-language">
-                <svg class="component-icon component-menu__search-icon menu-panel__search-icon" aria-hidden="true"><use href="/icons.svg#search"></use></svg>
-                <input class="component-menu__search-input menu-panel__search-input" data-ref="input-search-language" placeholder="${i18n.t('settings.account.search_language')}" type="text" maxlength="50" autocomplete="off" />
+          <div class="component-menu-backdrop" data-ref="dropdown-backdrop-language">
+            <div class="component-menu component-menu--dropdown component-menu--w-full component-menu--h-auto" data-ref="dropdown-menu-language">
+              <div class="component-menu__search" data-ref="search-wrapper-language">
+                <svg class="component-icon component-menu__search-icon" aria-hidden="true"><use href="/icons.svg#search"></use></svg>
+                <input class="component-menu__search-input" data-ref="input-search-language" placeholder="${i18n.t('settings.account.search_language')}" type="text" maxlength="50" autocomplete="off" />
               </div>
-              <div class="component-menu__list component-menu__list--scrollable menu-panel__list menu-panel__list--scrollable" data-ref="list-languages"></div>
-              <div class="component-menu__empty menu-panel__empty is-hidden" data-ref="empty-languages">${i18n.t('settings.account.empty_language')}</div>
+              <div class="component-menu__list component-menu__list--scrollable" data-ref="list-languages"></div>
+              <div class="component-menu__empty is-hidden" data-ref="empty-languages">${i18n.t('settings.account.empty_language')}</div>
             </div>
           </div>
         </div>
@@ -448,9 +448,9 @@ async function createSettingsAccountView(navigate: (path: string) => void): Prom
     langList.innerHTML = filtered.map((l) => {
       const isActive = l.code.toLowerCase() === currentLang.toLowerCase();
       return `
-        <button type="button" class="component-menu__item menu-item${isActive ? ' is-active' : ''}" data-ref="option-lang-${l.code}" data-lang="${l.code}">
-          <svg class="component-icon component-menu__item-icon menu-item__icon" aria-hidden="true"><use href="/icons.svg#language"></use></svg>
-          <span class="component-menu__item-text menu-item__text">${l.name}</span>
+        <button type="button" class="component-menu__item component-menu__item${isActive ? ' is-active' : ''}" data-ref="option-lang-${l.code}" data-lang="${l.code}">
+          <svg class="component-icon component-menu__item-icon" aria-hidden="true"><use href="/icons.svg#language"></use></svg>
+          <span class="component-menu__item-text">${l.name}</span>
         </button>
       `;
     }).join('');

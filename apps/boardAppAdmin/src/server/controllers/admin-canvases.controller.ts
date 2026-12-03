@@ -15,6 +15,7 @@ import type { RowDataPacket } from 'mysql2';
 import { sendError, sendSuccess } from '../utils/response.util.js';
 import zlib from 'zlib';
 
+const CACHE_INVAL_CHANNEL = 'boardstack:cache:inval:v1';
 const CANVAS_CACHE_DATA_PREFIX = 'canvas:data:v1:';
 const CANVAS_CACHE_DATA_V2_PREFIX = 'canvas:data:v2:';
 const CANVAS_CACHE_GRID_PREFIX = 'canvas:grid:v1:';
@@ -203,6 +204,36 @@ function resolveAdminCanvasType(raw: unknown): 'logo' | 'place' | 'secret' {
   return 'logo';
 }
 
+async function invalidateCanvasMetadataOnly(canvasUuid?: string): Promise<void> {
+  if (!isRedisReady()) {
+    return;
+  }
+  try {
+    const redis = getRedisClient();
+    const keys = [CANVAS_CACHE_LIST_KEY];
+    if (canvasUuid) {
+      keys.push(
+        `${CANVAS_CACHE_META_PREFIX}${canvasUuid}`,
+        `${CANVAS_CACHE_METAPL_PREFIX}${canvasUuid}`,
+        `${CANVAS_CACHE_DATA_PREFIX}${canvasUuid}`,
+        `${CANVAS_CACHE_DATA_V2_PREFIX}${canvasUuid}`
+      );
+    }
+    await redis.del(...keys);
+    if (canvasUuid) {
+      await redis.publish(
+        CACHE_INVAL_CHANNEL,
+        JSON.stringify({ canvasUuid, scope: 'canvas_meta' })
+      );
+    } else {
+      await redis.publish(
+        CACHE_INVAL_CHANNEL,
+        JSON.stringify({ scope: 'all_canvases' })
+      );
+    }
+  } catch {}
+}
+
 async function invalidateCanvasCache(canvasUuid?: string): Promise<void> {
   if (!isRedisReady()) {
     return;
@@ -227,6 +258,17 @@ async function invalidateCanvasCache(canvasUuid?: string): Promise<void> {
       }
     }
     await redis.del(...keys);
+    if (canvasUuid) {
+      await redis.publish(
+        CACHE_INVAL_CHANNEL,
+        JSON.stringify({ canvasUuid, scope: 'canvas_full' })
+      );
+    } else {
+      await redis.publish(
+        CACHE_INVAL_CHANNEL,
+        JSON.stringify({ scope: 'all_canvases' })
+      );
+    }
   } catch {}
 }
 
@@ -285,7 +327,7 @@ async function listAdminCanvasesHandler(req: Request, res: Response): Promise<vo
          c.closed_at,
          c.created_at,
          c.updated_at,
-         (SELECT COUNT(*) FROM canvas_pixels cp WHERE cp.canvas_id = c.id) AS placed_pixels,
+         c.placed_pixels_count AS placed_pixels,
          (SELECT COUNT(*) FROM canvas_placements pl WHERE pl.canvas_id = c.id AND pl.status = 'completed') AS placement_count,
          (SELECT COALESCE(SUM(pl.amount_cents), 0) FROM canvas_placements pl WHERE pl.canvas_id = c.id AND pl.status = 'completed') AS revenue_cents
        FROM canvases c
@@ -313,9 +355,16 @@ async function listAdminCanvasesHandler(req: Request, res: Response): Promise<vo
       return true;
     });
 
+    const hasPagination = req.query.limit !== undefined || req.query.offset !== undefined;
+    const safeLimit = hasPagination ? Math.min(100, Math.max(1, Math.floor(Number(req.query.limit) || 25))) : filtered.length;
+    const safeOffset = hasPagination ? Math.max(0, Math.floor(Number(req.query.offset) || 0)) : 0;
+    const pagedCanvases = hasPagination ? filtered.slice(safeOffset, safeOffset + safeLimit) : filtered;
+    const hasMore = hasPagination ? safeOffset + pagedCanvases.length < filtered.length : false;
+
     sendSuccess(res, {
       appBaseUrl: resolved.app.base_url || '',
-      canvases: filtered,
+      canvases: pagedCanvases,
+      hasMore,
       summary: {
         activeCanvases,
         inactiveCanvases,
@@ -488,10 +537,10 @@ async function updateAdminCanvasHandler(req: Request, res: Response): Promise<vo
 
     if (nextCanvasType !== existingCanvasType) {
       const [pixelCountRows] = await resolved.dbPool.execute<RowDataPacket[]>(
-        'SELECT COUNT(*) AS cnt FROM canvas_pixels WHERE canvas_id = ?',
+        'SELECT 1 AS has_pixel FROM canvas_pixels WHERE canvas_id = ? LIMIT 1',
         [Number(existing.id)]
       );
-      if (Number(pixelCountRows[0]?.cnt || 0) > 0) {
+      if (pixelCountRows.length > 0) {
         sendError(res, 'Cannot change canvas type after pixels have been placed.', 409, {
           code: 'CANVAS_TYPE_LOCKED',
         });
@@ -586,7 +635,15 @@ async function updateAdminCanvasHandler(req: Request, res: Response): Promise<vo
       );
     }
 
-    await invalidateCanvasCache(uuid);
+    const dimensionsChanged =
+      width !== Number(existing.width) ||
+      height !== Number(existing.height) ||
+      nextCanvasType !== existingCanvasType;
+    if (dimensionsChanged) {
+      await invalidateCanvasCache(uuid);
+    } else {
+      await invalidateCanvasMetadataOnly(uuid);
+    }
 
     const [updatedRows] = await resolved.dbPool.execute<CanvasRow[]>(
       `SELECT
@@ -607,7 +664,7 @@ async function updateAdminCanvasHandler(req: Request, res: Response): Promise<vo
          c.closed_at,
          c.created_at,
          c.updated_at,
-         (SELECT COUNT(*) FROM canvas_pixels cp WHERE cp.canvas_id = c.id) AS placed_pixels,
+         c.placed_pixels_count AS placed_pixels,
          (SELECT COUNT(*) FROM canvas_placements pl WHERE pl.canvas_id = c.id AND pl.status = 'completed') AS placement_count,
          (SELECT COALESCE(SUM(pl.amount_cents), 0) FROM canvas_placements pl WHERE pl.canvas_id = c.id AND pl.status = 'completed') AS revenue_cents
        FROM canvases c
@@ -680,7 +737,7 @@ async function toggleAdminCanvasStatusHandler(req: Request, res: Response): Prom
       [isActive, isPublic, Number(existing.id)]
     );
 
-    await invalidateCanvasCache(uuid);
+    await invalidateCanvasMetadataOnly(uuid);
 
     const session = getAdminSession(req);
     await recordAdminAuditLog({
@@ -750,7 +807,7 @@ async function toggleAdminCanvasClosedHandler(req: Request, res: Response): Prom
       );
     }
 
-    await invalidateCanvasCache(uuid);
+    await invalidateCanvasMetadataOnly(uuid);
 
     const session = getAdminSession(req);
     await recordAdminAuditLog({
@@ -1053,8 +1110,79 @@ async function uploadAdminCanvasSecretImageHandler(req: Request, res: Response):
   }
 }
 
+async function deleteAdminCanvasSecretImageHandler(req: Request, res: Response): Promise<void> {
+  try {
+    const resolved = await resolveCanvasAppScope(req, res);
+    if (!resolved) return;
+
+    const uuid = String(req.params.uuid || '').trim();
+    if (!CANVAS_UUID_REGEX.test(uuid)) {
+      sendError(res, 'Invalid canvas UUID.', 400);
+      return;
+    }
+
+    const [existingRows] = await resolved.dbPool.execute<CanvasRow[]>(
+      'SELECT id, uuid, name, canvas_type, secret_image_s3_key, secret_rgb_s3_key FROM canvases WHERE uuid = ? LIMIT 1',
+      [uuid]
+    );
+
+    if (existingRows.length === 0) {
+      sendError(res, 'Canvas not found.', 404);
+      return;
+    }
+
+    const existing = existingRows[0];
+    if (String(existing.canvas_type || '').toLowerCase() !== 'secret') {
+      sendError(res, 'Hidden images are only applicable to secret canvases.', 400, {
+        code: 'INVALID_CANVAS_TYPE',
+      });
+      return;
+    }
+
+    const oldImageKey = existing.secret_image_s3_key ? String(existing.secret_image_s3_key) : '';
+    const oldRgbKey = existing.secret_rgb_s3_key ? String(existing.secret_rgb_s3_key) : '';
+
+    await resolved.dbPool.execute(
+      'UPDATE canvases SET secret_image_s3_key = NULL, secret_rgb_s3_key = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+      [Number(existing.id)]
+    );
+
+    if (oldImageKey) {
+      await deleteFromS3(oldImageKey).catch(() => {});
+    }
+    if (oldRgbKey) {
+      await deleteFromS3(oldRgbKey).catch(() => {});
+    }
+
+    await invalidateCanvasCache(uuid);
+
+    const session = getAdminSession(req);
+    await recordAdminAuditLog({
+      action: 'canvas.secret_image_remove',
+      actorUserId: session.user.id,
+      appId: resolved.app.id,
+      details: {
+        name: String(existing.name || ''),
+        uuid,
+      },
+      ipAddress: getClientIp(req),
+      resourceId: uuid,
+      resourceType: 'canvas',
+    });
+
+    sendSuccess(res, {
+      hasSecretImage: false,
+      uuid,
+    });
+  } catch (error) {
+    logger.app.error('[AdminCanvases] Error removing secret image:', error);
+    sendError(res, 'Failed to remove secret canvas image.', 500);
+  }
+}
+
 export {
   createAdminCanvasHandler,
+  deleteAdminCanvasSecretImageHandler,
   listAdminCanvasesHandler,
   toggleAdminCanvasClosedHandler,
   toggleAdminCanvasStatusHandler,

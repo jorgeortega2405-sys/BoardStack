@@ -740,6 +740,7 @@ CREATE TABLE IF NOT EXISTS canvases (
   price_per_pixel_cents INT UNSIGNED NOT NULL DEFAULT 50,
   secret_image_s3_key VARCHAR(512) NULL,
   secret_rgb_s3_key VARCHAR(512) NULL,
+  placed_pixels_count INT UNSIGNED NOT NULL DEFAULT 0,
   owner_user_id INT NULL,
   is_public BOOLEAN NOT NULL DEFAULT TRUE,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
@@ -827,6 +828,30 @@ CREATE TABLE IF NOT EXISTS canvas_placement_votes (
   UNIQUE INDEX idx_placement_vote_unique (placement_id, user_id),
   INDEX idx_placement_vote_user (user_id),
   CONSTRAINT fk_placement_votes_placement FOREIGN KEY (placement_id) REFERENCES canvas_placements(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS placement_reports (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  uuid CHAR(36) NOT NULL,
+  placement_id INT NOT NULL,
+  canvas_id INT NOT NULL,
+  reporter_user_id INT NULL,
+  reporter_ip_hash CHAR(64) NULL,
+  reason VARCHAR(48) NOT NULL,
+  details TEXT NULL,
+  status VARCHAR(24) NOT NULL DEFAULT 'pending',
+  reviewed_by_user_id INT NULL,
+  reviewed_at DATETIME NULL,
+  resolution_note VARCHAR(255) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE INDEX idx_placement_reports_uuid (uuid),
+  INDEX idx_placement_reports_placement_status (placement_id, status, created_at DESC),
+  INDEX idx_placement_reports_canvas_status (canvas_id, status, created_at DESC),
+  INDEX idx_placement_reports_reporter (placement_id, reporter_user_id),
+  INDEX idx_placement_reports_ip (placement_id, reporter_ip_hash),
+  CONSTRAINT fk_placement_reports_placement FOREIGN KEY (placement_id) REFERENCES canvas_placements(id) ON DELETE CASCADE,
+  CONSTRAINT fk_placement_reports_canvas FOREIGN KEY (canvas_id) REFERENCES canvases(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS moderation_logs (

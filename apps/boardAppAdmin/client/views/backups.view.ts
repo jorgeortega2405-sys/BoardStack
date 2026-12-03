@@ -1,6 +1,6 @@
 import { adminContextService } from '../services/admin-context.service.js';
 import { deleteApi, getApi, patchApi, postApi } from '../services/api.service.js';
-import { escapeHtml, removeEmptyState, renderEmptyState } from '../utils/dom.util.js';
+import { escapeHtml, registerViewCleanup, removeEmptyState, renderEmptyState, setupInfiniteScroll } from '../utils/dom.util.js';
 import { i18n } from '../i18n/i18n.service.js';
 import { openConfirmModal, openModal } from '../components/modal.component.js';
 import { renderIcons } from '../services/icon.service.js';
@@ -143,6 +143,25 @@ async function createBackupsView(): Promise<HTMLElement> {
               </button>
             </div>
           ` : ''}
+          <button type="button" class="component-button component-button--h40 component-button--icon-only" data-ref="btn-toggle-search" data-tooltip="${escapeHtml(i18n.t('common.search'))}" aria-label="${escapeHtml(i18n.t('common.search'))}">
+            <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#search"></use></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="component-floating-search is-hidden" data-ref="backups-search-toolbar">
+        <div class="component-floating-search__inner" data-ref="backups-search-inner">
+          <div class="component-search component-search--floating" data-ref="search-box">
+            <div class="component-search__icon" data-ref="search-icon">
+              <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#search"></use></svg>
+            </div>
+            <div class="component-search__input-box" data-ref="search-input-box">
+              <input class="component-search__input" data-ref="backups-search-input" type="text" placeholder="${escapeHtml(i18n.t('admin.backups.search_placeholder'))}" maxlength="100" autocomplete="off" />
+            </div>
+            <button type="button" class="component-button component-button--h34 component-button--icon-only is-hidden" data-ref="btn-clear-search" aria-label="${escapeHtml(i18n.t('common.clear_search'))}">
+              <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#close"></use></svg>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -165,16 +184,20 @@ async function createBackupsView(): Promise<HTMLElement> {
           </table>
         </div>
         <div data-ref="backups-empty-host"></div>
+        <div class="component-infinite-sentinel is-hidden" data-ref="backups-sentinel"></div>
       </div>
     </div>
   `;
 
   renderIcons(container);
 
+  const BACKUPS_PAGE_SIZE = 25;
+  const scrollableEl = container.querySelector<HTMLElement>('[data-ref="backups-scrollable"]');
   const summaryStripEl = container.querySelector<HTMLElement>('[data-ref="backups-summary-strip"]');
   const tableWrapper = container.querySelector<HTMLElement>('[data-ref="backups-table-wrapper"]');
   const tbodyEl = container.querySelector<HTMLElement>('[data-ref="backups-tbody"]');
   const emptyHost = container.querySelector<HTMLElement>('[data-ref="backups-empty-host"]');
+  const sentinelEl = container.querySelector<HTMLElement>('[data-ref="backups-sentinel"]');
   const selectionActionsEl = container.querySelector<HTMLElement>('[data-ref="backups-selection-actions"]');
   const defaultActionsEl = container.querySelector<HTMLElement>('[data-ref="backups-default-actions"]');
   const btnVerifySelected = container.querySelector<HTMLButtonElement>('[data-ref="btn-selected-verify-backup"]');
@@ -182,6 +205,10 @@ async function createBackupsView(): Promise<HTMLElement> {
   const btnDeleteSelected = container.querySelector<HTMLButtonElement>('[data-ref="btn-selected-delete-backup"]');
   const btnSchedule = container.querySelector<HTMLButtonElement>('[data-ref="btn-schedule-backups"]');
   const btnCreate = container.querySelector<HTMLButtonElement>('[data-ref="btn-create-backup"]');
+  const btnToggleSearch = container.querySelector<HTMLButtonElement>('[data-ref="btn-toggle-search"]');
+  const searchToolbar = container.querySelector<HTMLElement>('[data-ref="backups-search-toolbar"]');
+  const searchInput = container.querySelector<HTMLInputElement>('[data-ref="backups-search-input"]');
+  const btnClearSearch = container.querySelector<HTMLButtonElement>('[data-ref="btn-clear-search"]');
 
   let backupsCache: BackupRecordItem[] = [];
   let targetsCache: ManagedDatabaseTarget[] = [];
@@ -193,6 +220,10 @@ async function createBackupsView(): Promise<HTMLElement> {
     storageBucket: '',
   };
   let selectedUuid: string | null = null;
+  let hasMore = false;
+  let requestSeq = 0;
+  let activeSearchQuery = '';
+  let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
   const getSelectedBackup = (): BackupRecordItem | null => {
     if (!selectedUuid) return null;
@@ -202,20 +233,16 @@ async function createBackupsView(): Promise<HTMLElement> {
   const renderSummaryStrip = () => {
     if (!summaryStripEl) return;
 
-    const encBadgeClass = securitySummary.encryptionConfigured ? 'component-badge--success' : 'component-badge--danger';
     const encLabel = securitySummary.encryptionConfigured
       ? i18n.t('admin.backups.badge_aes')
       : i18n.t('admin.backups.badge_encryption_missing');
 
-    const s3BadgeClass = securitySummary.backupsBucketConfigured ? 'component-badge--info' : 'component-badge--danger';
     const s3Label = securitySummary.backupsBucketConfigured
       ? i18n.t('admin.backups.badge_s3_private', { bucket: securitySummary.storageBucket })
       : i18n.t('admin.backups.badge_s3_missing');
 
-    let scheduleBadgeClass = 'component-badge--neutral';
     let scheduleLabel = i18n.t('admin.backups.badge_schedule_off');
     if (scheduleCache?.is_enabled) {
-      scheduleBadgeClass = 'component-badge--success';
       scheduleLabel = i18n.t('admin.backups.badge_schedule_on', {
         days: scheduleCache.retention_days,
         hours: scheduleCache.interval_hours,
@@ -223,13 +250,13 @@ async function createBackupsView(): Promise<HTMLElement> {
     }
 
     const nextRunBadge = scheduleCache?.is_enabled && scheduleCache.next_run_at
-      ? `<span class="component-badge component-badge--pill component-badge--neutral">${escapeHtml(i18n.t('admin.backups.next_run_label', { date: formatDateTime(scheduleCache.next_run_at) }))}</span>`
+      ? `<span class="component-badge component-badge--sm">${escapeHtml(i18n.t('admin.backups.next_run_label', { date: formatDateTime(scheduleCache.next_run_at) }))}</span>`
       : '';
 
     summaryStripEl.innerHTML = `
-      <span class="component-badge component-badge--pill ${encBadgeClass}">${escapeHtml(encLabel)}</span>
-      <span class="component-badge component-badge--pill ${s3BadgeClass}">${escapeHtml(s3Label)}</span>
-      <span class="component-badge component-badge--pill ${scheduleBadgeClass}">${escapeHtml(scheduleLabel)}</span>
+      <span class="component-badge component-badge--sm">${escapeHtml(encLabel)}</span>
+      <span class="component-badge component-badge--sm">${escapeHtml(s3Label)}</span>
+      <span class="component-badge component-badge--sm">${escapeHtml(scheduleLabel)}</span>
       ${nextRunBadge}
     `;
   };
@@ -239,11 +266,13 @@ async function createBackupsView(): Promise<HTMLElement> {
     if (!selected) {
       selectionActionsEl?.classList.add('is-hidden');
       defaultActionsEl?.classList.remove('is-hidden');
+      btnToggleSearch?.classList.remove('is-hidden');
       return;
     }
 
     selectionActionsEl?.classList.remove('is-hidden');
     defaultActionsEl?.classList.add('is-hidden');
+    btnToggleSearch?.classList.add('is-hidden');
 
     const isCompleted = selected.status === 'completed';
     if (btnVerifySelected) {
@@ -262,6 +291,81 @@ async function createBackupsView(): Promise<HTMLElement> {
     if (item.scope_type === 'tables') return i18n.t('admin.backups.scope_tables');
     return i18n.t('admin.backups.scope_database');
   };
+
+  const syncSelectedRowClasses = () => {
+    if (!tbodyEl) return;
+    tbodyEl.querySelectorAll<HTMLTableRowElement>('tr[data-backup-uuid]').forEach((row) => {
+      const uuid = row.getAttribute('data-backup-uuid');
+      row.classList.toggle('is-selected', selectedUuid !== null && selectedUuid === uuid);
+    });
+    syncSelectionHeader();
+  };
+
+  const buildBackupRowsHtml = (batch: BackupRecordItem[]) => batch.map((backup) => {
+    const isSelected = selectedUuid === backup.uuid;
+    const scopeLabel = getScopeLabel(backup);
+    const targetDetail = backup.scope_type === 'tables'
+      ? `${backup.databases.join(', ')} (${backup.tables.join(', ')})`
+      : backup.databases.join(', ');
+
+    const triggerLabel = backup.trigger_type === 'scheduled'
+      ? i18n.t('admin.backups.trigger_scheduled')
+      : i18n.t('admin.backups.trigger_manual');
+
+    let statusLabel = i18n.t('admin.backups.status_running');
+    if (backup.status === 'completed') {
+      statusLabel = i18n.t('admin.backups.status_completed');
+    } else if (backup.status === 'failed') {
+      statusLabel = i18n.t('admin.backups.status_failed');
+    }
+
+    const metricsText = i18n.t('admin.backups.metrics_line', {
+      plain: formatBytes(backup.uncompressed_bytes),
+      rows: backup.row_count.toLocaleString(),
+      stored: formatBytes(backup.stored_bytes),
+      tables: backup.table_count,
+    });
+
+    const shaShort = backup.sha256_stored ? `${backup.sha256_stored.slice(0, 12)}...` : '—';
+    const subNote = backup.error_message || backup.notes || backup.filename;
+    const scopeSubText = targetDetail || subNote;
+    const dateSubText = backup.created_by_username || subNote;
+
+    return `
+      <tr data-ref="backup-row-${escapeHtml(backup.uuid)}" data-backup-uuid="${escapeHtml(backup.uuid)}" data-selectable="true" class="${isSelected ? 'is-selected' : ''}">
+        <td class="component-table__cell--pl20 component-table__cell--truncate">
+          <div class="component-table__badge-stack">
+            <span class="component-badge component-badge--sm">${escapeHtml(scopeLabel)}</span>
+            <span class="component-badge component-badge--sm component-badge--truncate" title="${escapeHtml(scopeSubText)}">${escapeHtml(scopeSubText)}</span>
+          </div>
+        </td>
+        <td>
+          <span class="component-badge component-badge--sm">${escapeHtml(triggerLabel)}</span>
+        </td>
+        <td class="component-table__cell--truncate">
+          <div class="component-table__badge-stack">
+            <span class="component-badge component-badge--sm">${escapeHtml(formatBytes(backup.stored_bytes))}</span>
+            <span class="component-badge component-badge--sm component-badge--truncate" title="${escapeHtml(metricsText)}">${escapeHtml(metricsText)}</span>
+          </div>
+        </td>
+        <td>
+          <div class="component-table__badge-stack">
+            <span class="component-badge component-badge--sm">${escapeHtml(backup.encryption_alg.toUpperCase())}</span>
+            <span class="component-badge component-badge--sm">${escapeHtml(shaShort)}</span>
+          </div>
+        </td>
+        <td>
+          <span class="component-badge component-badge--sm">${escapeHtml(statusLabel)}</span>
+        </td>
+        <td class="component-table__cell--pr20 component-table__cell--truncate">
+          <div class="component-table__badge-stack">
+            <span class="component-badge component-badge--sm">${escapeHtml(formatDateTime(backup.created_at))}</span>
+            <span class="component-badge component-badge--sm component-badge--truncate" title="${escapeHtml(dateSubText)}">${escapeHtml(dateSubText)}</span>
+          </div>
+        </td>
+      </tr>
+    `;
+  }).join('');
 
   const renderRows = () => {
     if (!tbodyEl || !emptyHost || !tableWrapper) return;
@@ -282,79 +386,58 @@ async function createBackupsView(): Promise<HTMLElement> {
     tableWrapper.classList.remove('is-hidden');
     removeEmptyState(emptyHost, 'backups-empty-state');
 
-    tbodyEl.innerHTML = backupsCache.map((backup) => {
-      const isSelected = selectedUuid === backup.uuid;
-      const scopeLabel = getScopeLabel(backup);
-      const targetDetail = backup.scope_type === 'tables'
-        ? `${backup.databases.join(', ')} (${backup.tables.join(', ')})`
-        : backup.databases.join(', ');
-
-      const triggerBadgeClass = backup.trigger_type === 'scheduled' ? 'component-badge--info' : 'component-badge--neutral';
-      const triggerLabel = backup.trigger_type === 'scheduled'
-        ? i18n.t('admin.backups.trigger_scheduled')
-        : i18n.t('admin.backups.trigger_manual');
-
-      let statusBadgeClass = 'component-badge--warning';
-      let statusLabel = i18n.t('admin.backups.status_running');
-      if (backup.status === 'completed') {
-        statusBadgeClass = 'component-badge--success';
-        statusLabel = i18n.t('admin.backups.status_completed');
-      } else if (backup.status === 'failed') {
-        statusBadgeClass = 'component-badge--danger';
-        statusLabel = i18n.t('admin.backups.status_failed');
-      }
-
-      const metricsText = i18n.t('admin.backups.metrics_line', {
-        plain: formatBytes(backup.uncompressed_bytes),
-        rows: backup.row_count.toLocaleString(),
-        stored: formatBytes(backup.stored_bytes),
-        tables: backup.table_count,
-      });
-
-      const shaShort = backup.sha256_stored ? `${backup.sha256_stored.slice(0, 12)}...` : '—';
-      const subNote = backup.error_message || backup.notes || backup.filename;
-
-      return `
-        <tr data-ref="backup-row-${escapeHtml(backup.uuid)}" data-backup-uuid="${escapeHtml(backup.uuid)}" data-selectable="true" class="${isSelected ? 'is-selected' : ''}">
-          <td class="component-table__cell--pl20">
-            <div class="component-table__primary">${escapeHtml(scopeLabel)}</div>
-            <div class="component-table__subtext">${escapeHtml(targetDetail || subNote)}</div>
-          </td>
-          <td>
-            <span class="component-badge component-badge--pill ${triggerBadgeClass}">${escapeHtml(triggerLabel)}</span>
-          </td>
-          <td>
-            <div class="component-table__primary">${escapeHtml(formatBytes(backup.stored_bytes))}</div>
-            <div class="component-table__subtext">${escapeHtml(metricsText)}</div>
-          </td>
-          <td>
-            <div class="component-table__primary">${escapeHtml(backup.encryption_alg.toUpperCase())}</div>
-            <div class="component-table__subtext">${escapeHtml(shaShort)}</div>
-          </td>
-          <td>
-            <span class="component-badge component-badge--pill ${statusBadgeClass}">${escapeHtml(statusLabel)}</span>
-          </td>
-          <td class="component-table__cell--pr20">
-            <div class="component-table__primary">${escapeHtml(formatDateTime(backup.created_at))}</div>
-            <div class="component-table__subtext">${escapeHtml(backup.created_by_username || subNote)}</div>
-          </td>
-        </tr>
-      `;
-    }).join('');
-
+    tbodyEl.innerHTML = buildBackupRowsHtml(backupsCache);
     syncSelectionHeader();
   };
 
+  const scrollController = setupInfiniteScroll({
+    hasMore: () => hasMore,
+    loadingText: i18n.t('common.loading'),
+    onLoadMore: async () => {
+      const currentSeq = requestSeq;
+      try {
+        const searchParam = activeSearchQuery ? `&search=${encodeURIComponent(activeSearchQuery)}` : '';
+        const res = await getApi<{ backups?: BackupRecordItem[]; hasMore?: boolean; ok?: boolean }>(
+          `/api/admin/backups?app=global&limit=${BACKUPS_PAGE_SIZE}&offset=${backupsCache.length}${searchParam}`
+        );
+        if (currentSeq !== requestSeq) return;
+        if (res.ok && Array.isArray(res.backups)) {
+          const seen = new Set(backupsCache.map((b) => b.uuid));
+          const incoming = res.backups.filter((b) => !seen.has(b.uuid));
+          if (incoming.length > 0) {
+            backupsCache.push(...incoming);
+            tbodyEl?.insertAdjacentHTML('beforeend', buildBackupRowsHtml(incoming));
+          }
+          hasMore = Boolean(res.hasMore) && incoming.length > 0;
+        } else {
+          hasMore = false;
+        }
+      } catch {
+        hasMore = false;
+      }
+    },
+    root: scrollableEl,
+    sentinel: sentinelEl,
+  });
+
   const loadData = async () => {
+    const currentSeq = ++requestSeq;
+    hasMore = false;
     try {
+      const searchParam = activeSearchQuery ? `&search=${encodeURIComponent(activeSearchQuery)}` : '';
       const [backupsRes, targetsRes, scheduleRes] = await Promise.all([
-        getApi<{ backups?: BackupRecordItem[]; ok?: boolean; security?: BackupSecuritySummary }>('/api/admin/backups?app=global'),
+        getApi<{ backups?: BackupRecordItem[]; hasMore?: boolean; ok?: boolean; security?: BackupSecuritySummary }>(
+          `/api/admin/backups?app=global&limit=${BACKUPS_PAGE_SIZE}&offset=0${searchParam}`
+        ),
         getApi<{ ok?: boolean; targets?: ManagedDatabaseTarget[] }>('/api/admin/backups/targets?app=global'),
         getApi<{ ok?: boolean; schedule?: BackupScheduleItem }>('/api/admin/backups/schedule?app=global'),
       ]);
 
+      if (currentSeq !== requestSeq) return;
+
       if (backupsRes.ok && Array.isArray(backupsRes.backups)) {
         backupsCache = backupsRes.backups;
+        hasMore = Boolean(backupsRes.hasMore);
         if (backupsRes.security) {
           securitySummary = backupsRes.security;
         }
@@ -374,8 +457,11 @@ async function createBackupsView(): Promise<HTMLElement> {
       renderSummaryStrip();
       renderRows();
     } catch {
+      if (currentSeq !== requestSeq) return;
+      hasMore = false;
       toast.error(i18n.t('admin.backups.err_load'));
     }
+    scrollController.refresh();
   };
 
   const openCreateBackupModal = async () => {
@@ -651,13 +737,59 @@ async function createBackupsView(): Promise<HTMLElement> {
     });
   };
 
+  btnToggleSearch?.addEventListener('click', (e) => {
+    e.preventDefault();
+    if (!searchToolbar) return;
+    const isClosed = searchToolbar.classList.contains('is-hidden');
+    searchToolbar.classList.toggle('is-hidden', !isClosed);
+    if (isClosed && searchInput) {
+      setTimeout(() => searchInput.focus(), 50);
+    }
+  });
+
+  const hideSearchToolbar = () => {
+    if (!searchToolbar) return;
+    searchToolbar.classList.add('is-hidden');
+    if (searchInput && searchInput.value) {
+      searchInput.value = '';
+      btnClearSearch?.classList.add('is-hidden');
+      activeSearchQuery = '';
+      void loadData();
+    }
+  };
+
+  btnClearSearch?.addEventListener('click', (e) => {
+    e.preventDefault();
+    if (searchInput) {
+      searchInput.value = '';
+      btnClearSearch.classList.add('is-hidden');
+      activeSearchQuery = '';
+      void loadData();
+      searchInput.focus();
+    }
+  });
+
+  searchInput?.addEventListener('input', () => {
+    const query = searchInput.value.trim();
+    if (btnClearSearch) {
+      btnClearSearch.classList.toggle('is-hidden', query.length === 0);
+    }
+    if (searchDebounceTimer) {
+      clearTimeout(searchDebounceTimer);
+    }
+    searchDebounceTimer = setTimeout(() => {
+      activeSearchQuery = query;
+      void loadData();
+    }, 250);
+  });
+
   tbodyEl?.addEventListener('click', (e: MouseEvent) => {
     const row = (e.target as HTMLElement | null)?.closest<HTMLTableRowElement>('tr[data-backup-uuid]');
     if (!row) return;
     const uuid = row.getAttribute('data-backup-uuid');
     if (!uuid) return;
     selectedUuid = selectedUuid === uuid ? null : uuid;
-    renderRows();
+    syncSelectedRowClasses();
   });
 
   const handleDocumentKeyDown = (e: KeyboardEvent) => {
@@ -665,12 +797,25 @@ async function createBackupsView(): Promise<HTMLElement> {
       document.removeEventListener('keydown', handleDocumentKeyDown);
       return;
     }
-    if (e.key === 'Escape' && selectedUuid !== null) {
-      selectedUuid = null;
-      renderRows();
+    if (e.key === 'Escape') {
+      if (selectedUuid !== null) {
+        selectedUuid = null;
+        syncSelectedRowClasses();
+      } else if (searchToolbar && !searchToolbar.classList.contains('is-hidden')) {
+        hideSearchToolbar();
+      }
     }
   };
   document.addEventListener('keydown', handleDocumentKeyDown);
+
+  registerViewCleanup(container, () => {
+    scrollController.destroy();
+    if (searchDebounceTimer) {
+      clearTimeout(searchDebounceTimer);
+      searchDebounceTimer = null;
+    }
+    document.removeEventListener('keydown', handleDocumentKeyDown);
+  });
 
   btnCreate?.addEventListener('click', () => {
     void openCreateBackupModal();

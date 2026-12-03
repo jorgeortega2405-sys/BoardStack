@@ -18,6 +18,7 @@ import {
   recordCanvasPlacementEvent,
   renderCanvasPreviewPngByUuid,
   renderPlacementPreviewPngByUuid,
+  reportCanvasPlacement,
   updateUserCanvasDesignMetadata,
   voteCanvasPlacement,
 } from '../services/canvas.service.js';
@@ -28,9 +29,12 @@ import { FileSanitizationError } from '../utils/sanitizer.util.js';
 import { getClientIp } from '../utils/ip.util.js';
 import { getCurrentUser, getValidatedCurrentUser } from '../middlewares/auth.middleware.js';
 import { logger } from '../utils/logger.js';
+import { promisify } from 'node:util';
 import type { Request, Response } from 'express';
 import { sendError, sendSuccess } from '../utils/response.util.js';
 import zlib from 'zlib';
+
+const gunzipAsync = promisify(zlib.gunzip);
 
 function normalizeEtagValue(tag: string): string {
   return tag.trim().replace(/^W\//i, '');
@@ -50,22 +54,27 @@ function isEtagMatch(ifNoneMatchHeader: string | string[] | undefined, etag: str
 
 async function listCanvasesHandler(req: Request, res: Response): Promise<void> {
   const lang = typeof req.query.lang === 'string' ? req.query.lang.trim().toLowerCase() : undefined;
-  const canvases = await listPublicCanvases(lang);
+  const allCanvases = await listPublicCanvases(lang);
+  const hasPagination = req.query.limit !== undefined || req.query.offset !== undefined;
+  const safeLimit = hasPagination ? Math.min(100, Math.max(1, Math.floor(Number(req.query.limit) || 24))) : allCanvases.length;
+  const safeOffset = hasPagination ? Math.max(0, Math.floor(Number(req.query.offset) || 0)) : 0;
+  const canvases = hasPagination ? allCanvases.slice(safeOffset, safeOffset + safeLimit) : allCanvases;
+  const hasMore = hasPagination ? safeOffset + canvases.length < allCanvases.length : false;
   const digest = crypto
     .createHash('sha256')
-    .update(canvases.map((c) => `${c.uuid}:${c.updated_at}:${c.is_closed}`).join('|') + `|${lang || 'es'}`)
+    .update(allCanvases.map((c) => `${c.uuid}:${c.updated_at}:${c.is_closed}`).join('|') + `|${lang || 'es'}|${safeLimit}|${safeOffset}`)
     .digest('hex')
     .slice(0, 16);
   const etag = `W/"list-${digest}"`;
 
   res.setHeader('ETag', etag);
-  res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+  res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
   if (isEtagMatch(req.headers['if-none-match'], etag)) {
     res.status(304).end();
     return;
   }
 
-  sendSuccess(res, { canvases });
+  sendSuccess(res, { canvases, hasMore });
 }
 
 async function getCanvasByUuidHandler(req: Request, res: Response): Promise<void> {
@@ -203,8 +212,14 @@ async function getCanvasGridHandler(req: Request, res: Response): Promise<void> 
     return;
   }
 
+  const hasVersion = typeof req.query.v === 'string' && req.query.v.trim().length > 0;
   res.setHeader('ETag', grid.etag);
-  res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+  res.setHeader(
+    'Cache-Control',
+    hasVersion && grid.canvasType !== 'place'
+      ? 'public, max-age=31536000, immutable'
+      : 'public, max-age=15, stale-while-revalidate=60'
+  );
   res.setHeader('Vary', 'Accept-Encoding');
   res.setHeader('Content-Type', 'application/octet-stream');
 
@@ -219,7 +234,7 @@ async function getCanvasGridHandler(req: Request, res: Response): Promise<void> 
     return;
   }
 
-  res.status(200).send(zlib.gunzipSync(grid.gzipped));
+  res.status(200).send(await gunzipAsync(grid.gzipped));
 }
 
 async function getCanvasChunkHandler(req: Request, res: Response): Promise<void> {
@@ -242,15 +257,27 @@ async function getCanvasChunkHandler(req: Request, res: Response): Promise<void>
     return;
   }
 
+  const hasVersion = typeof req.query.v === 'string' && req.query.v.trim().length > 0;
   res.setHeader('ETag', chunk.etag);
-  res.setHeader('Cache-Control', 'public, max-age=5, stale-while-revalidate=30');
+  res.setHeader(
+    'Cache-Control',
+    hasVersion && chunk.canvasType !== 'place'
+      ? 'public, max-age=31536000, immutable'
+      : 'public, max-age=15, stale-while-revalidate=60'
+  );
   res.setHeader('Vary', 'Accept-Encoding');
-  res.setHeader('Content-Type', 'application/octet-stream');
 
   if (isEtagMatch(req.headers['if-none-match'], chunk.etag)) {
     res.status(304).end();
     return;
   }
+
+  if (chunk.empty) {
+    res.status(204).end();
+    return;
+  }
+
+  res.setHeader('Content-Type', 'application/octet-stream');
 
   if (req.acceptsEncodings('gzip')) {
     res.setHeader('Content-Encoding', 'gzip');
@@ -258,7 +285,7 @@ async function getCanvasChunkHandler(req: Request, res: Response): Promise<void>
     return;
   }
 
-  res.status(200).send(zlib.gunzipSync(chunk.gzipped));
+  res.status(200).send(await gunzipAsync(chunk.gzipped));
 }
 
 async function getCanvasPreviewHandler(req: Request, res: Response): Promise<void> {
@@ -274,9 +301,15 @@ async function getCanvasPreviewHandler(req: Request, res: Response): Promise<voi
     return;
   }
 
+  const hasVersion = typeof req.query.v === 'string' && req.query.v.trim().length > 0;
   res.setHeader('ETag', preview.etag);
   res.setHeader('Content-Type', 'image/png');
-  res.setHeader('Cache-Control', 'public, max-age=15, must-revalidate');
+  res.setHeader(
+    'Cache-Control',
+    hasVersion && preview.canvasType !== 'place'
+      ? 'public, max-age=31536000, immutable'
+      : 'public, max-age=30, stale-while-revalidate=300'
+  );
   if (isEtagMatch(req.headers['if-none-match'], preview.etag)) {
     res.status(304).end();
     return;
@@ -459,7 +492,10 @@ async function listMyDesignsHandler(req: Request, res: Response): Promise<void> 
     return;
   }
 
-  const result = await listUserCanvasDesigns(user.id);
+  const limit = req.query.limit !== undefined ? Number(req.query.limit) : 25;
+  const offset = req.query.offset !== undefined ? Number(req.query.offset) : 0;
+  const search = typeof req.query.search === 'string' ? req.query.search : '';
+  const result = await listUserCanvasDesigns(user.id, { limit, offset, search });
   sendSuccess(res, result);
 }
 
@@ -476,15 +512,21 @@ async function getMyDesignPreviewHandler(req: Request, res: Response): Promise<v
     return;
   }
 
-  const png = await renderPlacementPreviewPngByUuid(placementUuid, user.id);
-  if (!png) {
+  const preview = await renderPlacementPreviewPngByUuid(placementUuid, user.id);
+  if (!preview) {
     sendError(res, 'Design not found.', 404, { code: 'DESIGN_NOT_FOUND' });
     return;
   }
 
+  res.setHeader('ETag', preview.etag);
   res.setHeader('Content-Type', 'image/png');
-  res.setHeader('Cache-Control', 'private, max-age=300');
-  res.status(200).send(png);
+  res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+  if (isEtagMatch(req.headers['if-none-match'], preview.etag)) {
+    res.status(304).end();
+    return;
+  }
+
+  res.status(200).send(preview.png);
 }
 
 async function deleteMyDesignsHandler(req: Request, res: Response): Promise<void> {
@@ -654,6 +696,31 @@ async function getPlaceSessionHandler(req: Request, res: Response): Promise<void
   }
 }
 
+async function reportCanvasPlacementHandler(req: Request, res: Response): Promise<void> {
+  const user = getCurrentUser(req);
+  const placementUuid = String(req.params.placementUuid || '').trim();
+  const reason = req.body?.reason;
+  const details = req.body?.details;
+
+  try {
+    const result = await reportCanvasPlacement({
+      details,
+      ipAddress: getClientIp(req),
+      placementUuid,
+      reason,
+      userId: user?.id ?? null,
+    });
+    sendSuccess(res, result, 201);
+  } catch (err: any) {
+    if (err instanceof CanvasPlacementError) {
+      sendError(res, err.message, err.statusCode, { code: err.code });
+      return;
+    }
+    logger.app.error('[Canvas] Error submitting placement report:', err);
+    sendError(res, 'Failed to submit content report.', 500, { code: 'REPORT_ERROR' });
+  }
+}
+
 export {
   cancelCanvasPlacementHandler,
   confirmCanvasPlacementHandler,
@@ -670,6 +737,7 @@ export {
   listCanvasesHandler,
   listMyDesignsHandler,
   recordCanvasPlacementEventHandler,
+  reportCanvasPlacementHandler,
   updateMyDesignMetadataHandler,
   voteCanvasPlacementHandler
 };

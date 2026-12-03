@@ -252,6 +252,14 @@ const canvasReadRateLimiter = createRateLimiter({
   windowSeconds: 60,
 });
 
+const canvasReportRateLimiter = createRateLimiter({
+  keyGenerator: getUserOrIpKey,
+  keyPrefix: 'rl:canvas:report',
+  maxRequests: 5,
+  message: 'Too many report submissions. Please wait 15 minutes before trying again.',
+  windowSeconds: 900,
+});
+
 const subscriptionRateLimiter = createRateLimiter({
   keyGenerator: getUserOrIpKey,
   keyPrefix: 'rl:sub:actions',
@@ -280,6 +288,7 @@ export {
   canvasEventRateLimiter,
   canvasPaymentRateLimiter,
   canvasReadRateLimiter,
+  canvasReportRateLimiter,
   createRateLimiter,
   generalAuthRateLimiter,
   settingsAvatarRateLimiter,

@@ -45,7 +45,7 @@ import {
   getUserRoles,
 } from '../services/role.service.js';
 import { getClientIp } from '../utils/ip.util.js';
-import { getCurrentUser, getLinkedAccounts, getValidatedCurrentUser } from '../middlewares/auth.middleware.js';
+import { getCurrentUser, getLinkedAccounts, getValidatedCurrentUser, resetAuthStatusCache } from '../middlewares/auth.middleware.js';
 import { getRedisClient } from '../config/redis.config.js';
 import { logger } from '../utils/logger.js';
 import type { Request, Response } from 'express';
@@ -313,6 +313,7 @@ async function verifyRegistrationCode(req: Request, res: Response): Promise<void
     logger.auth.info(`[UserCreated] User registered successfully: ID ${newUser.id} (${newUser.email}) from IP ${clientIp}`);
 
     const sanitized = sanitizeUser(userWithRoles);
+    await resetAuthStatusCache(sanitized.id);
     const session = await addAccountToSession(res, req, sanitized);
     await cacheUserSessionData(sanitized);
 
@@ -403,6 +404,7 @@ async function login(req: Request, res: Response): Promise<void> {
         permissions,
         roles,
       });
+      await resetAuthStatusCache(user.id);
       const session = await addAccountToSession(res, req, user);
       await cacheUserSessionData(user);
 
@@ -480,6 +482,7 @@ async function login(req: Request, res: Response): Promise<void> {
       permissions,
       roles,
     });
+    await resetAuthStatusCache(user.id);
     const session = await addAccountToSession(res, req, user);
     await cacheUserSessionData(user);
 

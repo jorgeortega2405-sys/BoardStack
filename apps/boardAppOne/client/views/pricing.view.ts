@@ -66,6 +66,22 @@ async function createPricingView(navigate: (path: string) => void): Promise<HTML
               <span class="component-card-feature-desc">${i18n.t('pricing.feature_campaign_edit_desc')}</span>
             </div>
           </div>
+
+          <div class="component-card-feature-item" data-ref="feature-item-3">
+            <svg class="component-icon component-card-feature-icon" aria-hidden="true"><use href="/icons.svg#chat"></use></svg>
+            <div class="component-card-feature-text-container">
+              <span class="component-card-feature-title">${i18n.t('pricing.feature_secret_messages_title')}</span>
+              <span class="component-card-feature-desc">${i18n.t('pricing.feature_secret_messages_desc')}</span>
+            </div>
+          </div>
+
+          <div class="component-card-feature-item" data-ref="feature-item-4">
+            <svg class="component-icon component-card-feature-icon" aria-hidden="true"><use href="/icons.svg#grid_view"></use></svg>
+            <div class="component-card-feature-text-container">
+              <span class="component-card-feature-title">${i18n.t('pricing.feature_community_canvas_title')}</span>
+              <span class="component-card-feature-desc">${i18n.t('pricing.feature_community_canvas_desc')}</span>
+            </div>
+          </div>
         </div>
       </div>
     </div>

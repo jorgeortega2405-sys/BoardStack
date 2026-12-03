@@ -5,29 +5,35 @@ declare global {
   interface Window {
     __INITIAL_SESSION__?: {
       accounts?: SessionAccount[];
+      preferences?: UserPreferences | null;
       user?: UserPayload | null;
     } | null;
   }
 }
 
-function getInitialUser(): { accounts: SessionAccount[]; user: UserPayload | null } {
+function getInitialUser(): {
+  accounts: SessionAccount[];
+  preferences: UserPreferences | null;
+  user: UserPayload | null;
+} {
   if (typeof window === 'undefined') {
-    return { accounts: [], user: null };
+    return { accounts: [], preferences: null, user: null };
   }
 
   if (window.__INITIAL_SESSION__ !== undefined) {
     if (window.__INITIAL_SESSION__ && window.__INITIAL_SESSION__.user) {
       const u = window.__INITIAL_SESSION__.user;
       const a = window.__INITIAL_SESSION__.accounts || [];
+      const p = window.__INITIAL_SESSION__.preferences || null;
       try {
         localStorage.setItem('boardstack_app_one_cached_session', JSON.stringify({ accounts: a, user: u }));
       } catch {}
-      return { accounts: a, user: u };
+      return { accounts: a, preferences: p, user: u };
     }
     try {
       localStorage.removeItem('boardstack_app_one_cached_session');
     } catch {}
-    return { accounts: [], user: null };
+    return { accounts: [], preferences: null, user: null };
   }
 
   try {
@@ -35,18 +41,32 @@ function getInitialUser(): { accounts: SessionAccount[]; user: UserPayload | nul
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && parsed.user) {
-        return { accounts: parsed.accounts || [], user: parsed.user };
+        return { accounts: parsed.accounts || [], preferences: null, user: parsed.user };
       }
     }
   } catch {}
 
-  return { accounts: [], user: null };
+  return { accounts: [], preferences: null, user: null };
 }
 
 const initialAuth = getInitialUser();
-let currentPreferences: UserPreferences | null = null;
+let currentPreferences: UserPreferences | null = initialAuth.preferences;
 let currentUser: UserPayload | null = initialAuth.user;
 let linkedAccounts: SessionAccount[] = initialAuth.accounts;
+const inFlightGetMap = new Map<string, Promise<any>>();
+const clientResponseCache = new Map<string, { data: any; expiresAt: number }>();
+
+function invalidateClientApiCache(prefix?: string): void {
+  if (!prefix) {
+    clientResponseCache.clear();
+    return;
+  }
+  for (const key of clientResponseCache.keys()) {
+    if (key.startsWith(prefix)) {
+      clientResponseCache.delete(key);
+    }
+  }
+}
 
 function getCachedPreferences(): UserPreferences | null {
   return currentPreferences;
@@ -124,6 +144,7 @@ async function parseApiResponse<T = any>(res: globalThis.Response): Promise<T> {
 }
 
 async function postApi<T = any>(url: string, body?: any): Promise<T> {
+  invalidateClientApiCache();
   const res = await fetch(url, {
     body: body ? JSON.stringify(body) : undefined,
     headers: {
@@ -135,16 +156,48 @@ async function postApi<T = any>(url: string, body?: any): Promise<T> {
 }
 
 async function getApi<T = any>(url: string): Promise<T> {
-  const res = await fetch(url, {
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    method: 'GET',
-  });
-  return parseApiResponse<T>(res);
+  const existing = inFlightGetMap.get(url);
+  if (existing) {
+    return existing as Promise<T>;
+  }
+
+  const request = (async () => {
+    const res = await fetch(url, {
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      method: 'GET',
+    });
+    return parseApiResponse<T>(res);
+  })();
+
+  inFlightGetMap.set(url, request);
+  try {
+    return await request;
+  } finally {
+    inFlightGetMap.delete(url);
+  }
+}
+
+async function getCachedApi<T = any>(url: string, ttlMs = 30000): Promise<T> {
+  const now = Date.now();
+  const cached = clientResponseCache.get(url);
+  if (cached && cached.expiresAt > now) {
+    return cached.data as T;
+  }
+
+  const data = await getApi<T>(url);
+  if (data && typeof data === 'object' && (data as any).ok !== false) {
+    clientResponseCache.set(url, {
+      data,
+      expiresAt: Date.now() + Math.max(1000, ttlMs),
+    });
+  }
+  return data;
 }
 
 async function postFormApi<T = any>(url: string, formData: FormData): Promise<T> {
+  invalidateClientApiCache();
   const res = await fetch(url, {
     body: formData,
     method: 'POST',
@@ -153,6 +206,7 @@ async function postFormApi<T = any>(url: string, formData: FormData): Promise<T>
 }
 
 async function deleteApi<T = any>(url: string, body?: any): Promise<T> {
+  invalidateClientApiCache();
   const res = await fetch(url, {
     body: body ? JSON.stringify(body) : undefined,
     headers: {
@@ -164,6 +218,7 @@ async function deleteApi<T = any>(url: string, body?: any): Promise<T> {
 }
 
 async function patchApi<T = any>(url: string, body?: any): Promise<T> {
+  invalidateClientApiCache();
   const res = await fetch(url, {
     body: body !== undefined ? JSON.stringify(body) : undefined,
     headers: {
@@ -282,8 +337,10 @@ export {
   deleteApi,
   fetchCurrentUser,
   getApi,
+  getCachedApi,
   getCachedPreferences,
   getSubscriptionStatusApi,
+  invalidateClientApiCache,
   linkedAccounts,
   logoutAllApi,
   logoutApi,

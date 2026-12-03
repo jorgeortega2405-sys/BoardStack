@@ -1,15 +1,10 @@
 import { adminContextService } from '../services/admin-context.service.js';
 import { deleteApi, getApi, patchApi } from '../services/api.service.js';
-import { escapeHtml, removeEmptyState, renderEmptyState } from '../utils/dom.util.js';
+import { escapeHtml, registerViewCleanup, removeEmptyState, renderEmptyState, setupInfiniteScroll } from '../utils/dom.util.js';
 import { i18n } from '../i18n/i18n.service.js';
 import { openConfirmModal, openModal } from '../components/modal.component.js';
 import { renderIcons } from '../services/icon.service.js';
 import { toast } from '../services/toast.service.js';
-
-interface AdminDesignCanvasOption {
-  name: string;
-  uuid: string;
-}
 
 interface AdminDesignItem {
   amount_cents: number;
@@ -32,6 +27,8 @@ interface AdminDesignItem {
   owner_username: string | null;
   pixel_count: number;
   redirect_count: number;
+  reports_pending: number;
+  reports_total: number;
   s3_url: string;
   title: string | null;
   user_id: number | null;
@@ -40,15 +37,6 @@ interface AdminDesignItem {
   x: number;
   y: number;
 }
-
-interface AdminDesignsSummary {
-  hiddenDesigns: number;
-  totalDesigns: number;
-  totalPixels: number;
-  visibleDesigns: number;
-}
-
-type DesignVisibilityFilter = 'all' | 'hidden' | 'visible';
 
 function formatCurrencyCents(cents: number, currency: string): string {
   const code = String(currency || 'usd').toUpperCase();
@@ -85,7 +73,7 @@ function buildPreviewUrl(uuid: string): string {
   return `/api/admin/designs/${encodeURIComponent(uuid)}/preview?app=board_app_one`;
 }
 
-async function createDesignsView(): Promise<HTMLElement> {
+async function createDesignsView(navigate: (path: string) => void): Promise<HTMLElement> {
   const container = document.createElement('div');
   container.className = 'component-container component-container--flush-fill';
   container.setAttribute('data-ref', 'admin-designs-layout');
@@ -119,12 +107,6 @@ async function createDesignsView(): Promise<HTMLElement> {
     return container;
   }
 
-  const visibilityOptions: Array<{ key: DesignVisibilityFilter; labelKey: string }> = [
-    { key: 'all', labelKey: 'admin.designs.filter_all' },
-    { key: 'visible', labelKey: 'admin.designs.filter_visible' },
-    { key: 'hidden', labelKey: 'admin.designs.filter_hidden' },
-  ];
-
   container.innerHTML = `
     <div class="component-block component-block--flush" data-ref="designs-card">
       <div class="component-block__header" data-ref="designs-header">
@@ -152,6 +134,14 @@ async function createDesignsView(): Promise<HTMLElement> {
               <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#info"></use></svg>
               <span>${escapeHtml(i18n.t('admin.designs.action_details'))}</span>
             </button>
+            <button
+              type="button"
+              class="component-button component-button--h34"
+              data-ref="btn-selected-reports"
+            >
+              <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#flag"></use></svg>
+              <span>${escapeHtml(i18n.t('admin.designs.action_view_reports'))}</span>
+            </button>
             ${canManage ? `
               <button
                 type="button"
@@ -171,48 +161,24 @@ async function createDesignsView(): Promise<HTMLElement> {
               </button>
             ` : ''}
           </div>
-          <div class="component-block__filters" data-ref="designs-summary-pills">
-            <span class="component-badge component-badge--neutral component-badge--pill" data-ref="summary-total"></span>
-            <span class="component-badge component-badge--success component-badge--pill" data-ref="summary-visible"></span>
-            <span class="component-badge component-badge--warning component-badge--pill" data-ref="summary-hidden"></span>
-            <span class="component-badge component-badge--info component-badge--pill" data-ref="summary-pixels"></span>
-          </div>
+          <button type="button" class="component-button component-button--h40 component-button--icon-only" data-ref="btn-toggle-search" data-tooltip="${escapeHtml(i18n.t('common.search'))}" aria-label="${escapeHtml(i18n.t('common.search'))}">
+            <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#search"></use></svg>
+          </button>
         </div>
       </div>
 
-      <div class="component-block__header" data-ref="designs-filter-bar">
-        <div class="component-toolbar__search">
-          <div class="component-search" data-ref="designs-search-box">
-            <div class="component-search__icon">
+      <div class="component-floating-search is-hidden" data-ref="designs-search-toolbar">
+        <div class="component-floating-search__inner" data-ref="designs-search-inner">
+          <div class="component-search component-search--floating" data-ref="search-box">
+            <div class="component-search__icon" data-ref="search-icon">
               <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#search"></use></svg>
             </div>
-            <div class="component-search__input-box">
-              <input
-                type="text"
-                class="component-search__input"
-                data-ref="designs-search"
-                placeholder="${escapeHtml(i18n.t('admin.designs.search_placeholder'))}"
-                maxlength="100"
-                autocomplete="off"
-              />
+            <div class="component-search__input-box" data-ref="search-input-box">
+              <input class="component-search__input" data-ref="designs-search-input" type="text" placeholder="${escapeHtml(i18n.t('admin.designs.search_placeholder'))}" maxlength="100" autocomplete="off" />
             </div>
-          </div>
-        </div>
-        <div class="component-block__filters" data-ref="designs-filter-controls">
-          <select class="component-input" data-ref="designs-canvas-filter">
-            <option value="">${escapeHtml(i18n.t('admin.designs.filter_all_canvases'))}</option>
-          </select>
-          <div class="component-toggle-pill" data-ref="designs-visibility-tabs">
-            ${visibilityOptions.map((opt, idx) => `
-              <button
-                type="button"
-                class="component-tab${idx === 0 ? ' is-active' : ''}"
-                data-ref="btn-visibility-${escapeHtml(opt.key)}"
-                data-visibility-filter="${escapeHtml(opt.key)}"
-              >
-                ${escapeHtml(i18n.t(opt.labelKey))}
-              </button>
-            `).join('')}
+            <button type="button" class="component-button component-button--h34 component-button--icon-only is-hidden" data-ref="btn-clear-search" aria-label="${escapeHtml(i18n.t('common.clear_search'))}">
+              <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#close"></use></svg>
+            </button>
           </div>
         </div>
       </div>
@@ -227,95 +193,61 @@ async function createDesignsView(): Promise<HTMLElement> {
                 <th>${escapeHtml(i18n.t('admin.designs.col_owner'))}</th>
                 <th>${escapeHtml(i18n.t('admin.designs.col_pixels'))}</th>
                 <th>${escapeHtml(i18n.t('admin.designs.col_status'))}</th>
+                <th>${escapeHtml(i18n.t('admin.designs.col_reports'))}</th>
                 <th class="component-table__cell--pr20">${escapeHtml(i18n.t('admin.designs.col_date'))}</th>
               </tr>
             </thead>
             <tbody data-ref="designs-tbody"></tbody>
           </table>
         </div>
+        <div class="component-infinite-sentinel is-hidden" data-ref="designs-sentinel"></div>
       </div>
     </div>
   `;
 
   renderIcons(container);
 
-  const searchInput = container.querySelector<HTMLInputElement>('[data-ref="designs-search"]');
-  const canvasSelect = container.querySelector<HTMLSelectElement>('[data-ref="designs-canvas-filter"]');
-  const visibilityTabs = container.querySelectorAll<HTMLButtonElement>('[data-visibility-filter]');
+  const DESIGNS_PAGE_SIZE = 25;
+  const scrollableEl = container.querySelector<HTMLElement>('[data-ref="designs-scrollable"]');
   const tableWrapper = container.querySelector<HTMLElement>('[data-ref="designs-table-wrapper"]');
   const tableEl = container.querySelector<HTMLElement>('[data-ref="designs-table"]');
   const tbodyEl = container.querySelector<HTMLElement>('[data-ref="designs-tbody"]');
+  const sentinelEl = container.querySelector<HTMLElement>('[data-ref="designs-sentinel"]');
   const selectionActionsEl = container.querySelector<HTMLElement>('[data-ref="designs-selection-actions"]');
-  const summaryPillsEl = container.querySelector<HTMLElement>('[data-ref="designs-summary-pills"]');
-  const summaryTotalEl = container.querySelector<HTMLElement>('[data-ref="summary-total"]');
-  const summaryVisibleEl = container.querySelector<HTMLElement>('[data-ref="summary-visible"]');
-  const summaryHiddenEl = container.querySelector<HTMLElement>('[data-ref="summary-hidden"]');
-  const summaryPixelsEl = container.querySelector<HTMLElement>('[data-ref="summary-pixels"]');
   const btnOpenSelected = container.querySelector<HTMLAnchorElement>('[data-ref="btn-selected-open-canvas"]');
   const btnDetailsSelected = container.querySelector<HTMLButtonElement>('[data-ref="btn-selected-details"]');
+  const btnReportsSelected = container.querySelector<HTMLButtonElement>('[data-ref="btn-selected-reports"]');
   const btnVisibilitySelected = container.querySelector<HTMLButtonElement>('[data-ref="btn-selected-visibility"]');
   const btnVisibilityLabel = container.querySelector<HTMLElement>('[data-ref="btn-selected-visibility-label"]');
   const btnDeleteSelected = container.querySelector<HTMLButtonElement>('[data-ref="btn-selected-delete"]');
+  const btnToggleSearch = container.querySelector<HTMLButtonElement>('[data-ref="btn-toggle-search"]');
+  const searchToolbar = container.querySelector<HTMLElement>('[data-ref="designs-search-toolbar"]');
+  const searchInput = container.querySelector<HTMLInputElement>('[data-ref="designs-search-input"]');
+  const btnClearSearch = container.querySelector<HTMLButtonElement>('[data-ref="btn-clear-search"]');
 
   let appBaseUrl = '';
-  let canvasesCache: AdminDesignCanvasOption[] = [];
   let designsCache: AdminDesignItem[] = [];
-  let summaryState: AdminDesignsSummary = {
-    hiddenDesigns: 0,
-    totalDesigns: 0,
-    totalPixels: 0,
-    visibleDesigns: 0,
-  };
   let selectedUuid: string | null = null;
-  let activeCanvas = '';
-  let activeVisibility: DesignVisibilityFilter = 'all';
-  let searchQuery = '';
-  let searchTimer: ReturnType<typeof setTimeout> | null = null;
+  let hasMore = false;
+  let requestSeq = 0;
+  let activeSearchQuery = '';
+  let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
   const getSelectedDesign = (): AdminDesignItem | null => {
     if (!selectedUuid) return null;
     return designsCache.find((d) => d.uuid === selectedUuid) || null;
   };
 
-  const renderSummary = () => {
-    if (summaryTotalEl) {
-      summaryTotalEl.textContent = i18n.t('admin.designs.summary_total', { count: summaryState.totalDesigns });
-    }
-    if (summaryVisibleEl) {
-      summaryVisibleEl.textContent = i18n.t('admin.designs.summary_visible', { count: summaryState.visibleDesigns });
-    }
-    if (summaryHiddenEl) {
-      summaryHiddenEl.textContent = i18n.t('admin.designs.summary_hidden', { count: summaryState.hiddenDesigns });
-    }
-    if (summaryPixelsEl) {
-      summaryPixelsEl.textContent = i18n.t('admin.designs.summary_pixels', { count: summaryState.totalPixels.toLocaleString() });
-    }
-  };
-
-  const syncCanvasFilterOptions = () => {
-    if (!canvasSelect) return;
-    const previousValue = activeCanvas;
-    canvasSelect.innerHTML = [
-      `<option value="">${escapeHtml(i18n.t('admin.designs.filter_all_canvases'))}</option>`,
-      ...canvasesCache.map(
-        (canvas) =>
-          `<option value="${escapeHtml(canvas.uuid)}">${escapeHtml(canvas.name)}</option>`
-      ),
-    ].join('');
-    canvasSelect.value = canvasesCache.some((c) => c.uuid === previousValue) ? previousValue : '';
-    activeCanvas = canvasSelect.value;
-  };
-
   const syncSelectionHeader = () => {
     const selected = getSelectedDesign();
     if (!selected) {
       selectionActionsEl?.classList.add('is-hidden');
-      summaryPillsEl?.classList.remove('is-hidden');
+      btnToggleSearch?.classList.remove('is-hidden');
       return;
     }
 
     selectionActionsEl?.classList.remove('is-hidden');
-    summaryPillsEl?.classList.add('is-hidden');
+    btnToggleSearch?.classList.add('is-hidden');
 
     const baseClean = appBaseUrl.replace(/\/+$/, '');
     if (btnOpenSelected) {
@@ -347,21 +279,114 @@ async function createDesignsView(): Promise<HTMLElement> {
     }
   };
 
+  const syncSelectedRowClasses = () => {
+    if (!tbodyEl) return;
+    tbodyEl.querySelectorAll<HTMLTableRowElement>('tr[data-design-uuid]').forEach((row) => {
+      const uuid = row.getAttribute('data-design-uuid');
+      row.classList.toggle('is-selected', selectedUuid !== null && selectedUuid === uuid);
+    });
+    syncSelectionHeader();
+  };
+
+  const buildDesignRowsHtml = (batch: AdminDesignItem[]) => batch
+    .map((design) => {
+      const displayTitle = design.title || i18n.t('admin.designs.untitled');
+      const designMetaText = `${design.original_filename} · ${design.width} × ${design.height} px`;
+      const ownerName = design.owner_username || i18n.t('admin.designs.unknown_owner');
+      const ownerEmail = design.owner_email || '—';
+      const statusLabel = design.is_hidden
+        ? i18n.t('admin.designs.status_hidden')
+        : i18n.t('admin.designs.status_visible');
+      const reasonTooltip = design.is_hidden && design.hidden_reason
+        ? `data-tooltip="${escapeHtml(i18n.t('admin.designs.hidden_reason_prefix', { reason: design.hidden_reason }))}"`
+        : '';
+      const pendingReports = Number(design.reports_pending || 0);
+      const totalReports = Number(design.reports_total || 0);
+      let reportsHtml = `<span class="component-badge component-badge--sm">0</span>`;
+      if (pendingReports > 0 && totalReports > pendingReports) {
+        reportsHtml = `
+          <div class="component-table__badge-stack">
+            <span class="component-badge component-badge--sm">${escapeHtml(i18n.t('admin.designs.reports_pending_badge', { count: pendingReports }))}</span>
+            <span class="component-badge component-badge--sm">${escapeHtml(i18n.t('admin.designs.reports_total_badge', { count: totalReports }))}</span>
+          </div>
+        `;
+      } else if (pendingReports > 0) {
+        reportsHtml = `<span class="component-badge component-badge--sm">${escapeHtml(i18n.t('admin.designs.reports_pending_badge', { count: pendingReports }))}</span>`;
+      } else if (totalReports > 0) {
+        reportsHtml = `<span class="component-badge component-badge--sm">${escapeHtml(i18n.t('admin.designs.reports_total_badge', { count: totalReports }))}</span>`;
+      }
+      const isSelected = selectedUuid === design.uuid;
+
+      return `
+        <tr
+          data-ref="design-row-${escapeHtml(design.uuid)}"
+          data-design-uuid="${escapeHtml(design.uuid)}"
+          data-selectable="true"
+          class="${isSelected ? 'is-selected' : ''}"
+        >
+          <td class="component-table__cell--pl20 component-table__cell--truncate">
+            <div class="component-table__design">
+              <div class="component-thumb">
+                <img
+                  class="component-thumb__img"
+                  loading="lazy"
+                  src="${escapeHtml(buildPreviewUrl(design.uuid))}"
+                  alt="${escapeHtml(displayTitle)}"
+                />
+              </div>
+              <div class="component-table__badge-stack">
+                <span class="component-badge component-badge--sm component-badge--truncate" title="${escapeHtml(displayTitle)}">${escapeHtml(displayTitle)}</span>
+                <span class="component-badge component-badge--sm component-badge--truncate" title="${escapeHtml(designMetaText)}">${escapeHtml(designMetaText)}</span>
+              </div>
+            </div>
+          </td>
+          <td>
+            <div class="component-table__badge-stack">
+              <span class="component-badge component-badge--sm">${escapeHtml(design.canvas_name)}</span>
+              <span class="component-badge component-badge--sm">${escapeHtml(`(${design.x}, ${design.y})`)}</span>
+            </div>
+          </td>
+          <td class="component-table__cell--truncate">
+            <div class="component-table__badge-stack">
+              <span class="component-badge component-badge--sm component-badge--truncate" title="${escapeHtml(ownerName)}">${escapeHtml(ownerName)}</span>
+              <span class="component-badge component-badge--sm component-badge--truncate" title="${escapeHtml(ownerEmail)}">${escapeHtml(ownerEmail)}</span>
+            </div>
+          </td>
+          <td>
+            <div class="component-table__badge-stack">
+              <span class="component-badge component-badge--sm">${escapeHtml(design.pixel_count.toLocaleString())}</span>
+              <span class="component-badge component-badge--sm">${escapeHtml(formatCurrencyCents(design.amount_cents, design.currency))}</span>
+            </div>
+          </td>
+          <td>
+            <span class="component-badge component-badge--sm" ${reasonTooltip}>${escapeHtml(statusLabel)}</span>
+          </td>
+          <td>
+            ${reportsHtml}
+          </td>
+          <td class="component-table__cell--pr20">
+            <span class="component-badge component-badge--sm">${escapeHtml(formatDateTime(design.completed_at || design.created_at))}</span>
+          </td>
+        </tr>
+      `;
+    })
+    .join('');
+
   const renderRows = () => {
     if (!tbodyEl) return;
 
-    const hasFilters = Boolean(searchQuery || activeCanvas || activeVisibility !== 'all');
     if (designsCache.length === 0) {
+      tbodyEl.innerHTML = '';
       tableEl?.classList.add('is-hidden');
       if (tableWrapper) {
         renderEmptyState({
           container: tableWrapper,
           dataRef: 'designs-empty-state',
-          desc: hasFilters
+          desc: activeSearchQuery
             ? i18n.t('admin.designs.empty_filtered_desc')
             : i18n.t('admin.designs.empty_desc'),
           isTable: true,
-          title: hasFilters
+          title: activeSearchQuery
             ? i18n.t('admin.designs.empty_filtered_title')
             : i18n.t('admin.designs.empty_title'),
         });
@@ -376,103 +401,73 @@ async function createDesignsView(): Promise<HTMLElement> {
       removeEmptyState(tableWrapper, 'designs-empty-state');
     }
 
-    tbodyEl.innerHTML = designsCache
-      .map((design) => {
-        const displayTitle = design.title || i18n.t('admin.designs.untitled');
-        const ownerName = design.owner_username || i18n.t('admin.designs.unknown_owner');
-        const ownerEmail = design.owner_email || '—';
-        const statusBadgeClass = design.is_hidden ? 'component-badge--warning' : 'component-badge--success';
-        const statusLabel = design.is_hidden
-          ? i18n.t('admin.designs.status_hidden')
-          : i18n.t('admin.designs.status_visible');
-        const reasonTooltip = design.is_hidden && design.hidden_reason
-          ? `data-tooltip="${escapeHtml(i18n.t('admin.designs.hidden_reason_prefix', { reason: design.hidden_reason }))}"`
-          : '';
-        const isSelected = selectedUuid === design.uuid;
-
-        return `
-          <tr
-            data-ref="design-row-${escapeHtml(design.uuid)}"
-            data-design-uuid="${escapeHtml(design.uuid)}"
-            data-selectable="true"
-            class="${isSelected ? 'is-selected' : ''}"
-          >
-            <td class="component-table__cell--pl20">
-              <div class="component-table__design">
-                <div class="component-thumb">
-                  <img
-                    class="component-thumb__img"
-                    loading="lazy"
-                    src="${escapeHtml(buildPreviewUrl(design.uuid))}"
-                    alt="${escapeHtml(displayTitle)}"
-                  />
-                </div>
-                <div class="component-table__design-info">
-                  <div class="component-table__primary">${escapeHtml(displayTitle)}</div>
-                  <div class="component-table__design-meta">${escapeHtml(`${design.original_filename} · ${design.width} × ${design.height} px`)}</div>
-                </div>
-              </div>
-            </td>
-            <td>
-              <div class="component-table__primary">${escapeHtml(design.canvas_name)}</div>
-              <div class="component-table__design-canvas">${escapeHtml(`(${design.x}, ${design.y})`)}</div>
-            </td>
-            <td>
-              <div class="component-table__primary">${escapeHtml(ownerName)}</div>
-              <div class="component-table__subtext">${escapeHtml(ownerEmail)}</div>
-            </td>
-            <td>
-              <div class="component-table__primary">${escapeHtml(design.pixel_count.toLocaleString())}</div>
-              <div class="component-table__subtext">${escapeHtml(formatCurrencyCents(design.amount_cents, design.currency))}</div>
-            </td>
-            <td>
-              <span class="component-badge component-badge--pill ${statusBadgeClass}" ${reasonTooltip}>${escapeHtml(statusLabel)}</span>
-            </td>
-            <td class="component-table__cell--pr20">
-              <div class="component-table__subtext">${escapeHtml(formatDateTime(design.completed_at || design.created_at))}</div>
-            </td>
-          </tr>
-        `;
-      })
-      .join('');
-
+    tbodyEl.innerHTML = buildDesignRowsHtml(designsCache);
     syncSelectionHeader();
   };
 
-  const loadDesigns = async () => {
-    const params = new URLSearchParams({ app: 'board_app_one' });
-    if (activeCanvas) params.set('canvas', activeCanvas);
-    if (activeVisibility !== 'all') params.set('visibility', activeVisibility);
-    if (searchQuery) params.set('search', searchQuery);
+  const scrollController = setupInfiniteScroll({
+    hasMore: () => hasMore,
+    loadingText: i18n.t('common.loading'),
+    onLoadMore: async () => {
+      await loadDesigns(false);
+    },
+    root: scrollableEl,
+    sentinel: sentinelEl,
+  });
+
+  const loadDesigns = async (reset = true) => {
+    const currentSeq = reset ? ++requestSeq : requestSeq;
+    const reqOffset = reset ? 0 : designsCache.length;
+    if (reset) {
+      hasMore = false;
+    }
+    const params = new URLSearchParams({
+      app: 'board_app_one',
+      limit: String(DESIGNS_PAGE_SIZE),
+      offset: String(reqOffset),
+    });
+    if (activeSearchQuery) {
+      params.set('search', activeSearchQuery);
+    }
 
     try {
       const res = await getApi<{
         appBaseUrl?: string;
-        canvases?: AdminDesignCanvasOption[];
         designs?: AdminDesignItem[];
+        hasMore?: boolean;
         ok?: boolean;
-        summary?: AdminDesignsSummary;
       }>(`/api/admin/designs?${params.toString()}`);
+
+      if (currentSeq !== requestSeq) return;
 
       if (res.ok && Array.isArray(res.designs)) {
         appBaseUrl = res.appBaseUrl || '';
-        canvasesCache = Array.isArray(res.canvases) ? res.canvases : [];
-        designsCache = res.designs;
-        if (res.summary) {
-          summaryState = res.summary;
+        if (reset) {
+          designsCache = res.designs;
+          if (selectedUuid && !designsCache.some((d) => d.uuid === selectedUuid)) {
+            selectedUuid = null;
+          }
+          renderRows();
+          hasMore = Boolean(res.hasMore);
+        } else {
+          const seen = new Set(designsCache.map((d) => d.uuid));
+          const incoming = res.designs.filter((d) => !seen.has(d.uuid));
+          if (incoming.length > 0) {
+            designsCache.push(...incoming);
+            tbodyEl?.insertAdjacentHTML('beforeend', buildDesignRowsHtml(incoming));
+          }
+          hasMore = Boolean(res.hasMore) && incoming.length > 0;
         }
-        if (selectedUuid && !designsCache.some((d) => d.uuid === selectedUuid)) {
-          selectedUuid = null;
-        }
-        syncCanvasFilterOptions();
-        renderSummary();
-        renderRows();
       } else {
+        hasMore = false;
         toast.error(i18n.t('admin.designs.load_error'));
       }
     } catch {
+      if (currentSeq !== requestSeq) return;
+      hasMore = false;
       toast.error(i18n.t('admin.designs.load_error'));
     }
+    scrollController.refresh();
   };
 
   const openDesignDetailsModal = (design: AdminDesignItem) => {
@@ -661,30 +656,50 @@ async function createDesignsView(): Promise<HTMLElement> {
     });
   };
 
-  searchInput?.addEventListener('input', () => {
-    const value = searchInput.value.trim();
-    if (searchTimer) {
-      clearTimeout(searchTimer);
+  btnToggleSearch?.addEventListener('click', (e) => {
+    e.preventDefault();
+    if (!searchToolbar) return;
+    const isClosed = searchToolbar.classList.contains('is-hidden');
+    searchToolbar.classList.toggle('is-hidden', !isClosed);
+    if (isClosed && searchInput) {
+      setTimeout(() => searchInput.focus(), 50);
     }
-    searchTimer = setTimeout(() => {
-      searchQuery = value;
-      void loadDesigns();
+  });
+
+  const hideSearchToolbar = () => {
+    if (!searchToolbar) return;
+    searchToolbar.classList.add('is-hidden');
+    if (searchInput && searchInput.value) {
+      searchInput.value = '';
+      btnClearSearch?.classList.add('is-hidden');
+      activeSearchQuery = '';
+      void loadDesigns(true);
+    }
+  };
+
+  btnClearSearch?.addEventListener('click', (e) => {
+    e.preventDefault();
+    if (searchInput) {
+      searchInput.value = '';
+      btnClearSearch.classList.add('is-hidden');
+      activeSearchQuery = '';
+      void loadDesigns(true);
+      searchInput.focus();
+    }
+  });
+
+  searchInput?.addEventListener('input', () => {
+    const query = searchInput.value.trim();
+    if (btnClearSearch) {
+      btnClearSearch.classList.toggle('is-hidden', query.length === 0);
+    }
+    if (searchDebounceTimer) {
+      clearTimeout(searchDebounceTimer);
+    }
+    searchDebounceTimer = setTimeout(() => {
+      activeSearchQuery = query;
+      void loadDesigns(true);
     }, 250);
-  });
-
-  canvasSelect?.addEventListener('change', () => {
-    activeCanvas = canvasSelect.value;
-    void loadDesigns();
-  });
-
-  visibilityTabs.forEach((tab) => {
-    tab.addEventListener('click', () => {
-      const nextFilter = (tab.getAttribute('data-visibility-filter') || 'all') as DesignVisibilityFilter;
-      if (nextFilter === activeVisibility) return;
-      activeVisibility = nextFilter;
-      visibilityTabs.forEach((btn) => btn.classList.toggle('is-active', btn === tab));
-      void loadDesigns();
-    });
   });
 
   tbodyEl?.addEventListener('click', (e: MouseEvent) => {
@@ -693,7 +708,7 @@ async function createDesignsView(): Promise<HTMLElement> {
     const uuid = row.getAttribute('data-design-uuid');
     if (!uuid) return;
     selectedUuid = selectedUuid === uuid ? null : uuid;
-    renderRows();
+    syncSelectedRowClasses();
   });
 
   const handleDocumentKeyDown = (e: KeyboardEvent) => {
@@ -701,17 +716,36 @@ async function createDesignsView(): Promise<HTMLElement> {
       document.removeEventListener('keydown', handleDocumentKeyDown);
       return;
     }
-    if (e.key === 'Escape' && selectedUuid !== null) {
-      selectedUuid = null;
-      renderRows();
+    if (e.key === 'Escape') {
+      if (selectedUuid !== null) {
+        selectedUuid = null;
+        syncSelectedRowClasses();
+      } else if (searchToolbar && !searchToolbar.classList.contains('is-hidden')) {
+        hideSearchToolbar();
+      }
     }
   };
   document.addEventListener('keydown', handleDocumentKeyDown);
+
+  registerViewCleanup(container, () => {
+    scrollController.destroy();
+    if (searchDebounceTimer) {
+      clearTimeout(searchDebounceTimer);
+      searchDebounceTimer = null;
+    }
+    document.removeEventListener('keydown', handleDocumentKeyDown);
+  });
 
   btnDetailsSelected?.addEventListener('click', () => {
     const selected = getSelectedDesign();
     if (!selected) return;
     openDesignDetailsModal(selected);
+  });
+
+  btnReportsSelected?.addEventListener('click', () => {
+    const selected = getSelectedDesign();
+    if (!selected) return;
+    navigate(`/designs/${encodeURIComponent(selected.uuid)}/reports`);
   });
 
   btnVisibilitySelected?.addEventListener('click', () => {

@@ -32,6 +32,22 @@ let cachedConfig: TurnstileConfig | null = null;
 let widgetId: string | null = null;
 let currentToken: string | null = null;
 let pendingResolvers: Array<(token: string) => void> = [];
+let turnstileScriptAppended = false;
+
+function ensureTurnstileScriptLoaded(): void {
+  if (typeof document === 'undefined' || window.turnstile || turnstileScriptAppended) {
+    return;
+  }
+  turnstileScriptAppended = true;
+  if (document.querySelector('script[src*="challenges.cloudflare.com/turnstile"]')) {
+    return;
+  }
+  const script = document.createElement('script');
+  script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+  script.async = true;
+  script.defer = true;
+  document.head.appendChild(script);
+}
 
 async function fetchTurnstileConfig(): Promise<TurnstileConfig> {
   if (cachedConfig) {
@@ -92,6 +108,7 @@ async function initInvisibleTurnstile(): Promise<void> {
     return;
   }
 
+  ensureTurnstileScriptLoaded();
   const apiReady = await waitForTurnstileApi();
   if (!apiReady || !window.turnstile) {
     console.warn('[Turnstile] Cloudflare Turnstile API script not loaded or blocked.');

@@ -1,26 +1,15 @@
 import type {
   CanvasDrawerHandlers,
   CanvasDrawerState,
+  CanvasPlacementPublic,
+  CanvasSummary,
   CanvasType,
   PlaceDrawerHandlers,
   PlaceDrawerState,
   SecretPixelDrawerHandlers,
   SecretPixelDrawerState,
 } from '../types/canvas.types.js';
-import { createCanvasView } from '../views/canvas.view.js';
-import { createCheckoutView } from '../views/checkout.view.js';
-import { createForgotPasswordView, createLoginView, createRegisterView, createResetPasswordView } from '../views/auth.view.js';
 import { createHomeView } from '../views/home.view.js';
-import { createPricingView } from '../views/pricing.view.js';
-import { createPublicationsView } from '../views/publications.view.js';
-import {
-  createSettingsAccessibilityView,
-  createSettingsAccountView,
-  createSettingsBillingView,
-  createSettingsGuestView,
-  createSettingsPurchasesView,
-  createSettingsSecurityView,
-} from '../views/settings.view.js';
 import { currentUser, fetchCurrentUser, getCachedPreferences, onAuthChange } from '../services/api.service.js';
 import { escapeHtml, runViewCleanups, setupDropdown, setupSheetDragToDismiss, type DropdownController } from '../utils/dom.util.js';
 import { finishNavigationProgress, startNavigationProgress } from '../services/navigation-progress.service.js';
@@ -33,12 +22,27 @@ import { setToastPreferences } from '../services/toast.service.js';
 import { setupUserMenu } from './layout-user-menu.component.js';
 import { themeService } from '../services/theme.service.js';
 
+declare global {
+  interface Window {
+    __INITIAL_CANVAS_META__?: {
+      canvas?: CanvasSummary;
+      lang?: string;
+      placements?: CanvasPlacementPublic[];
+      uuid?: string;
+    } | null;
+    __INITIAL_NOT_FOUND__?: boolean;
+  }
+}
+
 interface RouteConfig {
   canvasUuid?: string;
+  isNotFound?: boolean;
   path: string;
   railId: 'help' | 'home' | 'login' | 'publications' | 'settings';
   titleKey: string;
 }
+
+const VALID_CANVAS_ROUTE_UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const ROUTES: Record<string, RouteConfig> = {
   '/': { path: '/', railId: 'home', titleKey: 'seo.home_title' },
@@ -70,8 +74,13 @@ class LayoutNavController {
   private activeAuthViewEl: HTMLElement | null = null;
   private appLayoutEl: HTMLElement | null = null;
   private canvasDrawerHandlers: CanvasDrawerHandlers | null = null;
+  private readonly canvasDrawerRenderers: Record<CanvasType, (panelEl: HTMLElement) => void> = {
+    logo: (panelEl) => this.syncLogoDrawerPanel(panelEl),
+    place: (panelEl) => this.syncPlaceDrawerPanel(panelEl),
+    secret: (panelEl) => this.syncSecretDrawerPanel(panelEl),
+  };
   private canvasDrawerState: CanvasDrawerState | null = null;
-  private canvasMode: CanvasType = 'logo';
+  private canvasMode: CanvasType | null = null;
   private collapseBtn: HTMLElement | null = null;
   private currentDrawerMode: 'canvas' | 'general' | 'help' | 'settings' = 'general';
   private currentPath: string = '';
@@ -120,14 +129,34 @@ class LayoutNavController {
       }
     });
 
-    try {
-      const meRes = await fetchCurrentUser();
-      if (currentUser && meRes.preferences) {
-        this.applyUserPreferences(meRes.preferences);
-      }
-    } catch {}
+    const initialPrefs = getCachedPreferences();
+    if (currentUser && initialPrefs) {
+      this.applyUserPreferences(initialPrefs);
+    }
 
-    await this.navigate(window.location.pathname + window.location.search, false);
+    if (typeof window !== 'undefined' && window.__INITIAL_SESSION__ !== undefined) {
+      await this.navigate(window.location.pathname + window.location.search, false);
+      if (currentUser) {
+        setTimeout(() => {
+          void fetchCurrentUser()
+            .then((meRes) => {
+              if (currentUser && meRes.preferences) {
+                this.applyUserPreferences(meRes.preferences);
+              }
+            })
+            .catch(() => {});
+        }, 1500);
+      }
+    } else {
+      try {
+        const meRes = await fetchCurrentUser();
+        if (currentUser && meRes.preferences) {
+          this.applyUserPreferences(meRes.preferences);
+        }
+      } catch {}
+
+      await this.navigate(window.location.pathname + window.location.search, false);
+    }
 
     i18n.onLanguageChange(() => {
       this.renderDrawerContent();
@@ -171,14 +200,28 @@ class LayoutNavController {
     const clean = (cleanPath || '/').replace(/\/+$/, '') || '/';
     const canvasMatch = clean.match(/^\/c\/([^/]+)$/);
     if (canvasMatch) {
+      const candidateUuid = decodeURIComponent(canvasMatch[1]);
+      if (VALID_CANVAS_ROUTE_UUID_REGEX.test(candidateUuid)) {
+        return {
+          canvasUuid: candidateUuid,
+          path: clean,
+          railId: 'home',
+          titleKey: 'seo.canvas_title',
+        };
+      }
       return {
-        canvasUuid: decodeURIComponent(canvasMatch[1]),
+        isNotFound: true,
         path: clean,
         railId: 'home',
-        titleKey: 'seo.canvas_title',
+        titleKey: 'seo.not_found_title',
       };
     }
-    return ROUTES[clean] || ROUTES['/'];
+    return ROUTES[clean] || {
+      isNotFound: true,
+      path: clean,
+      railId: 'home',
+      titleKey: 'seo.not_found_title',
+    };
   }
 
   private isAuthRoute(path: string): boolean {
@@ -221,7 +264,7 @@ class LayoutNavController {
         drawerBackdrop?.style.removeProperty('background-color');
         drawerBackdrop?.style.removeProperty('opacity');
         drawerBackdrop?.style.removeProperty('transition');
-        if (document.querySelectorAll('.component-menu-backdrop.is-open, .dropdown-backdrop.is-open, .modal-backdrop.is-open').length === 0) {
+        if (document.querySelectorAll('.component-menu-backdrop.is-open, .component-modal-backdrop.is-open').length === 0) {
           document.body.classList.remove('dropdown-open');
         }
       }
@@ -319,6 +362,9 @@ class LayoutNavController {
     }
 
     let cleanPath = (strippedPath || '/').replace(/\/+$/, '') || '/';
+    if (cleanPath === '/account') {
+      cleanPath = '/settings/account';
+    }
     if (cleanPath === '/settings') {
       cleanPath = currentUser ? '/settings/account' : '/settings/guest';
     }
@@ -339,7 +385,13 @@ class LayoutNavController {
       cleanPath = '/login';
     }
 
-    const targetRoute = this.resolveRoute(cleanPath);
+    const initialNotFound = typeof window !== 'undefined' && Boolean(window.__INITIAL_NOT_FOUND__);
+    if (typeof window !== 'undefined' && window.__INITIAL_NOT_FOUND__) {
+      window.__INITIAL_NOT_FOUND__ = false;
+    }
+
+    const baseRoute = this.resolveRoute(cleanPath);
+    const targetRoute: RouteConfig = initialNotFound ? { ...baseRoute, isNotFound: true } : baseRoute;
 
     const localizedTarget = i18n.localizePath(targetRoute.path, i18n.getLanguage());
     const fullTarget = rawSearch ? `${localizedTarget}?${rawSearch}` : localizedTarget;
@@ -379,19 +431,49 @@ class LayoutNavController {
       }
       this.currentPath = targetRoute.path;
 
-      if (this.currentPath.startsWith('/c/')) {
+      if (this.currentPath.startsWith('/c/') && !targetRoute.isNotFound) {
         this.currentDrawerMode = 'canvas';
+        this.canvasDrawerState = null;
+        this.secretDrawerState = null;
+        this.placeDrawerState = null;
+        const preloadedCanvas = typeof window !== 'undefined' ? window.__INITIAL_CANVAS_META__?.canvas : null;
+        const preloadedUuid = typeof window !== 'undefined' ? window.__INITIAL_CANVAS_META__?.uuid : undefined;
+        if (preloadedCanvas && preloadedUuid === targetRoute.canvasUuid && preloadedCanvas.canvas_type) {
+          this.canvasMode = preloadedCanvas.canvas_type;
+          this.isCanvasClosed = Boolean(preloadedCanvas.is_closed);
+        } else {
+          this.canvasMode = null;
+          this.isCanvasClosed = false;
+        }
       } else if (this.currentPath.startsWith('/help')) {
         this.canvasDrawerHandlers = null;
         this.canvasDrawerState = null;
+        this.secretDrawerHandlers = null;
+        this.secretDrawerState = null;
+        this.placeDrawerHandlers = null;
+        this.placeDrawerState = null;
+        this.canvasMode = null;
+        this.isCanvasClosed = false;
         this.currentDrawerMode = 'help';
       } else if (this.currentPath.startsWith('/settings')) {
         this.canvasDrawerHandlers = null;
         this.canvasDrawerState = null;
+        this.secretDrawerHandlers = null;
+        this.secretDrawerState = null;
+        this.placeDrawerHandlers = null;
+        this.placeDrawerState = null;
+        this.canvasMode = null;
+        this.isCanvasClosed = false;
         this.currentDrawerMode = 'settings';
       } else {
         this.canvasDrawerHandlers = null;
         this.canvasDrawerState = null;
+        this.secretDrawerHandlers = null;
+        this.secretDrawerState = null;
+        this.placeDrawerHandlers = null;
+        this.placeDrawerState = null;
+        this.canvasMode = null;
+        this.isCanvasClosed = false;
         this.currentDrawerMode = 'general';
       }
 
@@ -414,12 +496,16 @@ class LayoutNavController {
 
         let authView: HTMLElement | null = null;
         if (targetRoute.path === '/login') {
+          const { createLoginView } = await import('../views/auth.view.js');
           authView = await createLoginView((p) => this.navigate(p));
         } else if (targetRoute.path === '/register') {
+          const { createRegisterView } = await import('../views/auth.view.js');
           authView = await createRegisterView((p) => this.navigate(p));
         } else if (targetRoute.path === '/forgot-password') {
+          const { createForgotPasswordView } = await import('../views/auth.view.js');
           authView = await createForgotPasswordView((p) => this.navigate(p));
         } else if (targetRoute.path === '/reset-password') {
+          const { createResetPasswordView } = await import('../views/auth.view.js');
           authView = await createResetPasswordView((p) => this.navigate(p));
         }
 
@@ -451,29 +537,42 @@ class LayoutNavController {
           runViewCleanups(this.viewContainerEl);
           this.viewContainerEl.innerHTML = '';
           let nextView: HTMLElement | null = null;
-          if (targetRoute.path === '/') {
+          if (targetRoute.isNotFound) {
+            const { createNotFoundView } = await import('../views/not-found.view.js');
+            nextView = await createNotFoundView((p) => this.navigate(p));
+          } else if (targetRoute.path === '/') {
             nextView = await createHomeView((p) => this.navigate(p));
           } else if (targetRoute.path === '/publications') {
+            const { createPublicationsView } = await import('../views/publications.view.js');
             nextView = await createPublicationsView((p) => this.navigate(p));
           } else if (targetRoute.canvasUuid) {
+            const { createCanvasView } = await import('../views/canvas.view.js');
             nextView = await createCanvasView(targetRoute.canvasUuid, (p) => this.navigate(p));
           } else if (targetRoute.path.startsWith('/settings')) {
             if (targetRoute.path === '/settings/account') {
+              const { createSettingsAccountView } = await import('../views/settings.view.js');
               nextView = await createSettingsAccountView((p) => this.navigate(p));
             } else if (targetRoute.path === '/settings/security') {
+              const { createSettingsSecurityView } = await import('../views/settings.view.js');
               nextView = await createSettingsSecurityView((p) => this.navigate(p));
             } else if (targetRoute.path === '/settings/accessibility') {
+              const { createSettingsAccessibilityView } = await import('../views/settings.view.js');
               nextView = await createSettingsAccessibilityView((p) => this.navigate(p));
             } else if (targetRoute.path === '/settings/billing') {
+              const { createSettingsBillingView } = await import('../views/settings.view.js');
               nextView = await createSettingsBillingView((p, h, f) => this.navigate(p, h, f));
             } else if (targetRoute.path === '/settings/purchases') {
+              const { createSettingsPurchasesView } = await import('../views/settings.view.js');
               nextView = await createSettingsPurchasesView((p) => this.navigate(p));
             } else if (targetRoute.path === '/settings/guest') {
+              const { createSettingsGuestView } = await import('../views/settings.view.js');
               nextView = await createSettingsGuestView((p) => this.navigate(p));
             }
           } else if (targetRoute.path === '/pricing') {
+            const { createPricingView } = await import('../views/pricing.view.js');
             nextView = await createPricingView((p) => this.navigate(p));
           } else if (targetRoute.path === '/checkout') {
+            const { createCheckoutView } = await import('../views/checkout.view.js');
             nextView = await createCheckoutView((p) => this.navigate(p));
           } else if (targetRoute.path.startsWith('/help')) {
             let section: HelpSection = 'terms';
@@ -534,23 +633,15 @@ class LayoutNavController {
     this.placeDrawerHandlers = handlers;
   }
 
-  public setCanvasMode(mode: CanvasType): void {
+  public setCanvasMode(mode: CanvasType | null): void {
     this.canvasMode = mode;
     if (!this.drawerBodyEl || this.currentDrawerMode !== 'canvas') return;
-    const uploadBtn = this.drawerBodyEl.querySelector<HTMLButtonElement>('[data-ref="btn-canvas-upload-file"]');
-    if (uploadBtn) {
-      uploadBtn.classList.toggle('is-hidden', this.isCanvasClosed || this.canvasMode !== 'logo');
-    }
     this.syncCanvasDrawerPanel();
   }
 
   public setCanvasClosed(closed: boolean): void {
     this.isCanvasClosed = closed;
     if (!this.drawerBodyEl || this.currentDrawerMode !== 'canvas') return;
-    const uploadBtn = this.drawerBodyEl.querySelector<HTMLButtonElement>('[data-ref="btn-canvas-upload-file"]');
-    if (uploadBtn) {
-      uploadBtn.classList.toggle('is-hidden', this.isCanvasClosed || this.canvasMode !== 'logo');
-    }
     this.syncCanvasDrawerPanel();
   }
 
@@ -646,9 +737,7 @@ class LayoutNavController {
     const maxLen = Math.max(1, state.maxMessageLength || 500);
 
     let warningText = '';
-    if (!state.hasSecretImage) {
-      warningText = t('canvas.secret_no_image_error');
-    } else if (state.isOccupied) {
+    if (state.isOccupied) {
       warningText = t('canvas.secret_pixel_occupied');
     } else if (state.message.trim().length > maxLen) {
       warningText = t('canvas.secret_message_too_long', { max: maxLen.toLocaleString() });
@@ -694,22 +783,22 @@ class LayoutNavController {
           </label>
           <div class="component-drawer__field" data-ref="secret-country-field">
             <span class="component-drawer__field-label">${escapeHtml(t('canvas.secret_country_label'))}</span>
-            <div class="component-dropdown component-dropdown--full dropdown-wrapper" data-ref="dropdown-wrapper-secret-country">
-              <button type="button" class="component-dropdown__trigger dropdown-trigger" data-ref="btn-trigger-secret-country" aria-label="${escapeHtml(t('canvas.secret_country_label'))}">
-                <div class="component-dropdown__trigger-left dropdown-trigger__left">
-                  <svg class="component-icon component-dropdown__trigger-icon dropdown-trigger__icon" aria-hidden="true"><use href="/icons.svg#language"></use></svg>
-                  <span class="component-dropdown__trigger-text dropdown-trigger__text" data-ref="secret-country-selected-text">${escapeHtml(activeCountryLabel)}</span>
+            <div class="component-dropdown component-dropdown--full" data-ref="dropdown-wrapper-secret-country">
+              <button type="button" class="component-dropdown__trigger" data-ref="btn-trigger-secret-country" aria-label="${escapeHtml(t('canvas.secret_country_label'))}">
+                <div class="component-dropdown__trigger-left">
+                  <svg class="component-icon component-dropdown__trigger-icon" aria-hidden="true"><use href="/icons.svg#language"></use></svg>
+                  <span class="component-dropdown__trigger-text" data-ref="secret-country-selected-text">${escapeHtml(activeCountryLabel)}</span>
                 </div>
-                <svg class="component-icon component-dropdown__trigger-chevron dropdown-trigger__chevron" aria-hidden="true"><use href="/icons.svg#expand_more"></use></svg>
+                <svg class="component-icon component-dropdown__trigger-chevron" aria-hidden="true"><use href="/icons.svg#expand_more"></use></svg>
               </button>
-              <div class="component-menu-backdrop dropdown-backdrop" data-ref="dropdown-backdrop-secret-country">
-                <div class="component-menu component-menu--dropdown component-menu--dropdown-up component-menu--w-full component-menu--h-auto menu-panel menu-panel--dropdown menu-panel--w-full menu-panel--h-auto" data-ref="dropdown-menu-secret-country">
-                  <div class="component-menu__search menu-panel__search" data-ref="search-wrapper-secret-country">
-                    <svg class="component-icon component-menu__search-icon menu-panel__search-icon" aria-hidden="true"><use href="/icons.svg#search"></use></svg>
-                    <input class="component-menu__search-input menu-panel__search-input" data-ref="input-search-secret-country" placeholder="${escapeHtml(t('canvas.secret_country_search'))}" type="text" maxlength="50" autocomplete="off" />
+              <div class="component-menu-backdrop" data-ref="dropdown-backdrop-secret-country">
+                <div class="component-menu component-menu--dropdown component-menu--dropdown-up component-menu--w-full component-menu--h-auto" data-ref="dropdown-menu-secret-country">
+                  <div class="component-menu__search" data-ref="search-wrapper-secret-country">
+                    <svg class="component-icon component-menu__search-icon" aria-hidden="true"><use href="/icons.svg#search"></use></svg>
+                    <input class="component-menu__search-input" data-ref="input-search-secret-country" placeholder="${escapeHtml(t('canvas.secret_country_search'))}" type="text" maxlength="50" autocomplete="off" />
                   </div>
-                  <div class="component-menu__list component-menu__list--scrollable menu-panel__list menu-panel__list--scrollable" data-ref="list-secret-countries"></div>
-                  <div class="component-menu__empty menu-panel__empty is-hidden" data-ref="empty-secret-countries">${escapeHtml(t('canvas.secret_country_empty'))}</div>
+                  <div class="component-menu__list component-menu__list--scrollable" data-ref="list-secret-countries"></div>
+                  <div class="component-menu__empty is-hidden" data-ref="empty-secret-countries">${escapeHtml(t('canvas.secret_country_empty'))}</div>
                 </div>
               </div>
             </div>
@@ -769,9 +858,9 @@ class LayoutNavController {
               ? `<span class="component-menu__item-code">${escapeHtml(opt.code)}</span>`
               : '';
             return `
-              <button type="button" class="component-menu__item menu-item${isActive ? ' is-active' : ''}" data-value="${escapeHtml(opt.code)}">
-                <svg class="component-icon component-menu__item-icon menu-item__icon" aria-hidden="true"><use href="/icons.svg#language"></use></svg>
-                <span class="component-menu__item-text menu-item__text">${escapeHtml(opt.name)}</span>
+              <button type="button" class="component-menu__item component-menu__item${isActive ? ' is-active' : ''}" data-value="${escapeHtml(opt.code)}">
+                <svg class="component-icon component-menu__item-icon" aria-hidden="true"><use href="/icons.svg#language"></use></svg>
+                <span class="component-menu__item-text">${escapeHtml(opt.name)}</span>
                 ${codeBadgeHtml}
               </button>
             `;
@@ -901,21 +990,77 @@ class LayoutNavController {
     const panelEl = this.drawerBodyEl.querySelector<HTMLElement>('[data-ref="drawer-canvas-placement-panel"]');
     if (!panelEl) return;
 
-    if (this.canvasMode === 'secret') {
-      this.syncSecretDrawerPanel(panelEl);
+    if (!this.canvasMode) {
+      if (this.secretCountryDropdown) {
+        this.secretCountryDropdown.destroy();
+        this.secretCountryDropdown = null;
+      }
+      panelEl.innerHTML = '';
+      panelEl.removeAttribute('data-canvas-mode');
       return;
     }
-    if (this.canvasMode === 'place') {
-      this.syncPlaceDrawerPanel(panelEl);
-      return;
+
+    if (panelEl.getAttribute('data-canvas-mode') !== this.canvasMode) {
+      if (this.secretCountryDropdown) {
+        this.secretCountryDropdown.destroy();
+        this.secretCountryDropdown = null;
+      }
+      panelEl.innerHTML = '';
+      panelEl.setAttribute('data-canvas-mode', this.canvasMode);
     }
+
+    const renderer = this.canvasDrawerRenderers[this.canvasMode];
+    renderer(panelEl);
+  }
+
+  private syncLogoDrawerPanel(panelEl: HTMLElement): void {
+    let logoRootEl = panelEl.querySelector<HTMLElement>('[data-ref="drawer-logo-root"]');
+    if (!logoRootEl) {
+      panelEl.innerHTML = `
+        <div class="component-drawer__fields" data-ref="drawer-logo-root">
+          <input type="file" accept=".png,.svg,image/png,image/svg+xml" class="is-hidden" data-ref="input-canvas-file" />
+          <button type="button" class="component-menu__item component-menu__item--bordered" data-ref="btn-canvas-upload-file">
+            <div class="component-menu__item-icon">
+              <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#upload_file"></use></svg>
+            </div>
+            <span class="component-menu__item-text">${escapeHtml(t('canvas.upload_file'))}</span>
+          </button>
+          <div class="component-drawer__fields" data-ref="drawer-logo-content"></div>
+        </div>
+      `;
+      renderIcons(panelEl);
+      logoRootEl = panelEl.querySelector<HTMLElement>('[data-ref="drawer-logo-root"]');
+
+      const fileInput = panelEl.querySelector<HTMLInputElement>('[data-ref="input-canvas-file"]');
+      const uploadBtn = panelEl.querySelector<HTMLButtonElement>('[data-ref="btn-canvas-upload-file"]');
+
+      uploadBtn?.addEventListener('click', () => {
+        fileInput?.click();
+      });
+
+      fileInput?.addEventListener('change', () => {
+        const selectedFile = fileInput.files?.[0];
+        if (selectedFile) {
+          this.canvasDrawerHandlers?.onFileSelected(selectedFile);
+        }
+        fileInput.value = '';
+      });
+    }
+
+    const uploadBtn = logoRootEl?.querySelector<HTMLButtonElement>('[data-ref="btn-canvas-upload-file"]');
+    if (uploadBtn) {
+      uploadBtn.classList.toggle('is-hidden', this.isCanvasClosed);
+    }
+
+    const contentEl = logoRootEl?.querySelector<HTMLElement>('[data-ref="drawer-logo-content"]');
+    if (!contentEl) return;
 
     const state = this.canvasDrawerState;
     if (!state) {
       if (this.isCanvasClosed) {
-        panelEl.innerHTML = `<p class="component-drawer__hint" data-ref="drawer-canvas-closed-notice">${escapeHtml(t('canvas.closed_drawer_notice'))}</p>`;
+        contentEl.innerHTML = `<p class="component-drawer__hint" data-ref="drawer-canvas-closed-notice">${escapeHtml(t('canvas.closed_drawer_notice'))}</p>`;
       } else {
-        panelEl.innerHTML = `<p class="component-drawer__hint" data-ref="drawer-canvas-hint">${escapeHtml(t('canvas.upload_hint'))}</p>`;
+        contentEl.innerHTML = `<p class="component-drawer__hint" data-ref="drawer-canvas-hint">${escapeHtml(t('canvas.upload_hint'))}</p>`;
       }
       return;
     }
@@ -933,9 +1078,9 @@ class LayoutNavController {
       warningText = t('canvas.invalid_link_error');
     }
 
-    const hasPanelForm = Boolean(panelEl.querySelector('[data-ref="drawer-canvas-meta-list"]'));
+    const hasPanelForm = Boolean(contentEl.querySelector('[data-ref="drawer-canvas-meta-list"]'));
     if (!hasPanelForm) {
-      panelEl.innerHTML = `
+      contentEl.innerHTML = `
         <div class="component-drawer__filename" data-ref="drawer-canvas-filename"></div>
         <div class="component-drawer__meta-list" data-ref="drawer-canvas-meta-list">
           <div class="component-drawer__meta-row">
@@ -964,6 +1109,23 @@ class LayoutNavController {
           </div>
         </div>
         <div class="component-drawer__fields" data-ref="drawer-canvas-fields">
+          <div class="component-drawer__field" data-ref="drawer-canvas-bg-field">
+            <div class="component-drawer__field-head">
+              <span class="component-drawer__field-label">${escapeHtml(t('canvas.bg_color_label'))}</span>
+              <span class="component-drawer__color-hex" data-ref="drawer-canvas-bg-hex"></span>
+            </div>
+            <div class="component-drawer__color-row" data-ref="drawer-canvas-bg-swatches">
+              <button type="button" class="component-color-swatch" data-ref="btn-canvas-bg-swatch" data-bg-color="#FFFFFF" style="background-color:#FFFFFF;" aria-label="${escapeHtml(t('canvas.bg_color_swatch_label', { color: '#FFFFFF' }))}"></button>
+              <button type="button" class="component-color-swatch" data-ref="btn-canvas-bg-swatch" data-bg-color="#111827" style="background-color:#111827;" aria-label="${escapeHtml(t('canvas.bg_color_swatch_label', { color: '#111827' }))}"></button>
+              <button type="button" class="component-color-swatch" data-ref="btn-canvas-bg-swatch" data-bg-color="#F3F4F6" style="background-color:#F3F4F6;" aria-label="${escapeHtml(t('canvas.bg_color_swatch_label', { color: '#F3F4F6' }))}"></button>
+              <button type="button" class="component-color-swatch" data-ref="btn-canvas-bg-swatch" data-bg-color="#FEF3C7" style="background-color:#FEF3C7;" aria-label="${escapeHtml(t('canvas.bg_color_swatch_label', { color: '#FEF3C7' }))}"></button>
+              <button type="button" class="component-color-swatch" data-ref="btn-canvas-bg-swatch" data-bg-color="#DBEAFE" style="background-color:#DBEAFE;" aria-label="${escapeHtml(t('canvas.bg_color_swatch_label', { color: '#DBEAFE' }))}"></button>
+              <button type="button" class="component-color-swatch" data-ref="btn-canvas-bg-swatch" data-bg-color="#FCE7F3" style="background-color:#FCE7F3;" aria-label="${escapeHtml(t('canvas.bg_color_swatch_label', { color: '#FCE7F3' }))}"></button>
+              <label class="component-color-swatch component-color-swatch--picker" data-ref="btn-canvas-bg-picker-wrap" data-tooltip="${escapeHtml(t('canvas.bg_color_custom'))}">
+                <input type="color" class="component-color-swatch__input" data-ref="input-canvas-bg-color" value="#FFFFFF" aria-label="${escapeHtml(t('canvas.bg_color_custom'))}" />
+              </label>
+            </div>
+          </div>
           <label class="component-drawer__field">
             <span class="component-drawer__field-label">${escapeHtml(t('canvas.title_label'))}</span>
             <input type="text" class="component-drawer__input" data-ref="input-canvas-title" maxlength="120" placeholder="${escapeHtml(t('canvas.title_placeholder'))}" />
@@ -985,8 +1147,24 @@ class LayoutNavController {
         </div>
       `;
 
-      const titleInputEl = panelEl.querySelector<HTMLInputElement>('[data-ref="input-canvas-title"]');
-      const linkInputEl = panelEl.querySelector<HTMLInputElement>('[data-ref="input-canvas-link"]');
+      const titleInputEl = contentEl.querySelector<HTMLInputElement>('[data-ref="input-canvas-title"]');
+      const linkInputEl = contentEl.querySelector<HTMLInputElement>('[data-ref="input-canvas-link"]');
+      const bgSwatchesWrapEl = contentEl.querySelector<HTMLElement>('[data-ref="drawer-canvas-bg-swatches"]');
+      const bgColorInputEl = contentEl.querySelector<HTMLInputElement>('[data-ref="input-canvas-bg-color"]');
+
+      bgSwatchesWrapEl?.addEventListener('click', (e: MouseEvent) => {
+        const swatch = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-ref="btn-canvas-bg-swatch"]');
+        const color = swatch?.getAttribute('data-bg-color');
+        if (color) {
+          this.canvasDrawerHandlers?.onBackgroundColorChange(color);
+        }
+      });
+
+      bgColorInputEl?.addEventListener('input', () => {
+        if (bgColorInputEl.value) {
+          this.canvasDrawerHandlers?.onBackgroundColorChange(bgColorInputEl.value);
+        }
+      });
 
       const emitMetadata = () => {
         this.canvasDrawerHandlers?.onMetadataChange({
@@ -998,7 +1176,7 @@ class LayoutNavController {
       titleInputEl?.addEventListener('input', emitMetadata);
       linkInputEl?.addEventListener('input', emitMetadata);
 
-      const buyBtn = panelEl.querySelector<HTMLButtonElement>('[data-ref="btn-canvas-buy-space"]');
+      const buyBtn = contentEl.querySelector<HTMLButtonElement>('[data-ref="btn-canvas-buy-space"]');
       buyBtn?.addEventListener('click', () => {
         if (window.innerWidth <= 768) {
           this.setDrawerOpen(false);
@@ -1006,26 +1184,45 @@ class LayoutNavController {
         this.canvasDrawerHandlers?.onBuySpace();
       });
 
-      const clearBtn = panelEl.querySelector<HTMLButtonElement>('[data-ref="btn-canvas-clear-placement"]');
+      const clearBtn = contentEl.querySelector<HTMLButtonElement>('[data-ref="btn-canvas-clear-placement"]');
       clearBtn?.addEventListener('click', () => {
         this.canvasDrawerHandlers?.onClearPlacement();
       });
     }
 
-    const fileNameEl = panelEl.querySelector<HTMLElement>('[data-ref="drawer-canvas-filename"]');
-    const sizeValEl = panelEl.querySelector<HTMLElement>('[data-ref="drawer-canvas-size-val"]');
-    const posValEl = panelEl.querySelector<HTMLElement>('[data-ref="drawer-canvas-pos-val"]');
-    const pixelsValEl = panelEl.querySelector<HTMLElement>('[data-ref="drawer-canvas-pixels-val"]');
-    const unitValEl = panelEl.querySelector<HTMLElement>('[data-ref="drawer-canvas-unit-val"]');
-    const discountRowEl = panelEl.querySelector<HTMLElement>('[data-ref="drawer-canvas-discount-row"]');
-    const discountLabelEl = panelEl.querySelector<HTMLElement>('[data-ref="drawer-canvas-discount-label"]');
-    const discountBadgeEl = panelEl.querySelector<HTMLElement>('[data-ref="drawer-canvas-discount-badge"]');
-    const priceValEl = panelEl.querySelector<HTMLElement>('[data-ref="drawer-canvas-price-val"]');
-    const errorEl = panelEl.querySelector<HTMLElement>('[data-ref="drawer-canvas-error"]');
-    const authHintEl = panelEl.querySelector<HTMLElement>('[data-ref="drawer-canvas-auth-hint"]');
-    const buyBtnEl = panelEl.querySelector<HTMLButtonElement>('[data-ref="btn-canvas-buy-space"]');
-    const titleInput = panelEl.querySelector<HTMLInputElement>('[data-ref="input-canvas-title"]');
-    const linkInput = panelEl.querySelector<HTMLInputElement>('[data-ref="input-canvas-link"]');
+    const fileNameEl = contentEl.querySelector<HTMLElement>('[data-ref="drawer-canvas-filename"]');
+    const sizeValEl = contentEl.querySelector<HTMLElement>('[data-ref="drawer-canvas-size-val"]');
+    const posValEl = contentEl.querySelector<HTMLElement>('[data-ref="drawer-canvas-pos-val"]');
+    const pixelsValEl = contentEl.querySelector<HTMLElement>('[data-ref="drawer-canvas-pixels-val"]');
+    const unitValEl = contentEl.querySelector<HTMLElement>('[data-ref="drawer-canvas-unit-val"]');
+    const discountRowEl = contentEl.querySelector<HTMLElement>('[data-ref="drawer-canvas-discount-row"]');
+    const discountLabelEl = contentEl.querySelector<HTMLElement>('[data-ref="drawer-canvas-discount-label"]');
+    const discountBadgeEl = contentEl.querySelector<HTMLElement>('[data-ref="drawer-canvas-discount-badge"]');
+    const priceValEl = contentEl.querySelector<HTMLElement>('[data-ref="drawer-canvas-price-val"]');
+    const errorEl = contentEl.querySelector<HTMLElement>('[data-ref="drawer-canvas-error"]');
+    const authHintEl = contentEl.querySelector<HTMLElement>('[data-ref="drawer-canvas-auth-hint"]');
+    const buyBtnEl = contentEl.querySelector<HTMLButtonElement>('[data-ref="btn-canvas-buy-space"]');
+    const titleInput = contentEl.querySelector<HTMLInputElement>('[data-ref="input-canvas-title"]');
+    const linkInput = contentEl.querySelector<HTMLInputElement>('[data-ref="input-canvas-link"]');
+    const bgHexEl = contentEl.querySelector<HTMLElement>('[data-ref="drawer-canvas-bg-hex"]');
+    const bgColorInput = contentEl.querySelector<HTMLInputElement>('[data-ref="input-canvas-bg-color"]');
+    const bgPickerWrap = contentEl.querySelector<HTMLElement>('[data-ref="btn-canvas-bg-picker-wrap"]');
+    const normalizedBg = (state.backgroundColor || '#FFFFFF').toUpperCase();
+
+    if (bgHexEl) {
+      bgHexEl.textContent = normalizedBg;
+    }
+    if (bgColorInput && document.activeElement !== bgColorInput) {
+      bgColorInput.value = normalizedBg.toLowerCase();
+    }
+    let matchedPreset = false;
+    contentEl.querySelectorAll<HTMLButtonElement>('[data-ref="btn-canvas-bg-swatch"]').forEach((btn) => {
+      const swatchColor = (btn.getAttribute('data-bg-color') || '').toUpperCase();
+      const isMatch = swatchColor === normalizedBg;
+      if (isMatch) matchedPreset = true;
+      btn.classList.toggle('is-active', isMatch);
+    });
+    bgPickerWrap?.classList.toggle('is-active', !matchedPreset);
 
     if (fileNameEl) {
       fileNameEl.textContent = state.fileName;
@@ -1153,7 +1350,7 @@ class LayoutNavController {
         drawerBackdrop.style.removeProperty('opacity');
         drawerBackdrop.style.removeProperty('transition');
       }
-      if (document.querySelectorAll('.component-menu-backdrop.is-open, .dropdown-backdrop.is-open, .drawer-backdrop.is-open, .modal-backdrop.is-open').length === 0) {
+      if (document.querySelectorAll('.component-menu-backdrop.is-open, .component-menu-backdrop--drawer.is-open, .component-modal-backdrop.is-open').length === 0) {
         document.body.classList.remove('dropdown-open');
       }
     };
@@ -1183,17 +1380,22 @@ class LayoutNavController {
 
   private renderDrawerNavButton(params: { href: string; icon: string; isActive: boolean; name: string; ref: string }): string {
     return `
-      <button type="button" class="component-menu__item menu-item${params.isActive ? ' is-active' : ''}" data-ref="${params.ref}" data-route="${params.href}">
-        <div class="component-menu__item-icon tool-item__mini-icon">
+      <button type="button" class="component-menu__item component-menu__item${params.isActive ? ' is-active' : ''}" data-ref="${params.ref}" data-route="${params.href}">
+        <div class="component-menu__item-icon">
           <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#${params.icon}"></use></svg>
         </div>
-        <span class="component-menu__item-text menu-item__text">${params.name}</span>
+        <span class="component-menu__item-text">${params.name}</span>
       </button>
     `;
   }
 
   private renderDrawerContent(): void {
     if (!this.drawerBodyEl) return;
+
+    if (this.secretCountryDropdown) {
+      this.secretCountryDropdown.destroy();
+      this.secretCountryDropdown = null;
+    }
 
     if (this.currentDrawerMode === 'settings') {
       if (currentUser) {
@@ -1266,16 +1468,7 @@ class LayoutNavController {
     } else if (this.currentDrawerMode === 'canvas') {
       let html = `<div class="component-drawer__group" data-ref="drawer-canvas-group">`;
       html += `<div class="component-drawer__title">${escapeHtml(t('drawer.canvas_tools'))}</div>`;
-      html += `
-        <input type="file" accept=".png,.svg,image/png,image/svg+xml" class="is-hidden" data-ref="input-canvas-file" />
-        <button type="button" class="component-menu__item menu-item component-menu__item--bordered menu-item--bordered${this.isCanvasClosed || this.canvasMode !== 'logo' ? ' is-hidden' : ''}" data-ref="btn-canvas-upload-file">
-          <div class="component-menu__item-icon tool-item__mini-icon">
-            <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#upload_file"></use></svg>
-          </div>
-          <span class="component-menu__item-text menu-item__text">${escapeHtml(t('canvas.upload_file'))}</span>
-        </button>
-        <div class="component-drawer__panel" data-ref="drawer-canvas-placement-panel"></div>
-      `;
+      html += `<div class="component-drawer__panel" data-ref="drawer-canvas-placement-panel"></div>`;
       html += `</div>`;
       this.drawerBodyEl.innerHTML = html;
 
@@ -1283,21 +1476,6 @@ class LayoutNavController {
         this.drawerFooterEl.innerHTML = '';
         this.drawerFooterEl.classList.add('is-hidden');
       }
-
-      const fileInput = this.drawerBodyEl.querySelector<HTMLInputElement>('[data-ref="input-canvas-file"]');
-      const uploadBtn = this.drawerBodyEl.querySelector<HTMLButtonElement>('[data-ref="btn-canvas-upload-file"]');
-
-      uploadBtn?.addEventListener('click', () => {
-        fileInput?.click();
-      });
-
-      fileInput?.addEventListener('change', () => {
-        const selectedFile = fileInput.files?.[0];
-        if (selectedFile) {
-          this.canvasDrawerHandlers?.onFileSelected(selectedFile);
-        }
-        fileInput.value = '';
-      });
 
       this.syncCanvasDrawerPanel();
     } else if (this.currentDrawerMode === 'help' || this.currentPath.startsWith('/help')) {
@@ -1377,7 +1555,9 @@ class LayoutNavController {
   }
 
   private updateSeoMeta(targetRoute: RouteConfig): void {
-    const localizedTitle = this.getLocalizedTitle(targetRoute.path);
+    const localizedTitle = targetRoute.isNotFound
+      ? t('seo.not_found_title')
+      : this.getLocalizedTitle(targetRoute.path);
     document.title = `${localizedTitle} - ${t('seo.title_suffix')}`;
     document.documentElement.lang = i18n.getLanguage();
 
@@ -1412,7 +1592,13 @@ class LayoutNavController {
     }
     altDefault.href = `${window.location.origin}${i18n.localizePath(targetRoute.path, 'es')}`;
 
-    const desc = this.getLocalizedDescription(targetRoute.path);
+    const desc = targetRoute.isNotFound
+      ? t('seo.not_found_description')
+      : this.getLocalizedDescription(targetRoute.path);
+    let metaRobots = document.querySelector<HTMLMetaElement>('meta[name="robots"]');
+    if (metaRobots) {
+      metaRobots.content = targetRoute.isNotFound ? 'noindex, nofollow' : 'index, follow';
+    }
     let metaDesc = document.querySelector<HTMLMetaElement>('meta[name="description"]');
     if (metaDesc) {
       metaDesc.content = desc;

@@ -45,13 +45,14 @@ import {
   getUserRoles,
 } from '../services/role.service.js';
 import { getClientIp } from '../utils/ip.util.js';
-import { getCurrentUser, getLinkedAccounts, getValidatedCurrentUser } from '../middlewares/auth.middleware.js';
+import { getCurrentUser, getLinkedAccounts, getValidatedCurrentUser, resetAuthStatusCache } from '../middlewares/auth.middleware.js';
 import { getRedisClient } from '../config/redis.config.js';
 import { logger } from '../utils/logger.js';
 import type { Request, Response } from 'express';
 import { sanitizeUser } from '../utils/user.util.js';
 import { sendError, sendSuccess } from '../utils/response.util.js';
 import { sendPasswordResetEmail, sendVerificationCodeEmail } from '../services/mail.service.js';
+import { singleflight } from '../utils/cache.util.js';
 import { verifyTurnstileToken } from '../services/turnstile.service.js';
 
 function getUserCacheKey(userId: number): string {
@@ -80,7 +81,7 @@ async function cacheUserSessionData(user: ReturnType<typeof sanitizeUser>): Prom
         username: user.username,
       }),
       'EX',
-      120
+      1800
     );
   } catch {}
 }
@@ -313,6 +314,7 @@ async function verifyRegistrationCode(req: Request, res: Response): Promise<void
     logger.auth.info(`[UserCreated] User registered successfully: ID ${newUser.id} (${newUser.email}) from IP ${clientIp}`);
 
     const sanitized = sanitizeUser(userWithRoles);
+    await resetAuthStatusCache(sanitized.id);
     const session = await addAccountToSession(res, req, sanitized);
     await cacheUserSessionData(sanitized);
 
@@ -403,6 +405,7 @@ async function login(req: Request, res: Response): Promise<void> {
         permissions,
         roles,
       });
+      await resetAuthStatusCache(user.id);
       const session = await addAccountToSession(res, req, user);
       await cacheUserSessionData(user);
 
@@ -480,6 +483,7 @@ async function login(req: Request, res: Response): Promise<void> {
       permissions,
       roles,
     });
+    await resetAuthStatusCache(user.id);
     const session = await addAccountToSession(res, req, user);
     await cacheUserSessionData(user);
 
@@ -618,13 +622,18 @@ async function me(req: Request, res: Response): Promise<void> {
         user.permissions = cachedData.permissions || [];
         preferences = await getUserPreferences(user.id);
       } else {
-        const [dbUser, roles, permissions, prefs] = await Promise.all([
-          getEnrichedUserById(user.id),
-          getUserRoles(user.id),
-          getUserPermissions(user.id),
-          getUserPreferences(user.id),
-        ]);
+        const userId = user.id;
+        const loaded = await singleflight(`user:me:${userId}`, async () => {
+          const [dbUser, roles, permissions, prefs] = await Promise.all([
+            getEnrichedUserById(userId),
+            getUserRoles(userId),
+            getUserPermissions(userId),
+            getUserPreferences(userId),
+          ]);
+          return { dbUser, permissions, prefs, roles };
+        });
 
+        const { dbUser, permissions, prefs, roles } = loaded;
         if (dbUser && dbUser.status === 'active') {
           user.avatar_url = dbUser.avatar_url ?? null;
           user.email = dbUser.email;

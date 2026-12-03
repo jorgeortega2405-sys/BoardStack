@@ -26,23 +26,30 @@ import type {
 import { config } from '../config/env.config.js';
 import crypto from 'crypto';
 import { deleteFromS3, getS3Object, sanitizeAndUploadToS3 } from './s3.service.js';
-import { encodeRgbPng, parseHexColorToRgb } from '../utils/png.util.js';
+import { encodeRgbPngAsync, parseHexColorToRgb } from '../utils/png.util.js';
 import { getRedisClient, isRedisReady } from '../config/redis.config.js';
 import { getUserSubscriptionInfo } from './subscription.service.js';
 import { logger } from '../utils/logger.js';
+import {
+  MemoryLruCache,
+  onCacheInvalidation,
+  publishCacheInvalidation,
+  singleflight,
+} from '../utils/cache.util.js';
 import {
   moderateCanvasPlacement,
   moderateDesignMetadata,
   moderateSecretPixelText,
   recordAbandonedCheckoutStrike,
 } from './moderation.service.js';
+import { promisify } from 'node:util';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import { sanitizeUploadedFile } from '../utils/sanitizer.util.js';
 import { sendCanvasPurchaseReceiptEmail } from './mail.service.js';
 import Stripe from 'stripe';
 import zlib from 'zlib';
 
-const CANVAS_CACHE_TTL_SECONDS = 300;
+const CANVAS_CACHE_TTL_SECONDS = 604800;
 const CANVAS_CHUNK_CACHE_PREFIX = 'canvas:chunk:v1:';
 const CANVAS_CHUNK_MAGIC = 0x42534332;
 const CANVAS_CHUNK_SIZE = 256;
@@ -56,14 +63,31 @@ const CANVAS_LIST_CACHE_KEY = 'canvas:list:public:v1';
 const CANVAS_LOCK_TTL_MS = 12000;
 const CANVAS_MAX_PREVIEW_DIM = 600;
 const CANVAS_META_CACHE_PREFIX = 'canvas:meta:v1:';
+const SECRET_FALLBACK_PIXEL_COLORS = [
+  '#111827',
+  '#2563EB',
+  '#7C3AED',
+  '#DB2777',
+  '#DC2626',
+  '#EA580C',
+  '#059669',
+  '#0891B2',
+  '#4F46E5',
+  '#0F766E',
+  '#9333EA',
+  '#BE185D',
+];
 const CANVAS_META_PLACEMENTS_CACHE_PREFIX = 'canvas:metapl:v1:';
 const CANVAS_PREVIEW_CACHE_PREFIX = 'canvas:preview:v1:';
 const CANVAS_SECRET_RGB_CACHE_PREFIX = 'canvas:secret-rgb:v1:';
-const CANVAS_SECRET_RGB_TTL_SECONDS = 3600;
+const CANVAS_SECRET_RGB_TTL_SECONDS = 604800;
 const CANVAS_UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DEFAULT_CANVAS_LANGUAGE = 'es';
 const DEFAULT_PRICE_PER_PIXEL_CENTS = 50;
+const EMPTY_CHUNK_ETAG = 'W/"chunk-empty"';
+const EMPTY_CHUNK_SENTINEL = Buffer.from([0]);
 const HEX_COLOR_REGEX = /^#[0-9a-f]{6}$/i;
+const LOGO_PLACEMENT_GRID_SIZE = 10;
 const MAX_PLACEMENT_PIXELS = 100000;
 const MAX_SECRET_MESSAGE_LENGTH_FREE = 500;
 const MAX_SECRET_MESSAGE_LENGTH_PRO = 2500;
@@ -89,11 +113,84 @@ const PLACE_PALETTE_COLORS = [
 const PLACE_PRO_MAX_BATCH = 15;
 const PLACE_PRO_RECHARGE_SECONDS = 15;
 const PLACE_TOKEN_TTL_SECONDS = 7200;
+const PLACEMENT_EVENT_FLUSH_MS = 5000;
+const PLACEMENT_PREVIEW_CACHE_PREFIX = 'placement:preview:v1:';
 const RESERVATION_TTL_MINUTES = 10;
 
-const inFlightChunkBuilds = new Map<string, Promise<{ etag: string; gzipped: Buffer } | null>>();
-const inFlightGridBuilds = new Map<string, Promise<{ etag: string; gzipped: Buffer } | null>>();
+const gzipAsync = promisify(zlib.gzip);
+const gunzipAsync = promisify(zlib.gunzip);
+
+const canvasListL1 = new MemoryLruCache<CanvasSummary[]>({ maxBytes: 2 * 1024 * 1024, maxEntries: 4 });
+const canvasMetaL1 = new MemoryLruCache<{ canvas: CanvasSummary; id: number }>({ maxBytes: 2 * 1024 * 1024, maxEntries: 64 });
+const canvasMetaPlL1 = new MemoryLruCache<{ baseHash: string; canvas: CanvasSummary; placements: CanvasPlacementPublic[] }>({ maxBytes: 16 * 1024 * 1024, maxEntries: 64 });
+const canvasDataL1 = new MemoryLruCache<CachedCanvasPayload>({ maxBytes: 24 * 1024 * 1024, maxEntries: 8 });
+const canvasGridL1 = new MemoryLruCache<{ canvasType: CanvasType; etag: string; gzipped: Buffer }>({ maxBytes: 48 * 1024 * 1024, maxEntries: 8 });
+const canvasChunkL1 = new MemoryLruCache<{ canvasType: CanvasType; empty: boolean; etag: string; gzipped: Buffer }>({ maxBytes: 48 * 1024 * 1024, maxEntries: 512 });
+const canvasPreviewL1 = new MemoryLruCache<{ canvasType: CanvasType; etag: string; png: Buffer; updatedAt: string }>({ maxBytes: 24 * 1024 * 1024, maxEntries: 64 });
+const placementPreviewL1 = new MemoryLruCache<{ etag: string; png: Buffer; userId: number }>({ maxBytes: 16 * 1024 * 1024, maxEntries: 256 });
+const pendingPreviewWarmups = new Map<string, ReturnType<typeof setTimeout>>();
+const pendingPlacementEvents = new Map<string, { click: number; hover: number; redirect: number }>();
 const secretRgbMemoryCache = new Map<string, Uint8Array>();
+
+onCacheInvalidation((msg) => {
+  if (msg.scope === 'all_canvases') {
+    canvasListL1.clear();
+    return;
+  }
+  if (msg.scope === 'placement_preview') {
+    if (Array.isArray(msg.placementUuids)) {
+      for (const pUuid of msg.placementUuids) {
+        if (pUuid) placementPreviewL1.delete(pUuid);
+      }
+    }
+    return;
+  }
+  const uuid = msg.canvasUuid;
+  if (!uuid) return;
+  if (msg.scope === 'canvas_meta') {
+    canvasListL1.clear();
+    canvasMetaL1.delete(uuid);
+    canvasMetaPlL1.delete(uuid);
+    canvasDataL1.delete(uuid);
+    return;
+  }
+  if (msg.scope === 'canvas_pixels') {
+    canvasListL1.clear();
+    canvasMetaL1.delete(uuid);
+    canvasMetaPlL1.delete(uuid);
+    canvasDataL1.delete(uuid);
+    canvasGridL1.delete(uuid);
+    canvasPreviewL1.delete(uuid);
+    if (Array.isArray(msg.chunks) && msg.chunks.length > 0) {
+      for (const [cx, cy] of msg.chunks) {
+        canvasChunkL1.delete(`${uuid}:${cx}:${cy}`);
+      }
+    } else {
+      canvasChunkL1.deleteByPrefix(`${uuid}:`);
+    }
+    if (Array.isArray(msg.placementUuids)) {
+      for (const pUuid of msg.placementUuids) {
+        if (pUuid) placementPreviewL1.delete(pUuid);
+      }
+    }
+    return;
+  }
+  if (msg.scope === 'canvas_full') {
+    canvasListL1.clear();
+    canvasMetaL1.delete(uuid);
+    canvasMetaPlL1.delete(uuid);
+    canvasDataL1.delete(uuid);
+    canvasGridL1.delete(uuid);
+    canvasPreviewL1.delete(uuid);
+    canvasChunkL1.deleteByPrefix(`${uuid}:`);
+    secretRgbMemoryCache.clear();
+    if (Array.isArray(msg.placementUuids)) {
+      for (const pUuid of msg.placementUuids) {
+        if (pUuid) placementPreviewL1.delete(pUuid);
+      }
+    }
+  }
+});
 
 const stripe = new Stripe(config.stripe.secretKey || '', {
   apiVersion: '2025-02-24.acacia' as any,
@@ -284,8 +381,52 @@ function localizeCanvasSummary(canvas: CanvasSummary, lang?: string): CanvasSumm
   };
 }
 
+function getAffectedChunksForRect(
+  x: number,
+  y: number,
+  width: number,
+  height: number
+): Array<[number, number]> {
+  const minCx = Math.max(0, Math.min(7, Math.floor(x / CANVAS_CHUNK_SIZE)));
+  const maxCx = Math.max(0, Math.min(7, Math.floor((x + Math.max(1, width) - 1) / CANVAS_CHUNK_SIZE)));
+  const minCy = Math.max(0, Math.min(7, Math.floor(y / CANVAS_CHUNK_SIZE)));
+  const maxCy = Math.max(0, Math.min(7, Math.floor((y + Math.max(1, height) - 1) / CANVAS_CHUNK_SIZE)));
+  const coords: Array<[number, number]> = [];
+  for (let cy = minCy; cy <= maxCy; cy += 1) {
+    for (let cx = minCx; cx <= maxCx; cx += 1) {
+      coords.push([cx, cy]);
+    }
+  }
+  return coords;
+}
+
+function scheduleCanvasPreviewWarmup(canvasUuid: string): void {
+  if (!canvasUuid) return;
+  const existingTimer = pendingPreviewWarmups.get(canvasUuid);
+  if (existingTimer) {
+    clearTimeout(existingTimer);
+  }
+  const timer = setTimeout(() => {
+    pendingPreviewWarmups.delete(canvasUuid);
+    void renderCanvasPreviewPngByUuid(canvasUuid).catch(() => {});
+  }, 250);
+  timer.unref();
+  pendingPreviewWarmups.set(canvasUuid, timer);
+}
+
 async function invalidateCanvasCache(...canvasUuids: string[]): Promise<void> {
+  canvasListL1.clear();
   secretRgbMemoryCache.clear();
+  for (const uuid of canvasUuids) {
+    if (uuid) {
+      canvasMetaL1.delete(uuid);
+      canvasMetaPlL1.delete(uuid);
+      canvasDataL1.delete(uuid);
+      canvasGridL1.delete(uuid);
+      canvasPreviewL1.delete(uuid);
+      canvasChunkL1.deleteByPrefix(`${uuid}:`);
+    }
+  }
   if (!isRedisReady()) {
     return;
   }
@@ -310,10 +451,91 @@ async function invalidateCanvasCache(...canvasUuids: string[]): Promise<void> {
       }
     }
     await redis.del(...keys);
+    for (const uuid of canvasUuids) {
+      if (uuid) {
+        await publishCacheInvalidation({ canvasUuid: uuid, scope: 'canvas_full' });
+      }
+    }
+    if (canvasUuids.length === 0) {
+      await publishCacheInvalidation({ scope: 'all_canvases' });
+    }
   } catch {}
 }
 
+async function invalidateCanvasPixelsCache(
+  canvasUuid: string,
+  chunks?: Array<[number, number]>,
+  placementUuids?: string[]
+): Promise<void> {
+  if (!canvasUuid) return;
+  canvasListL1.clear();
+  canvasMetaL1.delete(canvasUuid);
+  canvasMetaPlL1.delete(canvasUuid);
+  canvasDataL1.delete(canvasUuid);
+  canvasGridL1.delete(canvasUuid);
+  canvasPreviewL1.delete(canvasUuid);
+  if (chunks && chunks.length > 0) {
+    for (const [cx, cy] of chunks) {
+      canvasChunkL1.delete(`${canvasUuid}:${cx}:${cy}`);
+    }
+  } else {
+    canvasChunkL1.deleteByPrefix(`${canvasUuid}:`);
+  }
+  if (placementUuids && placementUuids.length > 0) {
+    for (const pUuid of placementUuids) {
+      if (pUuid) placementPreviewL1.delete(pUuid);
+    }
+  }
+
+  if (isRedisReady()) {
+    try {
+      const redis = getRedisClient();
+      const keys = [
+        CANVAS_LIST_CACHE_KEY,
+        `${CANVAS_META_CACHE_PREFIX}${canvasUuid}`,
+        `${CANVAS_META_PLACEMENTS_CACHE_PREFIX}${canvasUuid}`,
+        `${CANVAS_DATA_CACHE_PREFIX}${canvasUuid}`,
+        `${CANVAS_GRID_CACHE_PREFIX}${canvasUuid}`,
+        `${CANVAS_PREVIEW_CACHE_PREFIX}${canvasUuid}`,
+      ];
+      if (chunks && chunks.length > 0) {
+        for (const [cx, cy] of chunks) {
+          keys.push(`${CANVAS_CHUNK_CACHE_PREFIX}${canvasUuid}:${cx}:${cy}`);
+        }
+      } else {
+        for (let cy = 0; cy < 8; cy += 1) {
+          for (let cx = 0; cx < 8; cx += 1) {
+            keys.push(`${CANVAS_CHUNK_CACHE_PREFIX}${canvasUuid}:${cx}:${cy}`);
+          }
+        }
+      }
+      if (placementUuids && placementUuids.length > 0) {
+        for (const pUuid of placementUuids) {
+          if (pUuid) {
+            keys.push(`${PLACEMENT_PREVIEW_CACHE_PREFIX}${pUuid}`);
+          }
+        }
+      }
+      await redis.del(...keys);
+      await publishCacheInvalidation({
+        canvasUuid,
+        chunks,
+        placementUuids,
+        scope: 'canvas_pixels',
+      });
+    } catch {}
+  }
+
+  scheduleCanvasPreviewWarmup(canvasUuid);
+}
+
 async function invalidateCanvasMetadataCache(...canvasUuids: string[]): Promise<void> {
+  for (const uuid of canvasUuids) {
+    if (uuid) {
+      canvasMetaPlL1.delete(uuid);
+      canvasDataL1.delete(uuid);
+    }
+  }
   if (!isRedisReady()) {
     return;
   }
@@ -330,58 +552,81 @@ async function invalidateCanvasMetadataCache(...canvasUuids: string[]): Promise<
     }
     if (keys.length > 0) {
       await redis.del(...keys);
+      for (const uuid of canvasUuids) {
+        if (uuid) {
+          await publishCacheInvalidation({ canvasUuid: uuid, scope: 'canvas_meta' });
+        }
+      }
     }
   } catch {}
 }
 
 async function listPublicCanvases(lang?: string): Promise<CanvasSummary[]> {
-  if (isRedisReady()) {
-    try {
-      const cachedRaw = await getRedisClient().get(CANVAS_LIST_CACHE_KEY);
-      if (cachedRaw) {
-        const cachedList = JSON.parse(cachedRaw) as CanvasSummary[];
-        if (Array.isArray(cachedList)) {
-          return cachedList.map((item) => localizeCanvasSummary(item, lang));
+  const l1List = canvasListL1.get(CANVAS_LIST_CACHE_KEY);
+  if (l1List) {
+    return l1List.map((item) => localizeCanvasSummary(item, lang));
+  }
+
+  const canvases = await singleflight('canvas:list:public', async () => {
+    const l1Retry = canvasListL1.get(CANVAS_LIST_CACHE_KEY);
+    if (l1Retry) {
+      return l1Retry;
+    }
+
+    if (isRedisReady()) {
+      try {
+        const cachedRaw = await getRedisClient().get(CANVAS_LIST_CACHE_KEY);
+        if (cachedRaw) {
+          const cachedList = JSON.parse(cachedRaw) as CanvasSummary[];
+          if (Array.isArray(cachedList)) {
+            canvasListL1.set(CANVAS_LIST_CACHE_KEY, cachedList, Buffer.byteLength(cachedRaw, 'utf8'));
+            return cachedList;
+          }
         }
-      }
-    } catch {}
-  }
+      } catch {}
+    }
 
-  const [rows] = await appPool.execute<RowDataPacket[]>(
-    'SELECT uuid, canvas_type, name, description, translations_json, width, height, background_color, price_per_pixel_cents, secret_rgb_s3_key, is_closed, closed_at, created_at, updated_at FROM canvases WHERE is_public = TRUE AND is_active = TRUE ORDER BY created_at ASC, id ASC'
-  );
-  const canvases: CanvasSummary[] = rows.map((row) => {
-    const baseName = String(row.name);
-    const baseDesc = row.description ? String(row.description) : null;
-    const canvasType = resolveCanvasType(row.canvas_type);
-    return {
-      background_color: '#FFFFFF',
-      canvas_type: canvasType,
-      closed_at: row.closed_at ? String(row.closed_at) : null,
-      created_at: String(row.created_at),
-      description: baseDesc,
-      has_secret_image: Boolean(row.secret_rgb_s3_key),
-      height: Number(row.height),
-      is_closed: Boolean(row.is_closed),
-      name: baseName,
-      price_per_pixel_cents: resolveCanvasPriceCents(row.price_per_pixel_cents, canvasType),
-      translations: parseStoredTranslations(row.translations_json, baseName, baseDesc),
-      updated_at: String(row.updated_at),
-      uuid: String(row.uuid),
-      width: Number(row.width),
-    };
+    const [rows] = await appPool.execute<RowDataPacket[]>(
+      'SELECT uuid, canvas_type, name, description, translations_json, width, height, background_color, price_per_pixel_cents, secret_rgb_s3_key, is_closed, closed_at, created_at, updated_at FROM canvases WHERE is_public = TRUE AND is_active = TRUE ORDER BY created_at ASC, id ASC'
+    );
+    const loaded: CanvasSummary[] = rows.map((row) => {
+      const baseName = String(row.name);
+      const baseDesc = row.description ? String(row.description) : null;
+      const canvasType = resolveCanvasType(row.canvas_type);
+      return {
+        background_color: '#FFFFFF',
+        canvas_type: canvasType,
+        closed_at: row.closed_at ? String(row.closed_at) : null,
+        created_at: String(row.created_at),
+        description: baseDesc,
+        has_secret_image: Boolean(row.secret_rgb_s3_key),
+        height: Number(row.height),
+        is_closed: Boolean(row.is_closed),
+        name: baseName,
+        price_per_pixel_cents: resolveCanvasPriceCents(row.price_per_pixel_cents, canvasType),
+        translations: parseStoredTranslations(row.translations_json, baseName, baseDesc),
+        updated_at: String(row.updated_at),
+        uuid: String(row.uuid),
+        width: Number(row.width),
+      };
+    });
+
+    const serialized = JSON.stringify(loaded);
+    canvasListL1.set(CANVAS_LIST_CACHE_KEY, loaded, Buffer.byteLength(serialized, 'utf8'));
+
+    if (isRedisReady()) {
+      try {
+        await getRedisClient().set(
+          CANVAS_LIST_CACHE_KEY,
+          serialized,
+          'EX',
+          CANVAS_CACHE_TTL_SECONDS
+        );
+      } catch {}
+    }
+
+    return loaded;
   });
-
-  if (isRedisReady()) {
-    try {
-      await getRedisClient().set(
-        CANVAS_LIST_CACHE_KEY,
-        JSON.stringify(canvases),
-        'EX',
-        CANVAS_CACHE_TTL_SECONDS
-      );
-    } catch {}
-  }
 
   return canvases.map((item) => localizeCanvasSummary(item, lang));
 }
@@ -399,67 +644,94 @@ function buildCanvasEtag(baseHash: string, lang?: string): string {
   return `W/"${baseHash}-${cleanLang}"`;
 }
 
+async function getCanvasSummaryRecordByUuid(
+  uuid: string
+): Promise<{ canvas: CanvasSummary; id: number } | null> {
+  const l1Meta = canvasMetaL1.get(uuid);
+  if (l1Meta) {
+    return l1Meta;
+  }
+
+  return singleflight(`canvas:meta:${uuid}`, async () => {
+    const l1Retry = canvasMetaL1.get(uuid);
+    if (l1Retry) {
+      return l1Retry;
+    }
+
+    const metaCacheKey = `${CANVAS_META_CACHE_PREFIX}${uuid}`;
+    if (isRedisReady()) {
+      try {
+        const cachedMetaRaw = await getRedisClient().get(metaCacheKey);
+        if (cachedMetaRaw) {
+          const parsedMeta = JSON.parse(cachedMetaRaw) as { canvas: CanvasSummary; id: number };
+          if (parsedMeta && Number.isInteger(parsedMeta.id) && parsedMeta.id > 0 && parsedMeta.canvas) {
+            canvasMetaL1.set(uuid, parsedMeta, Buffer.byteLength(cachedMetaRaw, 'utf8'));
+            return parsedMeta;
+          }
+        }
+      } catch {}
+    }
+
+    const [canvasRows] = await appPool.execute<RowDataPacket[]>(
+      'SELECT id, uuid, canvas_type, name, description, translations_json, width, height, background_color, price_per_pixel_cents, secret_rgb_s3_key, is_closed, closed_at, created_at, updated_at FROM canvases WHERE uuid = ? AND is_active = TRUE LIMIT 1',
+      [uuid]
+    );
+
+    if (canvasRows.length === 0) {
+      return null;
+    }
+
+    const row = canvasRows[0];
+    const canvasId = Number(row.id);
+    const baseName = String(row.name);
+    const baseDesc = row.description ? String(row.description) : null;
+    const canvasType = resolveCanvasType(row.canvas_type);
+
+    const canvas: CanvasSummary = {
+      background_color: '#FFFFFF',
+      canvas_type: canvasType,
+      closed_at: row.closed_at ? String(row.closed_at) : null,
+      created_at: String(row.created_at),
+      description: baseDesc,
+      has_secret_image: Boolean(row.secret_rgb_s3_key),
+      height: Number(row.height),
+      is_closed: Boolean(row.is_closed),
+      name: baseName,
+      price_per_pixel_cents: resolveCanvasPriceCents(row.price_per_pixel_cents, canvasType),
+      translations: parseStoredTranslations(row.translations_json, baseName, baseDesc),
+      updated_at: String(row.updated_at),
+      uuid: String(row.uuid),
+      width: Number(row.width),
+    };
+
+    const record = { canvas, id: canvasId };
+    const serialized = JSON.stringify(record);
+    canvasMetaL1.set(uuid, record, Buffer.byteLength(serialized, 'utf8'));
+
+    if (isRedisReady()) {
+      try {
+        await getRedisClient().set(
+          metaCacheKey,
+          serialized,
+          'EX',
+          CANVAS_CACHE_TTL_SECONDS
+        );
+      } catch {}
+    }
+
+    return record;
+  });
+}
+
 async function getCanvasSummaryByUuid(
   uuid: string,
   lang?: string
 ): Promise<CanvasSummary | null> {
-  const metaCacheKey = `${CANVAS_META_CACHE_PREFIX}${uuid}`;
-
-  if (isRedisReady()) {
-    try {
-      const cachedMetaRaw = await getRedisClient().get(metaCacheKey);
-      if (cachedMetaRaw) {
-        const parsedMeta = JSON.parse(cachedMetaRaw) as { canvas: CanvasSummary; id: number };
-        if (parsedMeta && Number.isInteger(parsedMeta.id) && parsedMeta.id > 0 && parsedMeta.canvas) {
-          return localizeCanvasSummary(parsedMeta.canvas, lang);
-        }
-      }
-    } catch {}
-  }
-
-  const [canvasRows] = await appPool.execute<RowDataPacket[]>(
-    'SELECT id, uuid, canvas_type, name, description, translations_json, width, height, background_color, price_per_pixel_cents, secret_rgb_s3_key, is_closed, closed_at, created_at, updated_at FROM canvases WHERE uuid = ? AND is_active = TRUE LIMIT 1',
-    [uuid]
-  );
-
-  if (canvasRows.length === 0) {
+  const record = await getCanvasSummaryRecordByUuid(uuid);
+  if (!record) {
     return null;
   }
-
-  const row = canvasRows[0];
-  const canvasId = Number(row.id);
-  const baseName = String(row.name);
-  const baseDesc = row.description ? String(row.description) : null;
-
-  const canvas: CanvasSummary = {
-    background_color: '#FFFFFF',
-    canvas_type: resolveCanvasType(row.canvas_type),
-    closed_at: row.closed_at ? String(row.closed_at) : null,
-    created_at: String(row.created_at),
-    description: baseDesc,
-    has_secret_image: Boolean(row.secret_rgb_s3_key),
-    height: Number(row.height),
-    is_closed: Boolean(row.is_closed),
-    name: baseName,
-    price_per_pixel_cents: resolveCanvasPriceCents(row.price_per_pixel_cents, resolveCanvasType(row.canvas_type)),
-    translations: parseStoredTranslations(row.translations_json, baseName, baseDesc),
-    updated_at: String(row.updated_at),
-    uuid: String(row.uuid),
-    width: Number(row.width),
-  };
-
-  if (isRedisReady()) {
-    try {
-      await getRedisClient().set(
-        metaCacheKey,
-        JSON.stringify({ canvas, id: canvasId }),
-        'EX',
-        CANVAS_CACHE_TTL_SECONDS
-      );
-    } catch {}
-  }
-
-  return localizeCanvasSummary(canvas, lang);
+  return localizeCanvasSummary(record.canvas, lang);
 }
 
 async function getCanvasWithPixelsByUuid(
@@ -472,180 +744,156 @@ async function getCanvasWithPixelsByUuid(
   placements: CanvasPlacementPublic[];
   pixels: CanvasPixel[];
 } | null> {
-  const dataCacheKey = `${CANVAS_DATA_CACHE_PREFIX}${uuid}`;
-
-  if (isRedisReady()) {
-    try {
-      const cachedCompressed = await getRedisClient().getBuffer(dataCacheKey);
-      if (cachedCompressed && cachedCompressed.length > 0) {
-        const jsonBuf = zlib.gunzipSync(cachedCompressed);
-        const cachedPayload = JSON.parse(jsonBuf.toString('utf8')) as CachedCanvasPayload;
-        if (
-          cachedPayload &&
-          cachedPayload.canvas &&
-          typeof cachedPayload.baseHash === 'string' &&
-          Array.isArray(cachedPayload.pixels) &&
-          Array.isArray(cachedPayload.placements)
-        ) {
-          return {
-            canvas: localizeCanvasSummary(cachedPayload.canvas, lang),
-            etag: buildCanvasEtag(cachedPayload.baseHash, lang),
-            occupiedHiddenCoords: Array.isArray(cachedPayload.occupiedHiddenCoords)
-              ? cachedPayload.occupiedHiddenCoords
-              : [],
-            placements: cachedPayload.placements,
-            pixels: cachedPayload.pixels,
-          };
-        }
-      }
-    } catch {}
+  const l1Data = canvasDataL1.get(uuid);
+  if (l1Data) {
+    return {
+      canvas: localizeCanvasSummary(l1Data.canvas, lang),
+      etag: buildCanvasEtag(l1Data.baseHash, lang),
+      occupiedHiddenCoords: l1Data.occupiedHiddenCoords,
+      placements: l1Data.placements,
+      pixels: l1Data.pixels,
+    };
   }
 
-  const metaCacheKey = `${CANVAS_META_CACHE_PREFIX}${uuid}`;
-  let canvasId = 0;
-  let canvas: CanvasSummary | null = null;
+  const cachedPayload = await singleflight(`canvas:data:${uuid}`, async (): Promise<CachedCanvasPayload | null> => {
+    const l1Retry = canvasDataL1.get(uuid);
+    if (l1Retry) {
+      return l1Retry;
+    }
 
-  if (isRedisReady()) {
-    try {
-      const cachedMetaRaw = await getRedisClient().get(metaCacheKey);
-      if (cachedMetaRaw) {
-        const parsedMeta = JSON.parse(cachedMetaRaw) as { canvas: CanvasSummary; id: number };
-        if (parsedMeta && Number.isInteger(parsedMeta.id) && parsedMeta.id > 0 && parsedMeta.canvas) {
-          canvasId = parsedMeta.id;
-          canvas = parsedMeta.canvas;
+    const dataCacheKey = `${CANVAS_DATA_CACHE_PREFIX}${uuid}`;
+    if (isRedisReady()) {
+      try {
+        const cachedCompressed = await getRedisClient().getBuffer(dataCacheKey);
+        if (cachedCompressed && cachedCompressed.length > 0) {
+          const jsonBuf = await gunzipAsync(cachedCompressed);
+          const parsed = JSON.parse(jsonBuf.toString('utf8')) as CachedCanvasPayload;
+          if (
+            parsed &&
+            parsed.canvas &&
+            typeof parsed.baseHash === 'string' &&
+            Array.isArray(parsed.pixels) &&
+            Array.isArray(parsed.placements)
+          ) {
+            const safePayload: CachedCanvasPayload = {
+              baseHash: parsed.baseHash,
+              canvas: parsed.canvas,
+              occupiedHiddenCoords: Array.isArray(parsed.occupiedHiddenCoords)
+                ? parsed.occupiedHiddenCoords
+                : [],
+              placements: parsed.placements,
+              pixels: parsed.pixels,
+            };
+            canvasDataL1.set(uuid, safePayload, jsonBuf.length);
+            return safePayload;
+          }
         }
-      }
-    } catch {}
-  }
+      } catch {}
+    }
 
-  if (!canvas || canvasId <= 0) {
-    const [canvasRows] = await appPool.execute<RowDataPacket[]>(
-      'SELECT id, uuid, canvas_type, name, description, translations_json, width, height, background_color, price_per_pixel_cents, secret_rgb_s3_key, is_closed, closed_at, created_at, updated_at FROM canvases WHERE uuid = ? AND is_active = TRUE LIMIT 1',
-      [uuid]
-    );
-
-    if (canvasRows.length === 0) {
+    const record = await getCanvasSummaryRecordByUuid(uuid);
+    if (!record) {
       return null;
     }
 
-    const row = canvasRows[0];
-    canvasId = Number(row.id);
-    const baseName = String(row.name);
-    const baseDesc = row.description ? String(row.description) : null;
+    const canvasId = record.id;
+    const canvas = record.canvas;
 
-    canvas = {
-      background_color: '#FFFFFF',
-      canvas_type: resolveCanvasType(row.canvas_type),
-      closed_at: row.closed_at ? String(row.closed_at) : null,
-      created_at: String(row.created_at),
-      description: baseDesc,
-      has_secret_image: Boolean(row.secret_rgb_s3_key),
-      height: Number(row.height),
-      is_closed: Boolean(row.is_closed),
-      name: baseName,
-      price_per_pixel_cents: resolveCanvasPriceCents(row.price_per_pixel_cents, resolveCanvasType(row.canvas_type)),
-      translations: parseStoredTranslations(row.translations_json, baseName, baseDesc),
-      updated_at: String(row.updated_at),
-      uuid: String(row.uuid),
-      width: Number(row.width),
+    const [[pixelRows], [placementRows]] = await Promise.all([
+      appPool.execute<RowDataPacket[]>(
+        `SELECT cp.x, cp.y, cp.color, cp.placement_id, COALESCE(pl.is_hidden, FALSE) AS is_hidden
+         FROM canvas_pixels cp
+         LEFT JOIN canvas_placements pl ON pl.id = cp.placement_id
+         WHERE cp.canvas_id = ?
+           AND (cp.placement_id IS NULL OR pl.status = 'completed')`,
+        [canvasId]
+      ),
+      appPool.execute<RowDataPacket[]>(
+        'SELECT id, uuid, author_name, is_anonymous, country_code, title, link_url, x, y, width, height, likes_count, dislikes_count FROM canvas_placements WHERE canvas_id = ? AND status = ? AND is_hidden = FALSE ORDER BY id ASC',
+        [canvasId, 'completed']
+      ),
+    ]);
+
+    const placements: CanvasPlacementPublic[] = placementRows.map((pl) => {
+      const isAnon = Boolean(pl.is_anonymous);
+      return {
+        author_name: isAnon ? null : (pl.author_name ? String(pl.author_name) : null),
+        country_code: pl.country_code ? String(pl.country_code).toUpperCase() : null,
+        dislikes_count: Number(pl.dislikes_count) || 0,
+        height: Number(pl.height),
+        id: Number(pl.id),
+        is_anonymous: isAnon,
+        likes_count: Number(pl.likes_count) || 0,
+        link_url: pl.link_url ? String(pl.link_url) : null,
+        title: pl.title ? String(pl.title) : null,
+        uuid: String(pl.uuid),
+        width: Number(pl.width),
+        x: Number(pl.x),
+        y: Number(pl.y),
+      };
+    });
+
+    const pixels: CanvasPixel[] = [];
+    const occupiedHiddenCoords: number[] = [];
+
+    for (const p of pixelRows) {
+      const pxX = Number(p.x);
+      const pxY = Number(p.y);
+      if (Boolean(p.is_hidden)) {
+        occupiedHiddenCoords.push(pxX, pxY);
+      } else {
+        pixels.push({
+          color: String(p.color),
+          placement_id: p.placement_id ? Number(p.placement_id) : null,
+          x: pxX,
+          y: pxY,
+        });
+      }
+    }
+
+    const votesDigest = placements.reduce(
+      (acc, pl) => `${acc}${pl.id}:${pl.likes_count}:${pl.dislikes_count};`,
+      ''
+    );
+    const baseHash = crypto
+      .createHash('sha256')
+      .update(`${canvas.updated_at}:${pixels.length}:${placements.length}:${occupiedHiddenCoords.length}:${canvas.is_closed}:${votesDigest}`)
+      .digest('hex')
+      .slice(0, 16);
+
+    const payloadToCache: CachedCanvasPayload = {
+      baseHash,
+      canvas,
+      occupiedHiddenCoords,
+      placements,
+      pixels,
     };
+
+    const jsonBuffer = Buffer.from(JSON.stringify(payloadToCache), 'utf8');
+    canvasDataL1.set(uuid, payloadToCache, jsonBuffer.length);
 
     if (isRedisReady()) {
       try {
-        await getRedisClient().set(
-          metaCacheKey,
-          JSON.stringify({ canvas, id: canvasId }),
-          'EX',
-          CANVAS_CACHE_TTL_SECONDS
-        );
+        const compressed = await gzipAsync(jsonBuffer, { level: 6 });
+        if (compressed.length <= CANVAS_DATA_CACHE_MAX_BYTES) {
+          await getRedisClient().set(dataCacheKey, compressed, 'EX', CANVAS_CACHE_TTL_SECONDS);
+        }
       } catch {}
     }
-  }
 
-  const [[pixelRows], [placementRows]] = await Promise.all([
-    appPool.execute<RowDataPacket[]>(
-      `SELECT cp.x, cp.y, cp.color, cp.placement_id, COALESCE(pl.is_hidden, FALSE) AS is_hidden
-       FROM canvas_pixels cp
-       LEFT JOIN canvas_placements pl ON pl.id = cp.placement_id
-       WHERE cp.canvas_id = ?
-         AND (cp.placement_id IS NULL OR pl.status = 'completed')`,
-      [canvasId]
-    ),
-    appPool.execute<RowDataPacket[]>(
-      'SELECT id, uuid, author_name, is_anonymous, country_code, title, link_url, x, y, width, height, likes_count, dislikes_count FROM canvas_placements WHERE canvas_id = ? AND status = ? AND is_hidden = FALSE ORDER BY id ASC',
-      [canvasId, 'completed']
-    ),
-  ]);
-
-  const placements: CanvasPlacementPublic[] = placementRows.map((pl) => {
-    const isAnon = Boolean(pl.is_anonymous);
-    return {
-      author_name: isAnon ? null : (pl.author_name ? String(pl.author_name) : null),
-      country_code: pl.country_code ? String(pl.country_code).toUpperCase() : null,
-      dislikes_count: Number(pl.dislikes_count) || 0,
-      height: Number(pl.height),
-      id: Number(pl.id),
-      is_anonymous: isAnon,
-      likes_count: Number(pl.likes_count) || 0,
-      link_url: pl.link_url ? String(pl.link_url) : null,
-      title: pl.title ? String(pl.title) : null,
-      uuid: String(pl.uuid),
-      width: Number(pl.width),
-      x: Number(pl.x),
-      y: Number(pl.y),
-    };
+    return payloadToCache;
   });
 
-  const pixels: CanvasPixel[] = [];
-  const occupiedHiddenCoords: number[] = [];
-
-  for (const p of pixelRows) {
-    const pxX = Number(p.x);
-    const pxY = Number(p.y);
-    if (Boolean(p.is_hidden)) {
-      occupiedHiddenCoords.push(pxX, pxY);
-    } else {
-      pixels.push({
-        color: String(p.color),
-        placement_id: p.placement_id ? Number(p.placement_id) : null,
-        x: pxX,
-        y: pxY,
-      });
-    }
-  }
-
-  const votesDigest = placements.reduce(
-    (acc, pl) => `${acc}${pl.id}:${pl.likes_count}:${pl.dislikes_count};`,
-    ''
-  );
-  const baseHash = crypto
-    .createHash('sha256')
-    .update(`${canvas.updated_at}:${pixels.length}:${placements.length}:${occupiedHiddenCoords.length}:${canvas.is_closed}:${votesDigest}`)
-    .digest('hex')
-    .slice(0, 16);
-
-  if (isRedisReady()) {
-    try {
-      const payloadToCache: CachedCanvasPayload = {
-        baseHash,
-        canvas,
-        occupiedHiddenCoords,
-        placements,
-        pixels,
-      };
-      const compressed = zlib.gzipSync(Buffer.from(JSON.stringify(payloadToCache), 'utf8'));
-      if (compressed.length <= CANVAS_DATA_CACHE_MAX_BYTES) {
-        await getRedisClient().set(dataCacheKey, compressed, 'EX', CANVAS_CACHE_TTL_SECONDS);
-      }
-    } catch {}
+  if (!cachedPayload) {
+    return null;
   }
 
   return {
-    canvas: localizeCanvasSummary(canvas, lang),
-    etag: buildCanvasEtag(baseHash, lang),
-    occupiedHiddenCoords,
-    placements,
-    pixels,
+    canvas: localizeCanvasSummary(cachedPayload.canvas, lang),
+    etag: buildCanvasEtag(cachedPayload.baseHash, lang),
+    occupiedHiddenCoords: cachedPayload.occupiedHiddenCoords,
+    placements: cachedPayload.placements,
+    pixels: cachedPayload.pixels,
   };
 }
 
@@ -657,203 +905,225 @@ async function getCanvasMetaAndPlacementsByUuid(
   etag: string;
   placements: CanvasPlacementPublic[];
 } | null> {
-  const metaPlCacheKey = `${CANVAS_META_PLACEMENTS_CACHE_PREFIX}${uuid}`;
-
-  if (isRedisReady()) {
-    try {
-      const cachedRaw = await getRedisClient().get(metaPlCacheKey);
-      if (cachedRaw) {
-        const parsed = JSON.parse(cachedRaw) as {
-          baseHash: string;
-          canvas: CanvasSummary;
-          placements: CanvasPlacementPublic[];
-        };
-        if (parsed && parsed.canvas && typeof parsed.baseHash === 'string' && Array.isArray(parsed.placements)) {
-          return {
-            canvas: localizeCanvasSummary(parsed.canvas, lang),
-            etag: buildCanvasEtag(parsed.baseHash, lang),
-            placements: parsed.placements,
-          };
-        }
-      }
-    } catch {}
+  const l1MetaPl = canvasMetaPlL1.get(uuid);
+  if (l1MetaPl) {
+    return {
+      canvas: localizeCanvasSummary(l1MetaPl.canvas, lang),
+      etag: buildCanvasEtag(l1MetaPl.baseHash, lang),
+      placements: l1MetaPl.placements,
+    };
   }
 
-  const [canvasRows] = await appPool.execute<RowDataPacket[]>(
-    'SELECT id, uuid, canvas_type, name, description, translations_json, width, height, background_color, price_per_pixel_cents, secret_rgb_s3_key, is_closed, closed_at, created_at, updated_at FROM canvases WHERE uuid = ? AND is_active = TRUE LIMIT 1',
-    [uuid]
-  );
+  const cachedMetaPl = await singleflight(`canvas:metapl:${uuid}`, async () => {
+    const l1Retry = canvasMetaPlL1.get(uuid);
+    if (l1Retry) {
+      return l1Retry;
+    }
 
-  if (canvasRows.length === 0) {
+    const metaPlCacheKey = `${CANVAS_META_PLACEMENTS_CACHE_PREFIX}${uuid}`;
+    if (isRedisReady()) {
+      try {
+        const cachedRaw = await getRedisClient().get(metaPlCacheKey);
+        if (cachedRaw) {
+          const parsed = JSON.parse(cachedRaw) as {
+            baseHash: string;
+            canvas: CanvasSummary;
+            placements: CanvasPlacementPublic[];
+          };
+          if (parsed && parsed.canvas && typeof parsed.baseHash === 'string' && Array.isArray(parsed.placements)) {
+            canvasMetaPlL1.set(uuid, parsed, Buffer.byteLength(cachedRaw, 'utf8'));
+            return parsed;
+          }
+        }
+      } catch {}
+    }
+
+    const record = await getCanvasSummaryRecordByUuid(uuid);
+    if (!record) {
+      return null;
+    }
+
+    const canvasId = record.id;
+    const canvas = record.canvas;
+
+    const [placementRows] = await appPool.execute<RowDataPacket[]>(
+      'SELECT id, uuid, author_name, is_anonymous, country_code, title, link_url, x, y, width, height, likes_count, dislikes_count FROM canvas_placements WHERE canvas_id = ? AND status = ? AND is_hidden = FALSE ORDER BY id ASC',
+      [canvasId, 'completed']
+    );
+
+    const placements: CanvasPlacementPublic[] = placementRows.map((pl) => {
+      const isAnon = Boolean(pl.is_anonymous);
+      return {
+        author_name: isAnon ? null : (pl.author_name ? String(pl.author_name) : null),
+        country_code: pl.country_code ? String(pl.country_code).toUpperCase() : null,
+        dislikes_count: Number(pl.dislikes_count) || 0,
+        height: Number(pl.height),
+        id: Number(pl.id),
+        is_anonymous: isAnon,
+        likes_count: Number(pl.likes_count) || 0,
+        link_url: pl.link_url ? String(pl.link_url) : null,
+        title: pl.title ? String(pl.title) : null,
+        uuid: String(pl.uuid),
+        width: Number(pl.width),
+        x: Number(pl.x),
+        y: Number(pl.y),
+      };
+    });
+
+    const votesDigest = placements.reduce(
+      (acc, pl) => `${acc}${pl.id}:${pl.likes_count}:${pl.dislikes_count};`,
+      ''
+    );
+    const baseHash = crypto
+      .createHash('sha256')
+      .update(`${canvas.updated_at}:${placements.length}:${canvas.is_closed}:${votesDigest}`)
+      .digest('hex')
+      .slice(0, 16);
+
+    const payload = { baseHash, canvas, placements };
+    const serialized = JSON.stringify(payload);
+    canvasMetaPlL1.set(uuid, payload, Buffer.byteLength(serialized, 'utf8'));
+
+    if (isRedisReady()) {
+      try {
+        await getRedisClient().set(
+          metaPlCacheKey,
+          serialized,
+          'EX',
+          CANVAS_CACHE_TTL_SECONDS
+        );
+      } catch {}
+    }
+
+    return payload;
+  });
+
+  if (!cachedMetaPl) {
     return null;
   }
 
-  const row = canvasRows[0];
-  const canvasId = Number(row.id);
-  const baseName = String(row.name);
-  const baseDesc = row.description ? String(row.description) : null;
-
-  const canvas: CanvasSummary = {
-    background_color: '#FFFFFF',
-    canvas_type: resolveCanvasType(row.canvas_type),
-    closed_at: row.closed_at ? String(row.closed_at) : null,
-    created_at: String(row.created_at),
-    description: baseDesc,
-    has_secret_image: Boolean(row.secret_rgb_s3_key),
-    height: Number(row.height),
-    is_closed: Boolean(row.is_closed),
-    name: baseName,
-    price_per_pixel_cents: resolveCanvasPriceCents(row.price_per_pixel_cents, resolveCanvasType(row.canvas_type)),
-    translations: parseStoredTranslations(row.translations_json, baseName, baseDesc),
-    updated_at: String(row.updated_at),
-    uuid: String(row.uuid),
-    width: Number(row.width),
+  return {
+    canvas: localizeCanvasSummary(cachedMetaPl.canvas, lang),
+    etag: buildCanvasEtag(cachedMetaPl.baseHash, lang),
+    placements: cachedMetaPl.placements,
   };
+}
 
-  const [placementRows] = await appPool.execute<RowDataPacket[]>(
-    'SELECT id, uuid, author_name, is_anonymous, country_code, title, link_url, x, y, width, height, likes_count, dislikes_count FROM canvas_placements WHERE canvas_id = ? AND status = ? AND is_hidden = FALSE ORDER BY id ASC',
-    [canvasId, 'completed']
-  );
-
-  const placements: CanvasPlacementPublic[] = placementRows.map((pl) => {
-    const isAnon = Boolean(pl.is_anonymous);
-    return {
-      author_name: isAnon ? null : (pl.author_name ? String(pl.author_name) : null),
-      country_code: pl.country_code ? String(pl.country_code).toUpperCase() : null,
-      dislikes_count: Number(pl.dislikes_count) || 0,
-      height: Number(pl.height),
-      id: Number(pl.id),
-      is_anonymous: isAnon,
-      likes_count: Number(pl.likes_count) || 0,
-      link_url: pl.link_url ? String(pl.link_url) : null,
-      title: pl.title ? String(pl.title) : null,
-      uuid: String(pl.uuid),
-      width: Number(pl.width),
-      x: Number(pl.x),
-      y: Number(pl.y),
-    };
-  });
-
-  const votesDigest = placements.reduce(
-    (acc, pl) => `${acc}${pl.id}:${pl.likes_count}:${pl.dislikes_count};`,
-    ''
-  );
-  const baseHash = crypto
-    .createHash('sha256')
-    .update(`${canvas.updated_at}:${placements.length}:${canvas.is_closed}:${votesDigest}`)
-    .digest('hex')
-    .slice(0, 16);
-
-  if (isRedisReady()) {
-    try {
-      await Promise.all([
-        getRedisClient().set(
-          `${CANVAS_META_CACHE_PREFIX}${uuid}`,
-          JSON.stringify({ canvas, id: canvasId }),
-          'EX',
-          CANVAS_CACHE_TTL_SECONDS
-        ),
-        getRedisClient().set(
-          metaPlCacheKey,
-          JSON.stringify({ baseHash, canvas, placements }),
-          'EX',
-          CANVAS_CACHE_TTL_SECONDS
-        ),
-      ]);
-    } catch {}
+async function buildCanvasRawGridBuffer(
+  uuid: string
+): Promise<{ canvas: CanvasSummary; rawBuffer: Buffer } | null> {
+  const record = await getCanvasSummaryRecordByUuid(uuid);
+  if (!record) {
+    return null;
   }
 
-  return {
-    canvas: localizeCanvasSummary(canvas, lang),
-    etag: buildCanvasEtag(baseHash, lang),
-    placements,
-  };
+  const canvasId = record.id;
+  const width = Math.max(1, Math.floor(Number(record.canvas.width) || 1));
+  const height = Math.max(1, Math.floor(Number(record.canvas.height) || 1));
+  const totalPixels = width * height;
+
+  const arrayBuffer = new ArrayBuffer(16 + totalPixels * 8);
+  const rawBuffer = Buffer.from(arrayBuffer);
+  rawBuffer.writeUInt32LE(CANVAS_GRID_MAGIC, 0);
+  rawBuffer.writeUInt32LE(width, 4);
+  rawBuffer.writeUInt32LE(height, 8);
+  rawBuffer.writeUInt32LE(0, 12);
+
+  const rgbaView = new Uint8Array(arrayBuffer, 16, totalPixels * 4);
+  const placementIdView = new Int32Array(arrayBuffer, 16 + totalPixels * 4, totalPixels);
+
+  const strips: Array<{ endX: number; startX: number }> = [];
+  for (let startX = 0; startX < width; startX += CANVAS_GRID_STRIP_WIDTH) {
+    strips.push({ endX: Math.min(width, startX + CANVAS_GRID_STRIP_WIDTH), startX });
+  }
+
+  let stripIndex = 0;
+  const concurrency = Math.min(3, strips.length);
+  await Promise.all(
+    Array.from({ length: concurrency }, async () => {
+      while (stripIndex < strips.length) {
+        const current = strips[stripIndex];
+        stripIndex += 1;
+        const [rows] = await appPool.execute<RowDataPacket[]>(
+          `SELECT cp.x, cp.y, cp.color, cp.placement_id, COALESCE(pl.is_hidden, FALSE) AS is_hidden
+           FROM canvas_pixels cp
+           LEFT JOIN canvas_placements pl ON pl.id = cp.placement_id
+           WHERE cp.canvas_id = ?
+             AND cp.x >= ? AND cp.x < ?
+             AND (cp.placement_id IS NULL OR pl.status = 'completed')`,
+          [canvasId, current.startX, current.endX]
+        );
+
+        for (const row of rows) {
+          const px = Number(row.x);
+          const py = Number(row.y);
+          if (px < 0 || px >= width || py < 0 || py >= height) {
+            continue;
+          }
+          const flatIdx = py * width + px;
+          if (Boolean(row.is_hidden)) {
+            placementIdView[flatIdx] = -1;
+          } else {
+            const [r, g, b] = parseHexColorToRgb(String(row.color));
+            const rgbaOffset = flatIdx * 4;
+            rgbaView[rgbaOffset] = r;
+            rgbaView[rgbaOffset + 1] = g;
+            rgbaView[rgbaOffset + 2] = b;
+            rgbaView[rgbaOffset + 3] = 255;
+            if (row.placement_id) {
+              placementIdView[flatIdx] = Number(row.placement_id);
+            }
+          }
+        }
+      }
+    })
+  );
+
+  return { canvas: record.canvas, rawBuffer };
 }
 
 async function getCanvasBinaryGridByUuid(
   uuid: string
-): Promise<{ etag: string; gzipped: Buffer } | null> {
-  const gridCacheKey = `${CANVAS_GRID_CACHE_PREFIX}${uuid}`;
-
-  if (isRedisReady()) {
-    try {
-      const cachedGzip = await getRedisClient().getBuffer(gridCacheKey);
-      if (cachedGzip && cachedGzip.length > 0) {
-        const etag = `W/"grid-${crypto.createHash('sha256').update(cachedGzip).digest('hex').slice(0, 16)}"`;
-        return {
-          etag,
-          gzipped: cachedGzip,
-        };
-      }
-    } catch {}
+): Promise<{ canvasType: CanvasType; etag: string; gzipped: Buffer } | null> {
+  const l1Grid = canvasGridL1.get(uuid);
+  if (l1Grid) {
+    return l1Grid;
   }
 
-  const existingFlight = inFlightGridBuilds.get(uuid);
-  if (existingFlight) {
-    return existingFlight;
-  }
+  return singleflight(`canvas:grid:${uuid}`, async () => {
+    const l1Retry = canvasGridL1.get(uuid);
+    if (l1Retry) {
+      return l1Retry;
+    }
 
-  const buildPromise = (async (): Promise<{ etag: string; gzipped: Buffer } | null> => {
-    const [canvasRows] = await appPool.execute<RowDataPacket[]>(
-      'SELECT id, width, height FROM canvases WHERE uuid = ? AND is_active = TRUE LIMIT 1',
-      [uuid]
-    );
-
-    if (canvasRows.length === 0) {
+    const record = await getCanvasSummaryRecordByUuid(uuid);
+    if (!record) {
       return null;
     }
 
-    const canvasId = Number(canvasRows[0].id);
-    const width = Math.max(1, Math.floor(Number(canvasRows[0].width) || 1));
-    const height = Math.max(1, Math.floor(Number(canvasRows[0].height) || 1));
-    const totalPixels = width * height;
-
-    const arrayBuffer = new ArrayBuffer(16 + totalPixels * 8);
-    const rawBuffer = Buffer.from(arrayBuffer);
-    rawBuffer.writeUInt32LE(CANVAS_GRID_MAGIC, 0);
-    rawBuffer.writeUInt32LE(width, 4);
-    rawBuffer.writeUInt32LE(height, 8);
-    rawBuffer.writeUInt32LE(0, 12);
-
-    const rgbaView = new Uint8Array(arrayBuffer, 16, totalPixels * 4);
-    const placementIdView = new Int32Array(arrayBuffer, 16 + totalPixels * 4, totalPixels);
-
-    for (let startX = 0; startX < width; startX += CANVAS_GRID_STRIP_WIDTH) {
-      const endX = Math.min(width, startX + CANVAS_GRID_STRIP_WIDTH);
-      const [rows] = await appPool.execute<RowDataPacket[]>(
-        `SELECT cp.x, cp.y, cp.color, cp.placement_id, COALESCE(pl.is_hidden, FALSE) AS is_hidden
-         FROM canvas_pixels cp
-         LEFT JOIN canvas_placements pl ON pl.id = cp.placement_id
-         WHERE cp.canvas_id = ?
-           AND cp.x >= ? AND cp.x < ?
-           AND (cp.placement_id IS NULL OR pl.status = 'completed')`,
-        [canvasId, startX, endX]
-      );
-
-      for (const row of rows) {
-        const px = Number(row.x);
-        const py = Number(row.y);
-        if (px < 0 || px >= width || py < 0 || py >= height) {
-          continue;
+    const gridCacheKey = `${CANVAS_GRID_CACHE_PREFIX}${uuid}`;
+    if (isRedisReady()) {
+      try {
+        const cachedGzip = await getRedisClient().getBuffer(gridCacheKey);
+        if (cachedGzip && cachedGzip.length > 0) {
+          const etag = `W/"grid-${crypto.createHash('sha256').update(cachedGzip).digest('hex').slice(0, 16)}"`;
+          const entry = {
+            canvasType: record.canvas.canvas_type,
+            etag,
+            gzipped: cachedGzip,
+          };
+          canvasGridL1.set(uuid, entry, cachedGzip.length);
+          return entry;
         }
-        const flatIdx = py * width + px;
-        if (Boolean(row.is_hidden)) {
-          placementIdView[flatIdx] = -1;
-        } else {
-          const [r, g, b] = parseHexColorToRgb(String(row.color));
-          const rgbaOffset = flatIdx * 4;
-          rgbaView[rgbaOffset] = r;
-          rgbaView[rgbaOffset + 1] = g;
-          rgbaView[rgbaOffset + 2] = b;
-          rgbaView[rgbaOffset + 3] = 255;
-          if (row.placement_id) {
-            placementIdView[flatIdx] = Number(row.placement_id);
-          }
-        }
-      }
+      } catch {}
     }
 
-    const gzipped = zlib.gzipSync(rawBuffer, { level: 6 });
+    const built = await buildCanvasRawGridBuffer(uuid);
+    if (!built) {
+      return null;
+    }
+
+    const gzipped = await gzipAsync(built.rawBuffer, { level: 6 });
 
     if (isRedisReady() && gzipped.length <= CANVAS_GRID_CACHE_MAX_BYTES) {
       try {
@@ -862,63 +1132,46 @@ async function getCanvasBinaryGridByUuid(
     }
 
     const etag = `W/"grid-${crypto.createHash('sha256').update(gzipped).digest('hex').slice(0, 16)}"`;
-    return {
+    const entry = {
+      canvasType: built.canvas.canvas_type,
       etag,
       gzipped,
     };
-  })();
-
-  inFlightGridBuilds.set(uuid, buildPromise);
-  try {
-    return await buildPromise;
-  } finally {
-    inFlightGridBuilds.delete(uuid);
-  }
+    canvasGridL1.set(uuid, entry, gzipped.length);
+    return entry;
+  });
 }
 
 async function getCanvasBinaryChunkByUuid(
   uuid: string,
   cx: number,
   cy: number
-): Promise<{ etag: string; gzipped: Buffer } | null> {
+): Promise<{ canvasType: CanvasType; empty: boolean; etag: string; gzipped: Buffer } | null> {
   if (!Number.isInteger(cx) || !Number.isInteger(cy) || cx < 0 || cy < 0 || cx >= 8 || cy >= 8) {
     return null;
   }
 
-  const chunkCacheKey = `${CANVAS_CHUNK_CACHE_PREFIX}${uuid}:${cx}:${cy}`;
-
-  if (isRedisReady()) {
-    try {
-      const cachedGzip = await getRedisClient().getBuffer(chunkCacheKey);
-      if (cachedGzip && cachedGzip.length > 0) {
-        const etag = `W/"chunk-${crypto.createHash('sha256').update(cachedGzip).digest('hex').slice(0, 16)}"`;
-        return {
-          etag,
-          gzipped: cachedGzip,
-        };
-      }
-    } catch {}
+  const l1Key = `${uuid}:${cx}:${cy}`;
+  const l1Chunk = canvasChunkL1.get(l1Key);
+  if (l1Chunk) {
+    return l1Chunk;
   }
 
-  const flightKey = `${uuid}:${cx}:${cy}`;
-  const existingFlight = inFlightChunkBuilds.get(flightKey);
-  if (existingFlight) {
-    return existingFlight;
-  }
+  return singleflight(`canvas:chunk:${l1Key}`, async () => {
+    const l1Retry = canvasChunkL1.get(l1Key);
+    if (l1Retry) {
+      return l1Retry;
+    }
 
-  const buildPromise = (async (): Promise<{ etag: string; gzipped: Buffer } | null> => {
-    const [canvasRows] = await appPool.execute<RowDataPacket[]>(
-      'SELECT id, width, height FROM canvases WHERE uuid = ? AND is_active = TRUE LIMIT 1',
-      [uuid]
-    );
-
-    if (canvasRows.length === 0) {
+    const record = await getCanvasSummaryRecordByUuid(uuid);
+    if (!record) {
       return null;
     }
 
-    const canvasId = Number(canvasRows[0].id);
-    const width = Math.max(1, Math.floor(Number(canvasRows[0].width) || 1));
-    const height = Math.max(1, Math.floor(Number(canvasRows[0].height) || 1));
+    const canvasId = record.id;
+    const canvasType = record.canvas.canvas_type;
+    const width = Math.max(1, Math.floor(Number(record.canvas.width) || 1));
+    const height = Math.max(1, Math.floor(Number(record.canvas.height) || 1));
 
     const startX = cx * CANVAS_CHUNK_SIZE;
     const startY = cy * CANVAS_CHUNK_SIZE;
@@ -926,12 +1179,67 @@ async function getCanvasBinaryChunkByUuid(
       return null;
     }
 
+    const chunkCacheKey = `${CANVAS_CHUNK_CACHE_PREFIX}${uuid}:${cx}:${cy}`;
+    if (isRedisReady()) {
+      try {
+        const cachedGzip = await getRedisClient().getBuffer(chunkCacheKey);
+        if (cachedGzip && cachedGzip.length > 0) {
+          if (cachedGzip.length === 1 && cachedGzip[0] === 0) {
+            const emptyEntry = {
+              canvasType,
+              empty: true,
+              etag: EMPTY_CHUNK_ETAG,
+              gzipped: EMPTY_CHUNK_SENTINEL,
+            };
+            canvasChunkL1.set(l1Key, emptyEntry, 64);
+            return emptyEntry;
+          }
+          const etag = `W/"chunk-${crypto.createHash('sha256').update(cachedGzip).digest('hex').slice(0, 16)}"`;
+          const entry = {
+            canvasType,
+            empty: false,
+            etag,
+            gzipped: cachedGzip,
+          };
+          canvasChunkL1.set(l1Key, entry, cachedGzip.length);
+          return entry;
+        }
+      } catch {}
+    }
+
     const chunkW = Math.min(CANVAS_CHUNK_SIZE, width - startX);
     const chunkH = Math.min(CANVAS_CHUNK_SIZE, height - startY);
     const endX = startX + chunkW;
     const endY = startY + chunkH;
-    const chunkTotal = chunkW * chunkH;
 
+    const [rows] = await appPool.execute<RowDataPacket[]>(
+      `SELECT cp.x, cp.y, cp.color, cp.placement_id, COALESCE(pl.is_hidden, FALSE) AS is_hidden
+       FROM canvas_pixels cp
+       LEFT JOIN canvas_placements pl ON pl.id = cp.placement_id
+       WHERE cp.canvas_id = ?
+         AND cp.x >= ? AND cp.x < ?
+         AND cp.y >= ? AND cp.y < ?
+         AND (cp.placement_id IS NULL OR pl.status = 'completed')`,
+      [canvasId, startX, endX, startY, endY]
+    );
+
+    if (rows.length === 0) {
+      if (isRedisReady()) {
+        try {
+          await getRedisClient().set(chunkCacheKey, EMPTY_CHUNK_SENTINEL, 'EX', CANVAS_CACHE_TTL_SECONDS);
+        } catch {}
+      }
+      const emptyEntry = {
+        canvasType,
+        empty: true,
+        etag: EMPTY_CHUNK_ETAG,
+        gzipped: EMPTY_CHUNK_SENTINEL,
+      };
+      canvasChunkL1.set(l1Key, emptyEntry, 64);
+      return emptyEntry;
+    }
+
+    const chunkTotal = chunkW * chunkH;
     const arrayBuffer = new ArrayBuffer(28 + chunkTotal * 8);
     const rawBuffer = Buffer.from(arrayBuffer);
     rawBuffer.writeUInt32LE(CANVAS_CHUNK_MAGIC, 0);
@@ -944,17 +1252,6 @@ async function getCanvasBinaryChunkByUuid(
 
     const rgbaView = new Uint8Array(arrayBuffer, 28, chunkTotal * 4);
     const placementIdView = new Int32Array(arrayBuffer, 28 + chunkTotal * 4, chunkTotal);
-
-    const [rows] = await appPool.execute<RowDataPacket[]>(
-      `SELECT cp.x, cp.y, cp.color, cp.placement_id, COALESCE(pl.is_hidden, FALSE) AS is_hidden
-       FROM canvas_pixels cp
-       LEFT JOIN canvas_placements pl ON pl.id = cp.placement_id
-       WHERE cp.canvas_id = ?
-         AND cp.x >= ? AND cp.x < ?
-         AND cp.y >= ? AND cp.y < ?
-         AND (cp.placement_id IS NULL OR pl.status = 'completed')`,
-      [canvasId, startX, endX, startY, endY]
-    );
 
     for (const row of rows) {
       const px = Number(row.x);
@@ -978,7 +1275,7 @@ async function getCanvasBinaryChunkByUuid(
       }
     }
 
-    const gzipped = zlib.gzipSync(rawBuffer, { level: 6 });
+    const gzipped = await gzipAsync(rawBuffer, { level: 6 });
 
     if (isRedisReady()) {
       try {
@@ -987,90 +1284,167 @@ async function getCanvasBinaryChunkByUuid(
     }
 
     const etag = `W/"chunk-${crypto.createHash('sha256').update(gzipped).digest('hex').slice(0, 16)}"`;
-    return {
+    const entry = {
+      canvasType,
+      empty: false,
       etag,
       gzipped,
     };
-  })();
-
-  inFlightChunkBuilds.set(flightKey, buildPromise);
-  try {
-    return await buildPromise;
-  } finally {
-    inFlightChunkBuilds.delete(flightKey);
-  }
+    canvasChunkL1.set(l1Key, entry, gzipped.length);
+    return entry;
+  });
 }
 
 async function renderCanvasPreviewPngByUuid(
   uuid: string
-): Promise<{ etag: string; png: Buffer; updatedAt: string } | null> {
-  const previewCacheKey = `${CANVAS_PREVIEW_CACHE_PREFIX}${uuid}`;
+): Promise<{ canvasType: CanvasType; etag: string; png: Buffer; updatedAt: string } | null> {
+  const l1Preview = canvasPreviewL1.get(uuid);
+  if (l1Preview) {
+    return l1Preview;
+  }
 
-  if (isRedisReady()) {
-    try {
-      const cachedPng = await getRedisClient().getBuffer(previewCacheKey);
-      if (cachedPng && cachedPng.length > 0) {
-        const etag = `W/"png-${crypto.createHash('sha256').update(cachedPng).digest('hex').slice(0, 16)}"`;
-        return {
-          etag,
-          png: cachedPng,
-          updatedAt: '',
-        };
+  return singleflight(`canvas:preview:${uuid}`, async () => {
+    const l1Retry = canvasPreviewL1.get(uuid);
+    if (l1Retry) {
+      return l1Retry;
+    }
+
+    const record = await getCanvasSummaryRecordByUuid(uuid);
+    if (!record) {
+      return null;
+    }
+
+    const previewCacheKey = `${CANVAS_PREVIEW_CACHE_PREFIX}${uuid}`;
+    if (isRedisReady()) {
+      try {
+        const cachedPng = await getRedisClient().getBuffer(previewCacheKey);
+        if (cachedPng && cachedPng.length > 0) {
+          const etag = `W/"png-${crypto.createHash('sha256').update(cachedPng).digest('hex').slice(0, 16)}"`;
+          const entry = {
+            canvasType: record.canvas.canvas_type,
+            etag,
+            png: cachedPng,
+            updatedAt: record.canvas.updated_at,
+          };
+          canvasPreviewL1.set(uuid, entry, cachedPng.length);
+          return entry;
+        }
+      } catch {}
+    }
+
+    let rawBuf: Buffer | null = null;
+    const l1Grid = canvasGridL1.get(uuid);
+    if (l1Grid) {
+      rawBuf = await gunzipAsync(l1Grid.gzipped);
+    } else if (isRedisReady()) {
+      try {
+        const cachedGzip = await getRedisClient().getBuffer(`${CANVAS_GRID_CACHE_PREFIX}${uuid}`);
+        if (cachedGzip && cachedGzip.length > 0) {
+          const gridEtag = `W/"grid-${crypto.createHash('sha256').update(cachedGzip).digest('hex').slice(0, 16)}"`;
+          canvasGridL1.set(
+            uuid,
+            { canvasType: record.canvas.canvas_type, etag: gridEtag, gzipped: cachedGzip },
+            cachedGzip.length
+          );
+          rawBuf = await gunzipAsync(cachedGzip);
+        }
+      } catch {}
+    }
+
+    if (!rawBuf) {
+      const built = await buildCanvasRawGridBuffer(uuid);
+      if (!built) {
+        return null;
       }
-    } catch {}
-  }
+      rawBuf = built.rawBuffer;
+      const gridRawCopy = built.rawBuffer;
+      void gzipAsync(gridRawCopy, { level: 6 })
+        .then(async (gzipped) => {
+          const gridEtag = `W/"grid-${crypto.createHash('sha256').update(gzipped).digest('hex').slice(0, 16)}"`;
+          canvasGridL1.set(
+            uuid,
+            { canvasType: record.canvas.canvas_type, etag: gridEtag, gzipped },
+            gzipped.length
+          );
+          if (isRedisReady() && gzipped.length <= CANVAS_GRID_CACHE_MAX_BYTES) {
+            await getRedisClient().set(`${CANVAS_GRID_CACHE_PREFIX}${uuid}`, gzipped, 'EX', CANVAS_CACHE_TTL_SECONDS);
+          }
+        })
+        .catch(() => {});
+    }
 
-  const [summary, grid] = await Promise.all([
-    getCanvasSummaryByUuid(uuid),
-    getCanvasBinaryGridByUuid(uuid),
-  ]);
-  if (!summary || !grid) {
-    return null;
-  }
+    const width = Math.max(1, rawBuf.readUInt32LE(4));
+    const height = Math.max(1, rawBuf.readUInt32LE(8));
+    const [bgR, bgG, bgB] = parseHexColorToRgb(record.canvas.background_color);
 
-  const rawBuf = zlib.gunzipSync(grid.gzipped);
-  const width = Math.max(1, rawBuf.readUInt32LE(4));
-  const height = Math.max(1, rawBuf.readUInt32LE(8));
-  const [bgR, bgG, bgB] = parseHexColorToRgb(summary.background_color);
+    const scaleDown = Math.max(width, height) > CANVAS_MAX_PREVIEW_DIM
+      ? CANVAS_MAX_PREVIEW_DIM / Math.max(width, height)
+      : 1;
+    const outWidth = Math.max(1, Math.round(width * scaleDown));
+    const outHeight = Math.max(1, Math.round(height * scaleDown));
+    const rgbBuffer = new Uint8Array(outWidth * outHeight * 3);
 
-  const scaleDown = Math.max(width, height) > CANVAS_MAX_PREVIEW_DIM
-    ? CANVAS_MAX_PREVIEW_DIM / Math.max(width, height)
-    : 1;
-  const outWidth = Math.max(1, Math.round(width * scaleDown));
-  const outHeight = Math.max(1, Math.round(height * scaleDown));
-  const rgbBuffer = new Uint8Array(outWidth * outHeight * 3);
-
-  for (let oy = 0; oy < outHeight; oy += 1) {
-    const sy = scaleDown < 1 ? Math.min(height - 1, Math.floor((oy * height) / outHeight)) : oy;
-    for (let ox = 0; ox < outWidth; ox += 1) {
-      const sx = scaleDown < 1 ? Math.min(width - 1, Math.floor((ox * width) / outWidth)) : ox;
-      const rgbaOffset = 16 + (sy * width + sx) * 4;
-      const rgbOffset = (oy * outWidth + ox) * 3;
-      if (rawBuf[rgbaOffset + 3] === 255) {
-        rgbBuffer[rgbOffset] = rawBuf[rgbaOffset];
-        rgbBuffer[rgbOffset + 1] = rawBuf[rgbaOffset + 1];
-        rgbBuffer[rgbOffset + 2] = rawBuf[rgbaOffset + 2];
-      } else {
-        rgbBuffer[rgbOffset] = bgR;
-        rgbBuffer[rgbOffset + 1] = bgG;
-        rgbBuffer[rgbOffset + 2] = bgB;
+    for (let oy = 0; oy < outHeight; oy += 1) {
+      const sy = scaleDown < 1 ? Math.min(height - 1, Math.floor((oy * height) / outHeight)) : oy;
+      for (let ox = 0; ox < outWidth; ox += 1) {
+        const sx = scaleDown < 1 ? Math.min(width - 1, Math.floor((ox * width) / outWidth)) : ox;
+        const rgbaOffset = 16 + (sy * width + sx) * 4;
+        const rgbOffset = (oy * outWidth + ox) * 3;
+        if (rawBuf[rgbaOffset + 3] === 255) {
+          rgbBuffer[rgbOffset] = rawBuf[rgbaOffset];
+          rgbBuffer[rgbOffset + 1] = rawBuf[rgbaOffset + 1];
+          rgbBuffer[rgbOffset + 2] = rawBuf[rgbaOffset + 2];
+        } else {
+          rgbBuffer[rgbOffset] = bgR;
+          rgbBuffer[rgbOffset + 1] = bgG;
+          rgbBuffer[rgbOffset + 2] = bgB;
+        }
       }
     }
-  }
 
-  const png = encodeRgbPng(outWidth, outHeight, rgbBuffer);
-  if (isRedisReady()) {
-    try {
-      await getRedisClient().set(previewCacheKey, png, 'EX', CANVAS_CACHE_TTL_SECONDS);
-    } catch {}
-  }
+    const png = await encodeRgbPngAsync(outWidth, outHeight, rgbBuffer);
+    if (isRedisReady()) {
+      try {
+        await getRedisClient().set(previewCacheKey, png, 'EX', CANVAS_CACHE_TTL_SECONDS);
+      } catch {}
+    }
 
-  const etag = `W/"png-${crypto.createHash('sha256').update(png).digest('hex').slice(0, 16)}"`;
-  return {
-    etag,
-    png,
-    updatedAt: summary.updated_at,
-  };
+    const etag = `W/"png-${crypto.createHash('sha256').update(png).digest('hex').slice(0, 16)}"`;
+    const entry = {
+      canvasType: record.canvas.canvas_type,
+      etag,
+      png,
+      updatedAt: record.canvas.updated_at,
+    };
+    canvasPreviewL1.set(uuid, entry, png.length);
+    return entry;
+  });
+}
+
+async function warmPublicCanvasCaches(): Promise<void> {
+  try {
+    const canvases = await listPublicCanvases();
+    if (canvases.length === 0) {
+      return;
+    }
+    let idx = 0;
+    const concurrency = Math.min(2, canvases.length);
+    await Promise.all(
+      Array.from({ length: concurrency }, async () => {
+        while (idx < canvases.length) {
+          const item = canvases[idx];
+          idx += 1;
+          await Promise.allSettled([
+            renderCanvasPreviewPngByUuid(item.uuid),
+            getCanvasMetaAndPlacementsByUuid(item.uuid),
+          ]);
+        }
+      })
+    );
+    logger.system.info(`[CacheWarmup] Warmed ${canvases.length} public canvas caches.`);
+  } catch (err) {
+    logger.system.warn('[CacheWarmup] Failed warming public canvas caches:', err);
+  }
 }
 
 function validatePlacementPixels(
@@ -1084,8 +1458,8 @@ function validatePlacementPixels(
     !Number.isInteger(rect.y) ||
     !Number.isInteger(rect.width) ||
     !Number.isInteger(rect.height) ||
-    rect.width < 1 ||
-    rect.height < 1 ||
+    rect.width < LOGO_PLACEMENT_GRID_SIZE ||
+    rect.height < LOGO_PLACEMENT_GRID_SIZE ||
     rect.x < 0 ||
     rect.y < 0 ||
     rect.x + rect.width > boardWidth ||
@@ -1094,12 +1468,26 @@ function validatePlacementPixels(
     throw new CanvasPlacementError('Placement bounds are outside the canvas dimensions.', 'INVALID_BOUNDS', 400);
   }
 
+  if (
+    rect.x % LOGO_PLACEMENT_GRID_SIZE !== 0 ||
+    rect.y % LOGO_PLACEMENT_GRID_SIZE !== 0 ||
+    rect.width % LOGO_PLACEMENT_GRID_SIZE !== 0 ||
+    rect.height % LOGO_PLACEMENT_GRID_SIZE !== 0
+  ) {
+    throw new CanvasPlacementError('Placement position and dimensions must align to the 10x10 pixel grid.', 'INVALID_GRID_ALIGNMENT', 400);
+  }
+
+  const expectedPixelCount = rect.width * rect.height;
   if (!Array.isArray(rawPixels) || rawPixels.length === 0) {
     throw new CanvasPlacementError('At least one visible pixel is required.', 'EMPTY_PIXELS', 400);
   }
 
-  if (rawPixels.length > rect.width * rect.height || rawPixels.length > MAX_PLACEMENT_PIXELS) {
+  if (rawPixels.length > expectedPixelCount || rawPixels.length > MAX_PLACEMENT_PIXELS) {
     throw new CanvasPlacementError('Pixel count exceeds the allowed placement bounds.', 'PIXEL_LIMIT_EXCEEDED', 400);
+  }
+
+  if (rawPixels.length !== expectedPixelCount) {
+    throw new CanvasPlacementError('Brand placements must cover the full selected rectangle without transparent gaps.', 'INCOMPLETE_RECTANGLE', 400);
   }
 
   const maxRectX = rect.x + rect.width - 1;
@@ -1145,6 +1533,10 @@ function validatePlacementPixels(
       x: px,
       y: py,
     });
+  }
+
+  if (normalized.length !== expectedPixelCount) {
+    throw new CanvasPlacementError('Brand placements must cover the full selected rectangle without transparent gaps.', 'INCOMPLETE_RECTANGLE', 400);
   }
 
   return normalized;
@@ -1476,7 +1868,6 @@ async function createCanvasPlacementIntent(params: {
       );
 
       await conn.commit();
-      await invalidateCanvasCache(params.canvasUuid);
 
       if (supersededItems.length > 0) {
         await Promise.allSettled(
@@ -1558,6 +1949,12 @@ function setSecretRgbMemoryCache(key: string, rgb: Uint8Array): void {
   secretRgbMemoryCache.set(key, rgb);
 }
 
+function getFallbackSecretPixelColorHex(canvasUuid: string, x: number, y: number): string {
+  const digest = crypto.createHash('sha256').update(`${canvasUuid}:${x}:${y}`).digest();
+  const idx = digest.readUInt32BE(0) % SECRET_FALLBACK_PIXEL_COLORS.length;
+  return SECRET_FALLBACK_PIXEL_COLORS[idx] || '#111827';
+}
+
 async function getSecretPixelColorHex(params: {
   canvasUuid: string;
   height: number;
@@ -1592,7 +1989,7 @@ async function getSecretPixelColorHex(params: {
       }
     }
 
-    const rawRgb = zlib.gunzipSync(gzipped);
+    const rawRgb = await gunzipAsync(gzipped);
     if (rawRgb.length < expectedLength) {
       throw new CanvasPlacementError(
         'Secret canvas image data is incomplete.',
@@ -1676,13 +2073,6 @@ async function createSecretPixelIntent(params: {
   }
 
   const secretRgbS3Key = preCanvas.secret_rgb_s3_key ? String(preCanvas.secret_rgb_s3_key).trim() : '';
-  if (!secretRgbS3Key) {
-    throw new CanvasPlacementError(
-      'This secret canvas does not have a hidden image configured yet.',
-      'SECRET_IMAGE_NOT_CONFIGURED',
-      503
-    );
-  }
 
   const preCanvasId = Number(preCanvas.id);
   const preWidth = Number(preCanvas.width);
@@ -1708,14 +2098,16 @@ async function createSecretPixelIntent(params: {
     userId: params.userId,
   });
 
-  const secretHexColor = await getSecretPixelColorHex({
-    canvasUuid: String(preCanvas.uuid),
-    height: preHeight,
-    secretRgbS3Key,
-    width: preWidth,
-    x: params.x,
-    y: params.y,
-  });
+  const secretHexColor = secretRgbS3Key
+    ? await getSecretPixelColorHex({
+        canvasUuid: String(preCanvas.uuid),
+        height: preHeight,
+        secretRgbS3Key,
+        width: preWidth,
+        x: params.x,
+        y: params.y,
+      })
+    : getFallbackSecretPixelColorHex(String(preCanvas.uuid), params.x, params.y);
 
   return withCanvasLock(params.canvasUuid, async () => {
     const conn = await appPool.getConnection();
@@ -1880,7 +2272,6 @@ async function createSecretPixelIntent(params: {
       );
 
       await conn.commit();
-      await invalidateCanvasMetadataCache(params.canvasUuid);
 
       if (supersededIntentIds.length > 0) {
         await Promise.allSettled(
@@ -2015,7 +2406,7 @@ async function confirmCanvasPlacementPayment(params: {
       const lockedCanvas = canvasLockRows[0];
 
       const [placementRows] = await conn.query<RowDataPacket[]>(
-        `SELECT p.id, p.uuid, p.canvas_id, p.user_id, p.author_name, p.is_anonymous, p.country_code, p.title, p.link_url, p.x, p.y, p.width, p.height, p.status, p.s3_key, p.s3_url, p.amount_cents, p.currency, p.stripe_payment_intent_id, p.pixels_json, c.name AS canvas_name
+        `SELECT p.id, p.uuid, p.canvas_id, p.user_id, p.author_name, p.is_anonymous, p.country_code, p.title, p.link_url, p.x, p.y, p.width, p.height, p.status, p.s3_key, p.s3_url, p.amount_cents, p.currency, p.stripe_payment_intent_id, p.pixels_json, c.name AS canvas_name, c.canvas_type
          FROM canvas_placements p
          INNER JOIN canvases c ON c.id = p.canvas_id
          WHERE p.uuid = ? AND c.uuid = ?
@@ -2094,7 +2485,11 @@ async function confirmCanvasPlacementPayment(params: {
           [params.userId, billingPeriod, amountDollars, currency, params.paymentIntentId]
         );
         await conn.commit();
-        await invalidateCanvasCache(params.canvasUuid);
+        await invalidateCanvasPixelsCache(
+          params.canvasUuid,
+          getAffectedChunksForRect(publicPlacement.x, publicPlacement.y, publicPlacement.width, publicPlacement.height),
+          [String(placement.uuid)]
+        );
         return {
           ok: true,
           pixelCount: parsedPixels.length,
@@ -2225,8 +2620,8 @@ async function confirmCanvasPlacementPayment(params: {
       );
 
       await conn.query(
-        'UPDATE canvases SET updated_at = CURRENT_TIMESTAMP WHERE id = ?',
-        [canvasId]
+        'UPDATE canvases SET placed_pixels_count = placed_pixels_count + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+        [parsedPixels.length, canvasId]
       );
 
       await conn.query(
@@ -2238,7 +2633,11 @@ async function confirmCanvasPlacementPayment(params: {
       );
 
       await conn.commit();
-      await invalidateCanvasCache(params.canvasUuid);
+      await invalidateCanvasPixelsCache(
+        params.canvasUuid,
+        getAffectedChunksForRect(rectX, rectY, rectW, rectH),
+        [String(placement.uuid)]
+      );
 
       try {
         const [userRows] = await centralPool.execute<RowDataPacket[]>(
@@ -2250,9 +2649,10 @@ async function confirmCanvasPlacementPayment(params: {
           await sendCanvasPurchaseReceiptEmail({
             amountFormatted: amountDollars,
             canvasName: String(placement.canvas_name || ''),
+            canvasType: resolveCanvasType(placement.canvas_type),
             canvasUrl: baseUrl ? `${baseUrl}/c/${encodeURIComponent(params.canvasUuid)}` : '',
             currency,
-            designsUrl: baseUrl ? `${baseUrl}/designs` : '',
+            designsUrl: baseUrl ? `${baseUrl}/publications` : '',
             height: publicPlacement.height,
             paymentReference: params.paymentIntentId,
             pixelCount: parsedPixels.length,
@@ -2343,7 +2743,6 @@ async function handleCanvasPlacementFailedOrCancelledByPaymentIntent(
     await deleteFromS3(String(row.s3_key)).catch(() => {});
   }
 
-  await invalidateCanvasCache(String(row.canvas_uuid));
   return true;
 }
 
@@ -2370,12 +2769,14 @@ async function handleCanvasPlacementRefundByPaymentIntent(
     const conn = await appPool.getConnection();
     let rollbackHandled = false;
     let s3KeyToDelete = '';
+    let affectedChunks: Array<[number, number]> = [];
+    let placementUuid = '';
 
     try {
       await conn.beginTransaction();
 
       const [placementRows] = await conn.query<RowDataPacket[]>(
-        `SELECT p.id, p.canvas_id, p.status, p.s3_key
+        `SELECT p.id, p.uuid, p.canvas_id, p.status, p.s3_key, p.x, p.y, p.width, p.height
          FROM canvas_placements p
          INNER JOIN canvases c ON c.id = p.canvas_id
          WHERE p.stripe_payment_intent_id = ?
@@ -2393,15 +2794,25 @@ async function handleCanvasPlacementRefundByPaymentIntent(
       const placement = placementRows[0];
       const placementId = Number(placement.id);
       const canvasId = Number(placement.canvas_id);
+      placementUuid = String(placement.uuid || '');
+      affectedChunks = getAffectedChunksForRect(
+        Number(placement.x) || 0,
+        Number(placement.y) || 0,
+        Number(placement.width) || 1,
+        Number(placement.height) || 1
+      );
 
       if (isFullRefund) {
         if (placement.status !== 'refunded') {
-          await conn.query('DELETE FROM canvas_pixels WHERE placement_id = ?', [placementId]);
+          const [delResult] = await conn.query<ResultSetHeader>('DELETE FROM canvas_pixels WHERE placement_id = ?', [placementId]);
           await conn.query(
             'UPDATE canvas_placements SET status = ?, reserved_until = NULL WHERE id = ?',
             ['refunded', placementId]
           );
-          await conn.query('UPDATE canvases SET updated_at = CURRENT_TIMESTAMP WHERE id = ?', [canvasId]);
+          await conn.query(
+            'UPDATE canvases SET placed_pixels_count = GREATEST(0, CAST(placed_pixels_count AS SIGNED) - ?), updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+            [Number(delResult.affectedRows || 0), canvasId]
+          );
           s3KeyToDelete = placement.s3_key ? String(placement.s3_key) : '';
         }
 
@@ -2419,7 +2830,11 @@ async function handleCanvasPlacementRefundByPaymentIntent(
       await conn.commit();
 
       if (isFullRefund) {
-        await invalidateCanvasCache(canvasUuid);
+        await invalidateCanvasPixelsCache(
+          canvasUuid,
+          affectedChunks,
+          placementUuid ? [placementUuid] : undefined
+        );
         if (s3KeyToDelete) {
           await deleteFromS3(s3KeyToDelete).catch(() => {});
         }
@@ -2472,7 +2887,7 @@ async function handleCanvasPlacementDisputeCreatedByPaymentIntent(
       await conn.beginTransaction();
 
       const [placementRows] = await conn.query<RowDataPacket[]>(
-        `SELECT p.id, p.canvas_id, p.status, p.is_hidden
+        `SELECT p.id, p.uuid, p.canvas_id, p.status, p.is_hidden, p.x, p.y, p.width, p.height
          FROM canvas_placements p
          INNER JOIN canvases c ON c.id = p.canvas_id
          WHERE p.stripe_payment_intent_id = ?
@@ -2490,6 +2905,13 @@ async function handleCanvasPlacementDisputeCreatedByPaymentIntent(
       const placement = placementRows[0];
       const placementId = Number(placement.id);
       const canvasId = Number(placement.canvas_id);
+      const placementUuid = String(placement.uuid || '');
+      const affectedChunks = getAffectedChunksForRect(
+        Number(placement.x) || 0,
+        Number(placement.y) || 0,
+        Number(placement.width) || 1,
+        Number(placement.height) || 1
+      );
 
       if (placement.status === 'completed' && !Boolean(placement.is_hidden)) {
         await conn.query(
@@ -2505,7 +2927,11 @@ async function handleCanvasPlacementDisputeCreatedByPaymentIntent(
       );
 
       await conn.commit();
-      await invalidateCanvasCache(canvasUuid);
+      await invalidateCanvasPixelsCache(
+        canvasUuid,
+        affectedChunks,
+        placementUuid ? [placementUuid] : undefined
+      );
       return true;
     } catch (err) {
       if (!rollbackHandled) {
@@ -2548,7 +2974,7 @@ async function handleCanvasPlacementDisputeClosedByPaymentIntent(
       await conn.beginTransaction();
 
       const [placementRows] = await conn.query<RowDataPacket[]>(
-        `SELECT p.id, p.canvas_id, p.status, p.s3_key, p.hidden_by_user_id
+        `SELECT p.id, p.uuid, p.canvas_id, p.status, p.s3_key, p.hidden_by_user_id, p.x, p.y, p.width, p.height
          FROM canvas_placements p
          INNER JOIN canvases c ON c.id = p.canvas_id
          WHERE p.stripe_payment_intent_id = ?
@@ -2566,15 +2992,25 @@ async function handleCanvasPlacementDisputeClosedByPaymentIntent(
       const placement = placementRows[0];
       const placementId = Number(placement.id);
       const canvasId = Number(placement.canvas_id);
+      const placementUuid = String(placement.uuid || '');
+      const affectedChunks = getAffectedChunksForRect(
+        Number(placement.x) || 0,
+        Number(placement.y) || 0,
+        Number(placement.width) || 1,
+        Number(placement.height) || 1
+      );
 
       if (outcome === 'lost') {
         if (placement.status !== 'disputed_lost') {
-          await conn.query('DELETE FROM canvas_pixels WHERE placement_id = ?', [placementId]);
+          const [delResult] = await conn.query<ResultSetHeader>('DELETE FROM canvas_pixels WHERE placement_id = ?', [placementId]);
           await conn.query(
             'UPDATE canvas_placements SET status = ?, is_hidden = TRUE, hidden_at = COALESCE(hidden_at, NOW()), hidden_reason = ?, reserved_until = NULL WHERE id = ?',
             ['disputed_lost', 'Payment dispute lost', placementId]
           );
-          await conn.query('UPDATE canvases SET updated_at = CURRENT_TIMESTAMP WHERE id = ?', [canvasId]);
+          await conn.query(
+            'UPDATE canvases SET placed_pixels_count = GREATEST(0, CAST(placed_pixels_count AS SIGNED) - ?), updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+            [Number(delResult.affectedRows || 0), canvasId]
+          );
           s3KeyToDelete = placement.s3_key ? String(placement.s3_key) : '';
         }
 
@@ -2598,7 +3034,11 @@ async function handleCanvasPlacementDisputeClosedByPaymentIntent(
       }
 
       await conn.commit();
-      await invalidateCanvasCache(canvasUuid);
+      await invalidateCanvasPixelsCache(
+        canvasUuid,
+        affectedChunks,
+        placementUuid ? [placementUuid] : undefined
+      );
 
       if (outcome === 'lost' && s3KeyToDelete) {
         await deleteFromS3(s3KeyToDelete).catch(() => {});
@@ -2620,9 +3060,8 @@ async function handleCanvasPlacementDisputeClosedByPaymentIntent(
 
 async function cleanupExpiredPendingPlacements(): Promise<{ cleanedCount: number; purgedOldRows: number }> {
   const [staleRows] = await appPool.execute<RowDataPacket[]>(
-    `SELECT p.id, p.status, p.s3_key, p.stripe_payment_intent_id, c.uuid AS canvas_uuid
+    `SELECT p.id, p.status, p.s3_key, p.stripe_payment_intent_id
      FROM canvas_placements p
-     INNER JOIN canvases c ON c.id = p.canvas_id
      WHERE (p.status = 'pending' AND COALESCE(p.reserved_until, p.created_at) < DATE_SUB(NOW(), INTERVAL 30 MINUTE))
         OR (p.status IN ('cancelled', 'failed') AND p.s3_key IS NOT NULL AND p.s3_key != '' AND p.updated_at < DATE_SUB(NOW(), INTERVAL 15 MINUTE))
      ORDER BY p.id ASC
@@ -2630,14 +3069,12 @@ async function cleanupExpiredPendingPlacements(): Promise<{ cleanedCount: number
   );
 
   let cleanedCount = 0;
-  const touchedCanvases = new Set<string>();
 
   for (const row of staleRows) {
     const placementId = Number(row.id);
     const status = String(row.status);
     const s3Key = row.s3_key ? String(row.s3_key) : '';
     const paymentIntentId = row.stripe_payment_intent_id ? String(row.stripe_payment_intent_id) : '';
-    const canvasUuid = String(row.canvas_uuid || '');
 
     if (status === 'pending') {
       if (paymentIntentId && config.stripe.secretKey) {
@@ -2667,9 +3104,6 @@ async function cleanupExpiredPendingPlacements(): Promise<{ cleanedCount: number
 
       if (Number(updateRes.affectedRows || 0) > 0) {
         cleanedCount += 1;
-        if (canvasUuid) {
-          touchedCanvases.add(canvasUuid);
-        }
         if (s3Key) {
           await deleteFromS3(s3Key).catch(() => {});
         }
@@ -2689,10 +3123,6 @@ async function cleanupExpiredPendingPlacements(): Promise<{ cleanedCount: number
     }
   }
 
-  for (const canvasUuid of touchedCanvases) {
-    await invalidateCanvasCache(canvasUuid);
-  }
-
   const [purgeRes] = await appPool.execute<ResultSetHeader>(
     `DELETE FROM canvas_placements
      WHERE status IN ('expired', 'cancelled', 'failed')
@@ -2707,6 +3137,80 @@ async function cleanupExpiredPendingPlacements(): Promise<{ cleanedCount: number
   };
 }
 
+async function flushPendingCanvasPlacementEvents(): Promise<void> {
+  if (pendingPlacementEvents.size === 0) {
+    return;
+  }
+
+  const snapshot = Array.from(pendingPlacementEvents.entries());
+  pendingPlacementEvents.clear();
+
+  const chunkSize = 100;
+  for (let i = 0; i < snapshot.length; i += chunkSize) {
+    const batch = snapshot.slice(i, i + chunkSize);
+    const hoverCases: string[] = [];
+    const hoverParams: Array<number | string> = [];
+    const clickCases: string[] = [];
+    const clickParams: Array<number | string> = [];
+    const redirectCases: string[] = [];
+    const redirectParams: Array<number | string> = [];
+    const uuids: string[] = [];
+
+    for (const [uuid, counts] of batch) {
+      uuids.push(uuid);
+      if (counts.hover > 0) {
+        hoverCases.push('WHEN ? THEN ?');
+        hoverParams.push(uuid, counts.hover);
+      }
+      if (counts.click > 0) {
+        clickCases.push('WHEN ? THEN ?');
+        clickParams.push(uuid, counts.click);
+      }
+      if (counts.redirect > 0) {
+        redirectCases.push('WHEN ? THEN ?');
+        redirectParams.push(uuid, counts.redirect);
+      }
+    }
+
+    const setClauses: string[] = [];
+    const queryParams: Array<number | string> = [];
+
+    if (hoverCases.length > 0) {
+      setClauses.push(`hover_count = hover_count + CASE uuid ${hoverCases.join(' ')} ELSE 0 END`);
+      queryParams.push(...hoverParams);
+    }
+    if (clickCases.length > 0) {
+      setClauses.push(`click_count = click_count + CASE uuid ${clickCases.join(' ')} ELSE 0 END`);
+      queryParams.push(...clickParams);
+    }
+    if (redirectCases.length > 0) {
+      setClauses.push(`redirect_count = redirect_count + CASE uuid ${redirectCases.join(' ')} ELSE 0 END`);
+      queryParams.push(...redirectParams);
+    }
+
+    if (setClauses.length === 0 || uuids.length === 0) {
+      continue;
+    }
+
+    const uuidPlaceholders = uuids.map(() => '?').join(', ');
+    queryParams.push(...uuids, 'completed');
+
+    try {
+      await appPool.execute(
+        `UPDATE canvas_placements SET ${setClauses.join(', ')} WHERE uuid IN (${uuidPlaceholders}) AND status = ? AND is_hidden = FALSE`,
+        queryParams
+      );
+    } catch (err) {
+      logger.system.warn('[Canvas] Failed flushing placement event batch:', err);
+    }
+  }
+}
+
+const placementEventsFlushInterval = setInterval(() => {
+  void flushPendingCanvasPlacementEvents();
+}, PLACEMENT_EVENT_FLUSH_MS);
+placementEventsFlushInterval.unref();
+
 async function recordCanvasPlacementEvent(
   placementUuid: string,
   eventType: CanvasPlacementEventType
@@ -2715,28 +3219,36 @@ async function recordCanvasPlacementEvent(
     return false;
   }
 
-  let column = '';
-  if (eventType === 'hover') {
-    column = 'hover_count';
-  } else if (eventType === 'click') {
-    column = 'click_count';
-  } else if (eventType === 'redirect') {
-    column = 'redirect_count';
-  } else {
+  if (eventType !== 'hover' && eventType !== 'click' && eventType !== 'redirect') {
     return false;
   }
 
-  await appPool.execute(
-    `UPDATE canvas_placements SET ${column} = ${column} + 1 WHERE uuid = ? AND status = ? AND is_hidden = FALSE`,
-    [placementUuid, 'completed']
-  );
-
+  let entry = pendingPlacementEvents.get(placementUuid);
+  if (!entry) {
+    entry = { click: 0, hover: 0, redirect: 0 };
+    pendingPlacementEvents.set(placementUuid, entry);
+  }
+  entry[eventType] += 1;
   return true;
 }
 
-async function listUserCanvasDesigns(userId: number): Promise<UserCanvasDesignsResult> {
+async function listUserCanvasDesigns(
+  userId: number,
+  options: { limit?: number; offset?: number; search?: string } = {}
+): Promise<UserCanvasDesignsResult> {
   const subInfo = await getUserSubscriptionInfo(userId);
   const isPro = Boolean(subInfo.is_active && subInfo.tier === 'pro');
+  const safeLimit = Math.min(100, Math.max(1, Math.floor(Number(options.limit) || 25)));
+  const safeOffset = Math.max(0, Math.floor(Number(options.offset) || 0));
+  const cleanSearch = String(options.search || '').trim();
+  const params: any[] = [userId, 'completed'];
+  let whereSql = 'WHERE p.user_id = ? AND p.status = ?';
+
+  if (cleanSearch) {
+    const likePattern = `%${cleanSearch}%`;
+    whereSql += " AND (c.name LIKE ? OR COALESCE(p.title, '') LIKE ? OR COALESCE(p.link_url, '') LIKE ? OR COALESCE(p.author_name, '') LIKE ? OR p.uuid LIKE ?)";
+    params.push(likePattern, likePattern, likePattern, likePattern, likePattern);
+  }
 
   const [rows] = await appPool.execute<RowDataPacket[]>(
     `SELECT
@@ -2767,12 +3279,16 @@ async function listUserCanvasDesigns(userId: number): Promise<UserCanvasDesignsR
        c.canvas_type AS canvas_type
      FROM canvas_placements p
      INNER JOIN canvases c ON c.id = p.canvas_id
-     WHERE p.user_id = ? AND p.status = ?
-     ORDER BY COALESCE(p.completed_at, p.created_at) DESC, p.id DESC`,
-    [userId, 'completed']
+     ${whereSql}
+     ORDER BY COALESCE(p.completed_at, p.created_at) DESC, p.id DESC
+     LIMIT ${safeLimit + 1} OFFSET ${safeOffset}`,
+    params
   );
 
-  const designs: UserCanvasDesignItem[] = rows.map((row) => ({
+  const hasMore = rows.length > safeLimit;
+  const slicedRows = hasMore ? rows.slice(0, safeLimit) : rows;
+
+  const designs: UserCanvasDesignItem[] = slicedRows.map((row) => ({
     amount_cents: Number(row.amount_cents) || 0,
     author_name: row.author_name ? String(row.author_name) : null,
     canvas_name: String(row.canvas_name || ''),
@@ -2800,67 +3316,110 @@ async function listUserCanvasDesigns(userId: number): Promise<UserCanvasDesignsR
     y: Number(row.y) || 0,
   }));
 
-  return { designs, isPro };
+  return { designs, hasMore, isPro };
 }
 
 async function renderPlacementPreviewPngByUuid(
   placementUuid: string,
   userId: number
-): Promise<Buffer | null> {
+): Promise<{ etag: string; png: Buffer } | null> {
   if (!isValidCanvasUuid(placementUuid)) {
     return null;
   }
 
-  const [rows] = await appPool.execute<RowDataPacket[]>(
-    `SELECT p.x, p.y, p.width, p.height, p.pixels_json, c.background_color
-     FROM canvas_placements p
-     INNER JOIN canvases c ON c.id = p.canvas_id
-     WHERE p.uuid = ? AND p.user_id = ? AND p.status = ?
-     LIMIT 1`,
-    [placementUuid, userId, 'completed']
-  );
+  const l1Cached = placementPreviewL1.get(placementUuid);
+  if (l1Cached) {
+    if (l1Cached.userId !== userId) {
+      return null;
+    }
+    return { etag: l1Cached.etag, png: l1Cached.png };
+  }
 
-  if (rows.length === 0) {
+  const resolved = await singleflight(`placement:preview:${placementUuid}`, async () => {
+    const l1Retry = placementPreviewL1.get(placementUuid);
+    if (l1Retry) {
+      return l1Retry;
+    }
+
+    const redisKey = `${PLACEMENT_PREVIEW_CACHE_PREFIX}${placementUuid}`;
+    if (isRedisReady()) {
+      try {
+        const cachedBuf = await getRedisClient().getBuffer(redisKey);
+        if (cachedBuf && cachedBuf.length > 4) {
+          const ownerId = cachedBuf.readUInt32BE(0);
+          const png = Buffer.from(cachedBuf.subarray(4));
+          const etag = `W/"pl-${crypto.createHash('sha256').update(png).digest('hex').slice(0, 16)}"`;
+          const entry = { etag, png, userId: ownerId };
+          placementPreviewL1.set(placementUuid, entry, png.length);
+          return entry;
+        }
+      } catch {}
+    }
+
+    const [rows] = await appPool.execute<RowDataPacket[]>(
+      `SELECT p.user_id, p.x, p.y, p.width, p.height, p.pixels_json
+       FROM canvas_placements p
+       WHERE p.uuid = ? AND p.status = ?
+       LIMIT 1`,
+      [placementUuid, 'completed']
+    );
+
+    if (rows.length === 0) {
+      return null;
+    }
+
+    const row = rows[0];
+    const ownerId = Number(row.user_id) || 0;
+    const rectX = Number(row.x) || 0;
+    const rectY = Number(row.y) || 0;
+    const width = Math.max(1, Number(row.width) || 1);
+    const height = Math.max(1, Number(row.height) || 1);
+    const rgbBuffer = new Uint8Array(width * height * 3);
+    rgbBuffer.fill(255);
+
+    let parsedPixels: CanvasPixel[] = [];
+    try {
+      const raw = JSON.parse(String(row.pixels_json || '[]'));
+      if (Array.isArray(raw)) {
+        parsedPixels = raw;
+      }
+    } catch {}
+
+    for (const px of parsedPixels) {
+      const lx = Number(px.x) - rectX;
+      const ly = Number(px.y) - rectY;
+      if (lx < 0 || lx >= width || ly < 0 || ly >= height) {
+        continue;
+      }
+      const [r, g, b] = parseHexColorToRgb(String(px.color || '#000000'));
+      const offset = (ly * width + lx) * 3;
+      rgbBuffer[offset] = r;
+      rgbBuffer[offset + 1] = g;
+      rgbBuffer[offset + 2] = b;
+    }
+
+    const png = await encodeRgbPngAsync(width, height, rgbBuffer);
+    const etag = `W/"pl-${crypto.createHash('sha256').update(png).digest('hex').slice(0, 16)}"`;
+    const entry = { etag, png, userId: ownerId };
+    placementPreviewL1.set(placementUuid, entry, png.length);
+
+    if (isRedisReady()) {
+      try {
+        const redisBuf = Buffer.allocUnsafe(4 + png.length);
+        redisBuf.writeUInt32BE(ownerId >>> 0, 0);
+        png.copy(redisBuf, 4);
+        await getRedisClient().set(redisKey, redisBuf, 'EX', CANVAS_CACHE_TTL_SECONDS);
+      } catch {}
+    }
+
+    return entry;
+  });
+
+  if (!resolved || resolved.userId !== userId) {
     return null;
   }
 
-  const row = rows[0];
-  const rectX = Number(row.x) || 0;
-  const rectY = Number(row.y) || 0;
-  const width = Math.max(1, Number(row.width) || 1);
-  const height = Math.max(1, Number(row.height) || 1);
-  const [bgR, bgG, bgB] = parseHexColorToRgb('#FFFFFF');
-  const rgbBuffer = new Uint8Array(width * height * 3);
-
-  for (let i = 0; i < width * height; i += 1) {
-    const offset = i * 3;
-    rgbBuffer[offset] = bgR;
-    rgbBuffer[offset + 1] = bgG;
-    rgbBuffer[offset + 2] = bgB;
-  }
-
-  let parsedPixels: CanvasPixel[] = [];
-  try {
-    const raw = JSON.parse(String(row.pixels_json || '[]'));
-    if (Array.isArray(raw)) {
-      parsedPixels = raw;
-    }
-  } catch {}
-
-  for (const px of parsedPixels) {
-    const lx = Number(px.x) - rectX;
-    const ly = Number(px.y) - rectY;
-    if (lx < 0 || lx >= width || ly < 0 || ly >= height) {
-      continue;
-    }
-    const [r, g, b] = parseHexColorToRgb(String(px.color || '#000000'));
-    const offset = (ly * width + lx) * 3;
-    rgbBuffer[offset] = r;
-    rgbBuffer[offset + 1] = g;
-    rgbBuffer[offset + 2] = b;
-  }
-
-  return encodeRgbPng(width, height, rgbBuffer);
+  return { etag: resolved.etag, png: resolved.png };
 }
 
 async function deleteUserCanvasDesigns(
@@ -2888,14 +3447,14 @@ async function deleteUserCanvasDesigns(
   let rollbackHandled = false;
   const s3Keys: string[] = [];
   const deletedUuids: string[] = [];
-  const affectedCanvasUuids = new Set<string>();
+  const affectedByCanvas = new Map<string, { chunkKeys: Set<string>; chunks: Array<[number, number]>; placementUuids: string[] }>();
 
   try {
     await conn.beginTransaction();
 
     const uuidPlaceholders = uniqueUuids.map(() => '?').join(', ');
     const [targetRows] = await conn.query<RowDataPacket[]>(
-      `SELECT p.id, p.uuid, p.canvas_id, c.uuid AS canvas_uuid, p.s3_key
+      `SELECT p.id, p.uuid, p.canvas_id, p.x, p.y, p.width, p.height, c.uuid AS canvas_uuid, p.s3_key
        FROM canvas_placements p
        INNER JOIN canvases c ON c.id = p.canvas_id
        WHERE p.user_id = ? AND p.status = ? AND p.uuid IN (${uuidPlaceholders})
@@ -2913,11 +3472,30 @@ async function deleteUserCanvasDesigns(
     const canvasIdsSet = new Set<number>();
 
     for (const row of targetRows) {
+      const pUuid = String(row.uuid);
       placementIds.push(Number(row.id));
-      deletedUuids.push(String(row.uuid));
+      deletedUuids.push(pUuid);
       canvasIdsSet.add(Number(row.canvas_id));
       if (row.canvas_uuid) {
-        affectedCanvasUuids.add(String(row.canvas_uuid));
+        const cUuid = String(row.canvas_uuid);
+        let entry = affectedByCanvas.get(cUuid);
+        if (!entry) {
+          entry = { chunkKeys: new Set<string>(), chunks: [], placementUuids: [] };
+          affectedByCanvas.set(cUuid, entry);
+        }
+        entry.placementUuids.push(pUuid);
+        for (const [cx, cy] of getAffectedChunksForRect(
+          Number(row.x) || 0,
+          Number(row.y) || 0,
+          Number(row.width) || 1,
+          Number(row.height) || 1
+        )) {
+          const ck = `${cx}:${cy}`;
+          if (!entry.chunkKeys.has(ck)) {
+            entry.chunkKeys.add(ck);
+            entry.chunks.push([cx, cy]);
+          }
+        }
       }
       if (row.s3_key) {
         s3Keys.push(String(row.s3_key));
@@ -2925,6 +3503,15 @@ async function deleteUserCanvasDesigns(
     }
 
     const idPlaceholders = placementIds.map(() => '?').join(', ');
+    const [deletedCountRows] = await conn.query<RowDataPacket[]>(
+      `SELECT canvas_id, COUNT(*) AS cnt FROM canvas_pixels WHERE placement_id IN (${idPlaceholders}) GROUP BY canvas_id`,
+      placementIds
+    );
+    const deletedByCanvas = new Map<number, number>();
+    for (const row of deletedCountRows) {
+      deletedByCanvas.set(Number(row.canvas_id), Number(row.cnt) || 0);
+    }
+
     await conn.query(
       `DELETE FROM canvas_pixels WHERE placement_id IN (${idPlaceholders})`,
       placementIds
@@ -2935,11 +3522,11 @@ async function deleteUserCanvasDesigns(
     );
 
     const canvasIds = Array.from(canvasIdsSet);
-    if (canvasIds.length > 0) {
-      const canvasPlaceholders = canvasIds.map(() => '?').join(', ');
+    for (const cid of canvasIds) {
+      const removedCount = deletedByCanvas.get(cid) || 0;
       await conn.query(
-        `UPDATE canvases SET updated_at = CURRENT_TIMESTAMP WHERE id IN (${canvasPlaceholders})`,
-        canvasIds
+        'UPDATE canvases SET placed_pixels_count = GREATEST(0, CAST(placed_pixels_count AS SIGNED) - ?), updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+        [removedCount, cid]
       );
     }
 
@@ -2959,7 +3546,11 @@ async function deleteUserCanvasDesigns(
     await Promise.allSettled(s3Keys.map((key) => deleteFromS3(key)));
   }
 
-  await invalidateCanvasCache(...Array.from(affectedCanvasUuids));
+  await Promise.allSettled(
+    Array.from(affectedByCanvas.entries()).map(([cUuid, info]) =>
+      invalidateCanvasPixelsCache(cUuid, info.chunks, info.placementUuids)
+    )
+  );
 
   return {
     deletedCount: deletedUuids.length,
@@ -3375,6 +3966,98 @@ async function createPlaceSessionForCanvas(params: {
   };
 }
 
+const ALLOWED_REPORT_REASONS = new Set([
+  'copyright_or_trademark',
+  'hate_or_harassment',
+  'illegal_content',
+  'malicious_link',
+  'nsfw_or_explicit',
+  'other',
+  'spam',
+]);
+
+async function reportCanvasPlacement(params: {
+  details?: unknown;
+  ipAddress?: string;
+  placementUuid: string;
+  reason: unknown;
+  userId: number | null;
+}): Promise<{ reportUuid: string }> {
+  const cleanUuid = String(params.placementUuid || '').trim();
+  if (!isValidCanvasUuid(cleanUuid)) {
+    throw new CanvasPlacementError('Invalid placement identifier.', 'INVALID_PLACEMENT_UUID', 400);
+  }
+
+  const cleanReason = typeof params.reason === 'string' ? params.reason.trim().toLowerCase() : '';
+  if (!ALLOWED_REPORT_REASONS.has(cleanReason)) {
+    throw new CanvasPlacementError('Invalid report reason selected.', 'INVALID_REPORT_REASON', 400);
+  }
+
+  const rawDetails = typeof params.details === 'string'
+    ? params.details.replace(/[\0\r\t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
+    : '';
+  const cleanDetails = rawDetails ? rawDetails.slice(0, 500) : null;
+
+  const [placementRows] = await appPool.query<RowDataPacket[]>(
+    'SELECT id, canvas_id, user_id, status FROM canvas_placements WHERE uuid = ? LIMIT 1',
+    [cleanUuid]
+  );
+
+  if (placementRows.length === 0 || String(placementRows[0].status || '') !== 'completed') {
+    throw new CanvasPlacementError('Placement not found.', 'PLACEMENT_NOT_FOUND', 404);
+  }
+
+  const placement = placementRows[0];
+  const placementId = Number(placement.id);
+  const canvasId = Number(placement.canvas_id);
+  const ownerId = placement.user_id ? Number(placement.user_id) : null;
+
+  if (params.userId && ownerId && params.userId === ownerId) {
+    throw new CanvasPlacementError('You cannot report your own publication.', 'CANNOT_REPORT_OWN', 400);
+  }
+
+  const ipHash = crypto
+    .createHash('sha256')
+    .update(String(params.ipAddress || 'unknown').trim() || 'unknown')
+    .digest('hex');
+
+  if (params.userId) {
+    const [existingRows] = await appPool.query<RowDataPacket[]>(
+      "SELECT id FROM placement_reports WHERE placement_id = ? AND reporter_user_id = ? AND status = 'pending' LIMIT 1",
+      [placementId, params.userId]
+    );
+    if (existingRows.length > 0) {
+      throw new CanvasPlacementError(
+        'You have already reported this content and it is pending review.',
+        'ALREADY_REPORTED',
+        409
+      );
+    }
+  } else {
+    const [existingRows] = await appPool.query<RowDataPacket[]>(
+      "SELECT id FROM placement_reports WHERE placement_id = ? AND reporter_ip_hash = ? AND status = 'pending' LIMIT 1",
+      [placementId, ipHash]
+    );
+    if (existingRows.length > 0) {
+      throw new CanvasPlacementError(
+        'You have already reported this content and it is pending review.',
+        'ALREADY_REPORTED',
+        409
+      );
+    }
+  }
+
+  const reportUuid = crypto.randomUUID();
+  await appPool.query(
+    `INSERT INTO placement_reports
+     (uuid, placement_id, canvas_id, reporter_user_id, reporter_ip_hash, reason, details, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`,
+    [reportUuid, placementId, canvasId, params.userId ?? null, ipHash, cleanReason, cleanDetails]
+  );
+
+  return { reportUuid };
+}
+
 export {
   CanvasPlacementError,
   calculateCanvasPlacementPricing,
@@ -3386,6 +4069,7 @@ export {
   createSecretPixelIntent,
   deleteUserCanvasDesigns,
   findCanvasPlacementIdentifiersByPaymentIntent,
+  flushPendingCanvasPlacementEvents,
   generateUserDesignsAnalyticsPdf,
   getCanvasBinaryChunkByUuid,
   getCanvasBinaryGridByUuid,
@@ -3404,7 +4088,9 @@ export {
   recordCanvasPlacementEvent,
   renderCanvasPreviewPngByUuid,
   renderPlacementPreviewPngByUuid,
+  reportCanvasPlacement,
   updateUserCanvasDesignMetadata,
   validatePlacementPixels,
-  voteCanvasPlacement
+  voteCanvasPlacement,
+  warmPublicCanvasCaches
 };

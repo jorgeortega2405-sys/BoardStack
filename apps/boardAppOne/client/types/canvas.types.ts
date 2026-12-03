@@ -52,6 +52,7 @@ interface CanvasSummary {
 interface CanvasListResponse {
   canvases?: CanvasSummary[];
   error?: string;
+  hasMore?: boolean;
   ok: boolean;
 }
 
@@ -97,6 +98,7 @@ interface CanvasPlacementConfirmResponse {
 
 interface CanvasDrawerState {
   amountCents: number;
+  backgroundColor: string;
   canBuy: boolean;
   discountCents: number;
   discountPercent: number;
@@ -120,6 +122,7 @@ interface CanvasDrawerState {
 }
 
 interface CanvasDrawerHandlers {
+  onBackgroundColorChange: (color: string) => void;
   onBuySpace: () => void;
   onClearPlacement: () => void;
   onFileSelected: (file: File) => void;
@@ -180,6 +183,7 @@ interface UserCanvasDesignItem {
 interface UserCanvasDesignsResponse {
   designs?: UserCanvasDesignItem[];
   error?: string;
+  hasMore?: boolean;
   isPro?: boolean;
   ok: boolean;
 }
