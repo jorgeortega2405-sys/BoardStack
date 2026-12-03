@@ -1,6 +1,7 @@
 import type {
   CanvasDrawerHandlers,
   CanvasDrawerState,
+  CanvasListResponse,
   CanvasPlacementPublic,
   CanvasSummary,
   CanvasType,
@@ -10,7 +11,7 @@ import type {
   SecretPixelDrawerState,
 } from '../types/canvas.types.js';
 import { createHomeView } from '../views/home.view.js';
-import { currentUser, fetchCurrentUser, getCachedPreferences, onAuthChange } from '../services/api.service.js';
+import { currentUser, fetchCurrentUser, getCachedApi, getCachedPreferences, onAuthChange } from '../services/api.service.js';
 import { escapeHtml, runViewCleanups, setupDropdown, setupSheetDragToDismiss, type DropdownController } from '../utils/dom.util.js';
 import { finishNavigationProgress, startNavigationProgress } from '../services/navigation-progress.service.js';
 import { formatUnitUsdFromCents, formatUsdFromCents } from '../utils/canvas-pricing.util.js';
@@ -88,6 +89,10 @@ class LayoutNavController {
   private drawerCloseTimer: ReturnType<typeof setTimeout> | null = null;
   private drawerEl: HTMLElement | null = null;
   private drawerFooterEl: HTMLElement | null = null;
+  private generalDrawerCanvases: CanvasSummary[] | null = null;
+  private generalDrawerCanvasesError = false;
+  private generalDrawerCanvasesLang = '';
+  private generalDrawerCanvasesLoading = false;
   private isCanvasClosed = false;
   private isDrawerClosing = false;
   private isDrawerOpen = false;
@@ -118,6 +123,7 @@ class LayoutNavController {
     this.mainWrapper = document.querySelector<HTMLElement>('[data-ref="main-wrapper"]');
     this.viewContainerEl = document.querySelector<HTMLElement>('[data-ref="view-container"]');
 
+    i18n.translateDocument(this.appLayoutEl || document.body);
     setupUserMenu((path, addToHistory, forceReload) => this.navigate(path, addToHistory, forceReload));
     this.bindEvents();
 
@@ -160,6 +166,9 @@ class LayoutNavController {
     }
 
     i18n.onLanguageChange(() => {
+      this.generalDrawerCanvases = null;
+      this.generalDrawerCanvasesLang = '';
+      this.generalDrawerCanvasesError = false;
       this.renderDrawerContent();
       const currentRoute = this.resolveRoute(this.currentPath);
       this.updateSeoMeta(currentRoute);
@@ -1299,11 +1308,64 @@ class LayoutNavController {
   }
 
   public toggleDrawer(): void {
-    if (this.currentDrawerMode === 'general') {
-      this.setDrawerOpen(false);
+    this.setDrawerOpen(!this.isDrawerOpen);
+  }
+
+  private getCanvasNavIcon(canvasType: CanvasType): string {
+    if (canvasType === 'place') {
+      return 'palette';
+    }
+    if (canvasType === 'secret') {
+      return 'auto_awesome';
+    }
+    return 'grid_view';
+  }
+
+  private async loadGeneralDrawerCanvases(): Promise<void> {
+    const lang = i18n.getLanguage();
+    if (this.generalDrawerCanvasesLoading && this.generalDrawerCanvasesLang === lang) {
       return;
     }
-    this.setDrawerOpen(!this.isDrawerOpen);
+    if (this.generalDrawerCanvases !== null && this.generalDrawerCanvasesLang === lang) {
+      return;
+    }
+
+    this.generalDrawerCanvasesLoading = true;
+    this.generalDrawerCanvasesLang = lang;
+    this.generalDrawerCanvasesError = false;
+
+    try {
+      const preloaded = typeof window !== 'undefined' ? window.__INITIAL_CANVASES__ : null;
+      if (preloaded && Array.isArray(preloaded.canvases) && preloaded.lang === lang) {
+        this.generalDrawerCanvases = preloaded.canvases.filter((c) => !c.is_closed);
+      } else {
+        const res = await getCachedApi<CanvasListResponse>(
+          `/api/canvases?lang=${encodeURIComponent(lang)}&limit=24&offset=0`,
+          30000
+        );
+        if (i18n.getLanguage() !== lang) {
+          return;
+        }
+        if (res.ok && Array.isArray(res.canvases)) {
+          this.generalDrawerCanvases = res.canvases.filter((c) => !c.is_closed);
+        } else {
+          this.generalDrawerCanvases = [];
+          this.generalDrawerCanvasesError = true;
+        }
+      }
+    } catch {
+      if (i18n.getLanguage() !== lang) {
+        return;
+      }
+      this.generalDrawerCanvases = [];
+      this.generalDrawerCanvasesError = true;
+    } finally {
+      this.generalDrawerCanvasesLoading = false;
+    }
+
+    if (this.currentDrawerMode === 'general' && this.isDrawerOpen) {
+      this.renderDrawerContent();
+    }
   }
 
   public setDrawerOpen(open: boolean): void {
@@ -1459,13 +1521,6 @@ class LayoutNavController {
           name: t('drawer.settings'),
           ref: 'btn-nav-guest',
         });
-        bodyHtml += this.renderDrawerNavButton({
-          href: '/login',
-          icon: 'login',
-          isActive: false,
-          name: t('drawer.login'),
-          ref: 'btn-nav-guest-login',
-        });
         bodyHtml += `</div>`;
         this.drawerBodyEl.innerHTML = bodyHtml;
 
@@ -1533,6 +1588,7 @@ class LayoutNavController {
         this.drawerFooterEl.classList.add('is-hidden');
       }
 
+      const currentLang = i18n.getLanguage();
       let html = `<div class="component-drawer__group" data-ref="drawer-main-group">`;
       html += `<div class="component-drawer__title">${t('drawer.navigation')}</div>`;
       html += this.renderDrawerNavButton({
@@ -1542,6 +1598,32 @@ class LayoutNavController {
         name: t('drawer.home'),
         ref: 'btn-nav-home',
       });
+      html += `</div>`;
+
+      html += `<div class="component-drawer__group" data-ref="drawer-active-canvases-group">`;
+      html += `<div class="component-drawer__title">${escapeHtml(t('drawer.active_canvases'))}</div>`;
+
+      if (this.generalDrawerCanvases === null || this.generalDrawerCanvasesLang !== currentLang) {
+        html += `<div class="component-menu__empty" data-ref="drawer-canvases-loading">${escapeHtml(t('home.canvases_loading'))}</div>`;
+        if (this.isDrawerOpen) {
+          void this.loadGeneralDrawerCanvases();
+        }
+      } else if (this.generalDrawerCanvasesError) {
+        html += `<div class="component-menu__empty" data-ref="drawer-canvases-error">${escapeHtml(t('home.canvases_error'))}</div>`;
+      } else if (this.generalDrawerCanvases.length === 0) {
+        html += `<div class="component-menu__empty" data-ref="drawer-canvases-empty">${escapeHtml(t('home.canvases_empty'))}</div>`;
+      } else {
+        for (const canvas of this.generalDrawerCanvases) {
+          html += this.renderDrawerNavButton({
+            href: `/c/${encodeURIComponent(canvas.uuid)}`,
+            icon: this.getCanvasNavIcon(canvas.canvas_type),
+            isActive: this.currentPath === `/c/${canvas.uuid}`,
+            name: escapeHtml(canvas.name),
+            ref: `btn-nav-canvas-${escapeHtml(canvas.uuid)}`,
+          });
+        }
+      }
+
       html += `</div>`;
       this.drawerBodyEl.innerHTML = html;
     }

@@ -94,6 +94,7 @@ async function createDesignReportsView(designUuid: string, navigate: (path: stri
         container: emptyHost,
         dataRef: 'design-reports-scope-empty-state',
         desc: i18n.t('admin.designs.scope_only_one'),
+        graphicType: 'reports',
         isTable: true,
         title: i18n.t('admin.design_reports.title'),
       });
@@ -315,6 +316,7 @@ async function createDesignReportsView(designUuid: string, navigate: (path: stri
           desc: activeSearchQuery
             ? i18n.t('admin.design_reports.empty_filtered_desc')
             : i18n.t('admin.design_reports.empty_desc'),
+          graphicType: activeSearchQuery ? 'search' : 'reports',
           isTable: true,
           title: activeSearchQuery
             ? i18n.t('admin.design_reports.empty_filtered_title')
@@ -588,6 +590,20 @@ async function createDesignReportsView(designUuid: string, navigate: (path: stri
   };
   document.addEventListener('keydown', handleDocumentKeyDown);
 
+  const handleDocumentClick = (e: MouseEvent) => {
+    if (!container.isConnected) {
+      document.removeEventListener('click', handleDocumentClick);
+      return;
+    }
+    if (!searchToolbar || searchToolbar.classList.contains('is-hidden')) return;
+    const target = e.target as Node | null;
+    if (!target) return;
+    if (!searchToolbar.contains(target) && !btnToggleSearch?.contains(target)) {
+      searchToolbar.classList.add('is-hidden');
+    }
+  };
+  document.addEventListener('click', handleDocumentClick);
+
   registerViewCleanup(container, () => {
     scrollController.destroy();
     if (searchDebounceTimer) {
@@ -595,6 +611,7 @@ async function createDesignReportsView(designUuid: string, navigate: (path: stri
       searchDebounceTimer = null;
     }
     document.removeEventListener('keydown', handleDocumentKeyDown);
+    document.removeEventListener('click', handleDocumentClick);
   });
 
   btnDetailsSelected?.addEventListener('click', () => {

@@ -126,6 +126,7 @@ async function createAuditView(): Promise<HTMLElement> {
               container: emptyHost,
               dataRef: 'audit-empty-state',
               desc: i18n.t('admin.audit.empty_desc'),
+              graphicType: 'audit',
               isTable: true,
               title: i18n.t('admin.audit.empty_title'),
             });
@@ -153,6 +154,7 @@ async function createAuditView(): Promise<HTMLElement> {
           container: emptyHost,
           dataRef: 'audit-empty-state',
           desc: i18n.t('admin.audit.empty_desc'),
+          graphicType: 'error',
           isTable: true,
           title: i18n.t('admin.audit.empty_title'),
         });

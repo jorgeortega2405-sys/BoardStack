@@ -90,6 +90,7 @@ async function createAppsView(): Promise<HTMLElement> {
         container: emptyHost,
         dataRef: 'apps-empty-state',
         desc: i18n.t('admin.apps.empty_desc'),
+        graphicType: 'apps',
         title: i18n.t('admin.apps.empty_title'),
       });
       return;

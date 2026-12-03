@@ -266,7 +266,7 @@ function openCustomModal(options: {
   onClose?: () => void;
 }): ModalInstance {
   const {
-    backdropClass = 'modal-backdrop',
+    backdropClass = 'component-modal-backdrop',
     backdropRef = 'modal-backdrop',
     contentHtml,
     onClose = null,

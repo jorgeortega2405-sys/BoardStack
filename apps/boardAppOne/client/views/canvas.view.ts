@@ -8,7 +8,7 @@ import type {
   PlaceSessionResponse,
 } from '../types/canvas.types.js';
 import { currentUser, getApi, onAuthChange, postApi } from '../services/api.service.js';
-import { escapeHtml, registerViewCleanup, setupDropdown } from '../utils/dom.util.js';
+import { escapeHtml, registerViewCleanup, renderEmptyState, setupDropdown } from '../utils/dom.util.js';
 import { getCountryDisplayName } from '../utils/countries.util.js';
 import { i18n } from '../i18n/i18n.service.js';
 import { layoutNav } from '../components/layout-nav.component.js';
@@ -163,27 +163,19 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
   container.setAttribute('data-ref', 'canvas-viewport');
 
   const loadingEl = document.createElement('div');
-  loadingEl.className = 'component-empty-state';
+  loadingEl.className = 'component-loading-state';
   loadingEl.setAttribute('data-ref', 'canvas-loading');
   loadingEl.textContent = i18n.t('canvas.loading');
   container.appendChild(loadingEl);
 
   const renderErrorState = (messageKey: string) => {
-    container.innerHTML = `
-      <div class="component-empty-state" data-ref="canvas-error-state">
-        <span data-ref="canvas-error-text">${i18n.t(messageKey)}</span>
-        <button type="button" class="component-button component-button--h34 component-button--black" data-ref="btn-canvas-back-home">
-          ${i18n.t('canvas.back_home')}
-        </button>
-      </div>
-    `;
-    const backBtn = container.querySelector<HTMLButtonElement>('[data-ref="btn-canvas-back-home"]');
-    backBtn?.addEventListener('click', () => {
-      if (navigate) {
-        void navigate('/');
-      } else {
-        window.location.href = '/';
-      }
+    container.innerHTML = '';
+    renderEmptyState({
+      container,
+      dataRef: 'canvas-error-state',
+      desc: i18n.t(messageKey === 'canvas.not_found' ? 'not_found.description' : 'home.canvases_error_desc'),
+      graphicType: messageKey === 'canvas.not_found' ? 'not_found' : 'error',
+      title: i18n.t(messageKey),
     });
   };
 
@@ -436,7 +428,16 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
   offscreenCanvas.height = boardHeight;
   const offscreenCtx = offscreenCanvas.getContext('2d');
 
+  const CANVAS_DOWNLOAD_COOLDOWN_MS = 2000;
+  let isDownloadingCanvas = false;
+  let lastCanvasDownloadAt = 0;
+
   downloadBtn.addEventListener('click', () => {
+    const now = Date.now();
+    if (isDownloadingCanvas || now - lastCanvasDownloadAt < CANVAS_DOWNLOAD_COOLDOWN_MS) {
+      return;
+    }
+
     const maxDim = Math.max(boardWidth, boardHeight);
     const exportScale = Math.max(1, Math.min(20, Math.floor(1200 / maxDim)));
     const exportCanvas = document.createElement('canvas');
@@ -445,12 +446,21 @@ async function createCanvasView(uuid: string, navigate?: (path: string) => void)
     const exportCtx = exportCanvas.getContext('2d');
     if (!exportCtx) return;
 
+    isDownloadingCanvas = true;
+    downloadBtn.disabled = true;
+
     exportCtx.imageSmoothingEnabled = false;
     exportCtx.fillStyle = '#FFFFFF';
     exportCtx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
     exportCtx.drawImage(offscreenCanvas, 0, 0, exportCanvas.width, exportCanvas.height);
 
     exportCanvas.toBlob((blob) => {
+      isDownloadingCanvas = false;
+      lastCanvasDownloadAt = Date.now();
+      setTimeout(() => {
+        downloadBtn.disabled = false;
+      }, CANVAS_DOWNLOAD_COOLDOWN_MS);
+
       if (!blob) return;
       const blobUrl = URL.createObjectURL(blob);
       const safeName = (canvasData.name || i18n.t('seo.canvas_title'))

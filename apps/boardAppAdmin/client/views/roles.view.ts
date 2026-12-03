@@ -134,7 +134,7 @@ async function createRolesView(): Promise<HTMLElement> {
         container: emptyHost,
         dataRef: 'roles-empty-state',
         desc: i18n.t('admin.roles.empty_desc'),
-        graphicType: 'search',
+        graphicType: activeCategory !== 'all' ? 'search' : 'roles',
         isTable: true,
         title: i18n.t('admin.roles.empty_title'),
       });

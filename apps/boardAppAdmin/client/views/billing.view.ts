@@ -138,6 +138,7 @@ async function createBillingView(): Promise<HTMLElement> {
         container: contentHost,
         dataRef: 'billing-empty-state',
         desc: i18n.t('admin.billing.empty_desc'),
+        graphicType: 'billing',
         title: i18n.t('admin.billing.empty_title'),
       });
       return container;
@@ -307,6 +308,7 @@ async function createBillingView(): Promise<HTMLElement> {
       container: contentHost,
       dataRef: 'billing-empty-state',
       desc: i18n.t('admin.billing.empty_desc'),
+      graphicType: 'error',
       title: i18n.t('admin.billing.empty_title'),
     });
   }

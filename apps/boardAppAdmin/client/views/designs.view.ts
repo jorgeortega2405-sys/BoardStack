@@ -99,6 +99,7 @@ async function createDesignsView(navigate: (path: string) => void): Promise<HTML
         container: emptyHost,
         dataRef: 'designs-scope-empty-state',
         desc: i18n.t('admin.designs.scope_only_one'),
+        graphicType: 'designs',
         isTable: true,
         title: i18n.t('admin.designs.title'),
       });
@@ -385,6 +386,7 @@ async function createDesignsView(navigate: (path: string) => void): Promise<HTML
           desc: activeSearchQuery
             ? i18n.t('admin.designs.empty_filtered_desc')
             : i18n.t('admin.designs.empty_desc'),
+          graphicType: activeSearchQuery ? 'search' : 'designs',
           isTable: true,
           title: activeSearchQuery
             ? i18n.t('admin.designs.empty_filtered_title')
@@ -727,6 +729,20 @@ async function createDesignsView(navigate: (path: string) => void): Promise<HTML
   };
   document.addEventListener('keydown', handleDocumentKeyDown);
 
+  const handleDocumentClick = (e: MouseEvent) => {
+    if (!container.isConnected) {
+      document.removeEventListener('click', handleDocumentClick);
+      return;
+    }
+    if (!searchToolbar || searchToolbar.classList.contains('is-hidden')) return;
+    const target = e.target as Node | null;
+    if (!target) return;
+    if (!searchToolbar.contains(target) && !btnToggleSearch?.contains(target)) {
+      searchToolbar.classList.add('is-hidden');
+    }
+  };
+  document.addEventListener('click', handleDocumentClick);
+
   registerViewCleanup(container, () => {
     scrollController.destroy();
     if (searchDebounceTimer) {
@@ -734,6 +750,7 @@ async function createDesignsView(navigate: (path: string) => void): Promise<HTML
       searchDebounceTimer = null;
     }
     document.removeEventListener('keydown', handleDocumentKeyDown);
+    document.removeEventListener('click', handleDocumentClick);
   });
 
   btnDetailsSelected?.addEventListener('click', () => {

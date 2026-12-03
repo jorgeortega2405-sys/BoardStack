@@ -5,7 +5,7 @@ import type {
   UserCanvasDesignItem,
   UserCanvasDesignsResponse,
 } from '../types/canvas.types.js';
-import { escapeHtml, registerViewCleanup, setupDropdown, setupInfiniteScroll, type DropdownController } from '../utils/dom.util.js';
+import { escapeHtml, registerViewCleanup, removeEmptyState, renderEmptyState, setupDropdown, setupInfiniteScroll, type DropdownController } from '../utils/dom.util.js';
 import { getCountryDisplayName, getCountryOptions, normalizeCountryCode } from '../utils/countries.util.js';
 import { i18n } from '../i18n/i18n.service.js';
 import { openModal } from '../components/modal.component.js';
@@ -105,7 +105,7 @@ async function createPublicationsView(navigate?: (path: string) => void): Promis
         </div>
 
         <div class="component-table-wrapper component-table-wrapper--flush" data-ref="publications-content">
-          <div class="component-empty-state" data-ref="publications-loading">${escapeHtml(i18n.t('publications.loading'))}</div>
+          <div class="component-loading-state" data-ref="publications-loading">${escapeHtml(i18n.t('publications.loading'))}</div>
         </div>
         <div class="component-infinite-sentinel is-hidden" data-ref="publications-sentinel"></div>
       </div>
@@ -341,22 +341,25 @@ async function createPublicationsView(navigate?: (path: string) => void): Promis
 
     if (items.length === 0) {
       const isSearchEmpty = Boolean(activeSearchQuery);
-      contentEl.innerHTML = `
-        <div class="component-empty-state" data-ref="publications-empty-state">
-          <strong>${escapeHtml(isSearchEmpty ? i18n.t('common.search') : i18n.t('publications.empty_title'))}</strong>
-          <span>${escapeHtml(isSearchEmpty ? i18n.t('publications.search_no_results') : i18n.t('publications.empty_desc'))}</span>
-          ${isSearchEmpty ? '' : `
-            <button type="button" class="component-button component-button--h34 component-button--black" data-ref="btn-publications-explore">
-              ${escapeHtml(i18n.t('publications.empty_cta'))}
-            </button>
-          `}
-        </div>
-      `;
-      const exploreBtn = contentEl.querySelector<HTMLButtonElement>('[data-ref="btn-publications-explore"]');
-      exploreBtn?.addEventListener('click', () => goToPath('/'));
+      contentEl.innerHTML = '';
+      renderEmptyState({
+        container: contentEl,
+        dataRef: 'publications-empty-state',
+        desc: isSearchEmpty
+          ? i18n.t('publications.search_no_results')
+          : i18n.t('publications.empty_desc'),
+        graphicType: isSearchEmpty ? 'search' : 'publications',
+        isTable: true,
+        title: isSearchEmpty
+          ? i18n.t('common.search')
+          : i18n.t('publications.empty_title'),
+      });
       syncSelectionToolbar();
       return;
     }
+
+    removeEmptyState(contentEl, 'publications-empty-state');
+    removeEmptyState(contentEl, 'publications-error');
 
     const headHtml = `
       <tr>
@@ -831,7 +834,15 @@ async function createPublicationsView(navigate?: (path: string) => void): Promis
       if (!res.ok) {
         hasMore = false;
         if (reset && contentEl) {
-          contentEl.innerHTML = `<div class="component-empty-state" data-ref="publications-error">${escapeHtml(i18n.t('publications.load_error'))}</div>`;
+          contentEl.innerHTML = '';
+          renderEmptyState({
+            container: contentEl,
+            dataRef: 'publications-error',
+            desc: i18n.t('publications.load_error_desc'),
+            graphicType: 'error',
+            isTable: true,
+            title: i18n.t('publications.load_error'),
+          });
         }
         return;
       }
@@ -854,7 +865,15 @@ async function createPublicationsView(navigate?: (path: string) => void): Promis
       if (currentSeq !== requestSeq) return;
       hasMore = false;
       if (reset && contentEl) {
-        contentEl.innerHTML = `<div class="component-empty-state" data-ref="publications-error">${escapeHtml(i18n.t('publications.load_error'))}</div>`;
+        contentEl.innerHTML = '';
+        renderEmptyState({
+          container: contentEl,
+          dataRef: 'publications-error',
+          desc: i18n.t('publications.load_error_desc'),
+          graphicType: 'error',
+          isTable: true,
+          title: i18n.t('publications.load_error'),
+        });
       }
     }
     scrollController.refresh();
@@ -916,6 +935,20 @@ async function createPublicationsView(navigate?: (path: string) => void): Promis
     }, 250);
   });
 
+  const handleDocumentClick = (e: MouseEvent) => {
+    if (!container.isConnected) {
+      document.removeEventListener('click', handleDocumentClick);
+      return;
+    }
+    if (!searchToolbar || searchToolbar.classList.contains('is-hidden')) return;
+    const target = e.target as Node | null;
+    if (!target) return;
+    if (!searchToolbar.contains(target) && !btnToggleSearch?.contains(target)) {
+      searchToolbar.classList.add('is-hidden');
+    }
+  };
+  document.addEventListener('click', handleDocumentClick);
+
   registerViewCleanup(container, () => {
     scrollController.destroy();
     if (searchDebounceTimer) {
@@ -923,6 +956,7 @@ async function createPublicationsView(navigate?: (path: string) => void): Promis
       searchDebounceTimer = null;
     }
     document.removeEventListener('keydown', handleDocumentKeyDown);
+    document.removeEventListener('click', handleDocumentClick);
   });
 
   await loadPublicationsPage(true);

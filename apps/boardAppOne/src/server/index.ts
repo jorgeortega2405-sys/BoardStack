@@ -280,106 +280,237 @@ const SUPPORTED_LANGS = [
 const DEFAULT_LANG = 'es';
 
 interface RouteSeo {
+  descKey?: string;
   description: string;
   title: string;
+  titleKey?: string;
+}
+
+const ssrLocaleCache = new Map<string, Record<string, any> | null>();
+
+function getSsrLocale(lang: string): Record<string, any> | null {
+  const safeLang = SUPPORTED_LANGS.includes(lang) ? lang : DEFAULT_LANG;
+  if (ssrLocaleCache.has(safeLang)) {
+    return ssrLocaleCache.get(safeLang) || null;
+  }
+
+  const distLocalePath = path.resolve(appRoot, 'dist/locales', `${safeLang}.json`);
+  const srcLocalePath = path.resolve(appRoot, 'client/i18n/locales', `${safeLang}.json`);
+  const targetPath = fs.existsSync(distLocalePath)
+    ? distLocalePath
+    : (fs.existsSync(srcLocalePath) ? srcLocalePath : null);
+
+  if (targetPath) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(targetPath, 'utf-8')) as Record<string, any>;
+      ssrLocaleCache.set(safeLang, parsed);
+      return parsed;
+    } catch {}
+  }
+
+  if (safeLang !== DEFAULT_LANG) {
+    const fallback = getSsrLocale(DEFAULT_LANG);
+    ssrLocaleCache.set(safeLang, fallback);
+    return fallback;
+  }
+
+  ssrLocaleCache.set(safeLang, null);
+  return null;
+}
+
+function tSsr(dict: Record<string, any> | null, key: string): string | null {
+  if (!dict || !key) return null;
+  const parts = key.split('.');
+  let current: any = dict;
+  for (const part of parts) {
+    if (current && typeof current === 'object' && part in current) {
+      current = current[part];
+    } else {
+      return null;
+    }
+  }
+  return typeof current === 'string' && current.length > 0 ? current : null;
+}
+
+function applySsrTranslations(html: string, dict: Record<string, any> | null): string {
+  if (!dict) return html;
+
+  let nextHtml = html.replace(
+    /(<[a-z0-9-]+[^>]*\bdata-i18n="([^"]+)"[^>]*>)([^<]*)(<\/[a-z0-9-]+>)/gi,
+    (full, openTag, key, _inner, closeTag) => {
+      const translated = tSsr(dict, key);
+      return translated ? `${openTag}${escapeHtml(translated)}${closeTag}` : full;
+    }
+  );
+
+  nextHtml = nextHtml.replace(
+    /<[a-z0-9-]+[^>]*\bdata-i18n-tooltip="([^"]+)"[^>]*>/gi,
+    (tag, key) => {
+      const translated = tSsr(dict, key);
+      if (!translated) return tag;
+      const safe = escapeHtml(translated);
+      return tag
+        .replace(/\bdata-tooltip="[^"]*"/i, `data-tooltip="${safe}"`)
+        .replace(/\baria-label="[^"]*"/i, `aria-label="${safe}"`);
+    }
+  );
+
+  nextHtml = nextHtml.replace(
+    /<[a-z0-9-]+[^>]*\bdata-i18n-aria-label="([^"]+)"[^>]*>/gi,
+    (tag, key) => {
+      const translated = tSsr(dict, key);
+      if (!translated) return tag;
+      return tag.replace(/\baria-label="[^"]*"/i, `aria-label="${escapeHtml(translated)}"`);
+    }
+  );
+
+  return nextHtml;
 }
 
 const ROUTE_SEO: Record<string, RouteSeo> = {
   '/': {
+    descKey: 'seo.home_description',
     description: 'BoardStack ofrece una interfaz modular de alta precisión con arquitectura basada en componentes y diseño avanzado.',
     title: 'BoardStack - Plataforma Creativa Modular',
+    titleKey: 'seo.home_title',
   },
   '/c': {
+    descKey: 'seo.canvas_description',
     description: 'Explora e interactúa con el lienzo de píxeles en BoardStack.',
     title: 'Lienzo - BoardStack',
+    titleKey: 'seo.canvas_title',
   },
   '/checkout': {
+    descKey: 'checkout.subtitle',
     description: 'Finaliza tu suscripción en BoardStack con procesamiento seguro.',
     title: 'Completar Suscripción - BoardStack',
+    titleKey: 'checkout.title',
   },
   '/designs': {
+    descKey: 'seo.publications_description',
     description: 'Administra tus diseños publicados en los lienzos y consulta sus estadísticas de visibilidad y clics.',
     title: 'Mis Diseños - BoardStack',
+    titleKey: 'seo.publications_title',
   },
   '/forgot-password': {
+    descKey: 'seo.forgot_password_description',
     description: 'Restablece el acceso a tu cuenta de BoardStack de forma rápida y segura.',
     title: 'Recuperar Contraseña - BoardStack',
+    titleKey: 'seo.forgot_password_title',
   },
   '/help': {
+    descKey: 'seo.terms_description',
     description: 'Consulta los términos de servicio y políticas legales de BoardStack.',
     title: 'Ayuda y Términos - BoardStack',
+    titleKey: 'seo.terms_title',
   },
   '/help/cookies': {
+    descKey: 'seo.cookies_description',
     description: 'Información sobre el uso de cookies y tecnologías similares en BoardStack.',
     title: 'Política de Cookies - BoardStack',
+    titleKey: 'seo.cookies_title',
   },
   '/help/faq': {
+    descKey: 'seo.faq_description',
     description: 'Respuestas a las preguntas frecuentes sobre lienzos interactivos, compra de píxeles, BoardStack Pro, moderación, pagos y seguridad.',
     title: 'Preguntas Frecuentes - BoardStack',
+    titleKey: 'seo.faq_title',
   },
   '/help/privacy': {
+    descKey: 'seo.privacy_description',
     description: 'Conoce cómo recopilamos, usamos y protegemos tu información personal.',
     title: 'Política de Privacidad - BoardStack',
+    titleKey: 'seo.privacy_title',
   },
   '/help/refunds': {
+    descKey: 'seo.refunds_description',
     description: 'Consulta la política de reembolsos, cancelaciones, excepciones legales y disputas de BoardStack.',
     title: 'Política de Reembolsos - BoardStack',
+    titleKey: 'seo.refunds_title',
   },
   '/help/security': {
+    descKey: 'seo.security_policy_description',
     description: 'Conoce nuestras medidas y protocolos de seguridad en BoardStack.',
     title: 'Política de Seguridad - BoardStack',
+    titleKey: 'seo.security_policy_title',
   },
   '/help/terms': {
+    descKey: 'seo.terms_description',
     description: 'Términos y condiciones legales de uso de BoardStack.',
     title: 'Términos y Condiciones - BoardStack',
+    titleKey: 'seo.terms_title',
   },
   '/login': {
+    descKey: 'seo.login_description',
     description: 'Inicia sesión en tu cuenta de BoardStack para acceder a tu espacio de trabajo.',
     title: 'Iniciar Sesión - BoardStack',
+    titleKey: 'seo.login_title',
   },
   '/pricing': {
+    descKey: 'seo.pricing_description',
     description: 'Conoce los planes y opciones de suscripción de BoardStack para creadores y desarrolladores.',
     title: 'Planes y Precios - BoardStack',
+    titleKey: 'seo.pricing_title',
   },
   '/publications': {
+    descKey: 'seo.publications_description',
     description: 'Administra tus diseños de marca y mensajes secretos publicados en los lienzos y consulta sus estadísticas.',
     title: 'Mis Publicaciones - BoardStack',
+    titleKey: 'seo.publications_title',
   },
   '/register': {
+    descKey: 'seo.register_description',
     description: 'Regístrate gratis en BoardStack y disfruta de una experiencia modular avanzada.',
     title: 'Crear una Cuenta - BoardStack',
+    titleKey: 'seo.register_title',
   },
   '/reset-password': {
+    descKey: 'seo.reset_password_description',
     description: 'Crea una nueva contraseña segura para tu cuenta en BoardStack.',
     title: 'Restablecer Contraseña - BoardStack',
+    titleKey: 'seo.reset_password_title',
   },
   '/settings': {
+    descKey: 'seo.settings_description',
     description: 'Administra tus preferencias de cuenta, tema visual, accesibilidad y seguridad.',
     title: 'Configuración - BoardStack',
+    titleKey: 'seo.settings_title',
   },
   '/settings/accessibility': {
+    descKey: 'seo.accessibility_description',
     description: 'Personaliza el tema visual, modo alto contraste y movimiento reducido.',
     title: 'Accesibilidad - BoardStack',
+    titleKey: 'seo.accessibility_title',
   },
   '/settings/account': {
+    descKey: 'seo.account_description',
     description: 'Gestiona la información de tu perfil, correo electrónico y preferencias personales.',
     title: 'Tu Cuenta - BoardStack',
+    titleKey: 'seo.account_title',
   },
   '/settings/billing': {
+    descKey: 'seo.billing_description',
     description: 'Administra tus métodos de pago, historial de compras y suscripciones activas.',
     title: 'Facturación - BoardStack',
+    titleKey: 'seo.billing_title',
   },
   '/settings/guest': {
+    descKey: 'seo.settings_description',
     description: 'Ajusta las preferencias locales de tu sesión en BoardStack.',
     title: 'Configuración de Invitado - BoardStack',
+    titleKey: 'seo.settings_title',
   },
   '/settings/purchases': {
+    descKey: 'seo.purchases_description',
     description: 'Consulta tus transacciones anteriores y recibos en BoardStack.',
     title: 'Historial de Compras - BoardStack',
+    titleKey: 'seo.purchases_title',
   },
   '/settings/security': {
+    descKey: 'seo.security_description',
     description: 'Configura la seguridad de tu cuenta, autenticación de dos pasos y contraseñas.',
     title: 'Seguridad - BoardStack',
+    titleKey: 'seo.security_title',
   },
 };
 
@@ -491,8 +622,13 @@ app.get('*', async (req: Request, res: Response) => {
     const appBaseUrl = config.appUrl.replace(/\/+$/, '') || `${req.protocol}://${req.get('host') || 'localhost'}`;
     const localizedUrl = `${appBaseUrl}/${lang}${normRoute === '/' ? '' : normRoute}`;
 
-    let seoTitle = seo.title;
-    let seoDescription = seo.description;
+    const ssrLocale = getSsrLocale(lang);
+    const titleSuffix = tSsr(ssrLocale, 'seo.title_suffix') || 'BoardStack';
+    const localizedRouteTitle = seo.titleKey ? tSsr(ssrLocale, seo.titleKey) : null;
+    const localizedRouteDesc = seo.descKey ? tSsr(ssrLocale, seo.descKey) : null;
+
+    let seoTitle = localizedRouteTitle ? `${localizedRouteTitle} - ${titleSuffix}` : seo.title;
+    let seoDescription = localizedRouteDesc || seo.description;
     let ogImageUrl = `${appBaseUrl}/logo.svg`;
 
     const user = await getValidatedCurrentUser(req, res);
@@ -557,8 +693,10 @@ app.get('*', async (req: Request, res: Response) => {
     }
 
     if (isNotFound) {
-      seoTitle = '404 - Página no encontrada - BoardStack';
-      seoDescription = 'La página o el lienzo que buscas no existe o ya no está disponible en BoardStack.';
+      const notFoundTitle = tSsr(ssrLocale, 'seo.not_found_title') || 'Página no encontrada';
+      seoTitle = `404 - ${notFoundTitle} - ${titleSuffix}`;
+      seoDescription = tSsr(ssrLocale, 'seo.not_found_description')
+        || 'La página o el lienzo que buscas no existe o ya no está disponible en BoardStack.';
       inlineScripts.push('window.__INITIAL_NOT_FOUND__ = true;');
       html = html.replace(/<meta\s+name="robots"\s+content="[^"]*"/i, '<meta name="robots" content="noindex, nofollow"');
     }
@@ -638,6 +776,8 @@ app.get('*', async (req: Request, res: Response) => {
     } else {
       html = html.replace('class="component-rail__item" data-ref="rail-item-settings"', 'class="component-rail__item is-hidden" data-ref="rail-item-settings"');
     }
+
+    html = applySsrTranslations(html, ssrLocale);
 
     res.setHeader('Cache-Control', 'no-store, private');
     res.status(isNotFound ? 404 : 200).type('html').send(html);

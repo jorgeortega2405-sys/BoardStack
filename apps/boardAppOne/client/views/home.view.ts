@@ -1,5 +1,5 @@
 import type { CanvasListResponse, CanvasSummary } from '../types/canvas.types.js';
-import { escapeHtml, registerViewCleanup, setupInfiniteScroll } from '../utils/dom.util.js';
+import { escapeHtml, registerViewCleanup, removeEmptyState, renderEmptyState, setupInfiniteScroll } from '../utils/dom.util.js';
 import { getCachedApi } from '../services/api.service.js';
 import { i18n } from '../i18n/i18n.service.js';
 
@@ -95,7 +95,6 @@ async function createHomeView(navigate?: (path: string) => void): Promise<HTMLEl
   const gridEl = document.createElement('div');
   gridEl.className = 'component-grid component-grid--cards';
   gridEl.setAttribute('data-ref', 'home-canvases-grid');
-  gridEl.innerHTML = `<div class="component-empty-state" data-ref="home-canvases-loading">${i18n.t('home.canvases_loading')}</div>`;
 
   const handleCardPrefetch = (e: Event) => {
     const target = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-ref="canvas-card"]');
@@ -156,10 +155,21 @@ async function createHomeView(navigate?: (path: string) => void): Promise<HTMLEl
     scrollController.destroy();
   });
 
+  const loadingEl = document.createElement('div');
+  loadingEl.className = 'component-loading-state';
+  loadingEl.setAttribute('data-ref', 'home-canvases-loading');
+  loadingEl.textContent = i18n.t('home.canvases_loading');
+
+  const preloaded = typeof window !== 'undefined' ? window.__INITIAL_CANVASES__ : null;
+  const hasPreloaded = Boolean(preloaded && Array.isArray(preloaded.canvases) && preloaded.lang === lang);
+  if (!hasPreloaded) {
+    gridEl.classList.add('is-hidden');
+    canvasesBlock.appendChild(loadingEl);
+  }
+
   try {
-    const preloaded = typeof window !== 'undefined' ? window.__INITIAL_CANVASES__ : null;
     let res: CanvasListResponse;
-    if (preloaded && Array.isArray(preloaded.canvases) && preloaded.lang === lang) {
+    if (hasPreloaded && preloaded) {
       res = { canvases: preloaded.canvases, hasMore: Boolean(preloaded.hasMore), ok: true };
       window.__INITIAL_CANVASES__ = null;
     } else {
@@ -169,25 +179,51 @@ async function createHomeView(navigate?: (path: string) => void): Promise<HTMLEl
       );
     }
 
+    loadingEl.remove();
+
     if (!res.ok) {
-      gridEl.className = 'component-empty-state';
-      gridEl.textContent = i18n.t('home.canvases_error');
+      gridEl.innerHTML = '';
+      gridEl.classList.add('is-hidden');
+      renderEmptyState({
+        container: canvasesBlock,
+        dataRef: 'home-empty-state',
+        desc: i18n.t('home.canvases_error_desc'),
+        graphicType: 'error',
+        title: i18n.t('home.canvases_error'),
+      });
       hasMore = false;
     } else {
       const canvases = res.canvases || [];
       if (canvases.length === 0) {
-        gridEl.className = 'component-empty-state';
-        gridEl.textContent = i18n.t('home.canvases_empty');
+        gridEl.innerHTML = '';
+        gridEl.classList.add('is-hidden');
+        renderEmptyState({
+          container: canvasesBlock,
+          dataRef: 'home-empty-state',
+          desc: i18n.t('home.canvases_empty_desc'),
+          graphicType: 'canvases',
+          title: i18n.t('home.canvases_empty'),
+        });
         hasMore = false;
       } else {
+        removeEmptyState(canvasesBlock, 'home-empty-state');
+        gridEl.classList.remove('is-hidden');
         loadedCanvases = [...canvases];
         gridEl.innerHTML = renderCanvasCardsHtml(loadedCanvases, 0);
         hasMore = Boolean(res.hasMore);
       }
     }
   } catch {
-    gridEl.className = 'component-empty-state';
-    gridEl.textContent = i18n.t('home.canvases_error');
+    loadingEl.remove();
+    gridEl.innerHTML = '';
+    gridEl.classList.add('is-hidden');
+    renderEmptyState({
+      container: canvasesBlock,
+      dataRef: 'home-empty-state',
+      desc: i18n.t('home.canvases_error_desc'),
+      graphicType: 'error',
+      title: i18n.t('home.canvases_error'),
+    });
     hasMore = false;
   }
 

@@ -261,7 +261,7 @@ async function createUsersView(): Promise<HTMLElement> {
         container: emptyHost,
         dataRef: 'users-empty-state',
         desc: i18n.t('admin.users.empty_desc'),
-        graphicType: 'search',
+        graphicType: searchQuery.trim() || activeStatus !== 'all' ? 'search' : 'users',
         isTable: true,
         title: i18n.t('admin.users.empty_title'),
       });

@@ -610,13 +610,6 @@ class LayoutNavController {
           name: t('drawer.settings'),
           ref: 'btn-nav-guest',
         });
-        bodyHtml += this.renderDrawerNavButton({
-          href: '/login',
-          icon: 'login',
-          isActive: false,
-          name: t('drawer.login'),
-          ref: 'btn-nav-guest-login',
-        });
         bodyHtml += `</div>`;
         this.drawerBodyEl.innerHTML = bodyHtml;
 

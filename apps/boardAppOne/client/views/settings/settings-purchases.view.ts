@@ -253,7 +253,7 @@ function openInvoicePrintWindow(invoice: InvoiceData): void {
   printWindow.focus();
 }
 
-async function createSettingsPurchasesView(navigate: (path: string) => void): Promise<HTMLElement> {
+async function createSettingsPurchasesView(_navigate: (path: string) => void): Promise<HTMLElement> {
   const container = document.createElement('div');
   container.className = 'component-container component-container--flush-fill';
   container.setAttribute('data-ref', 'settings-purchases-layout');
@@ -563,29 +563,18 @@ async function createSettingsPurchasesView(navigate: (path: string) => void): Pr
       tbody.innerHTML = '';
       tableEl?.classList.add('is-hidden');
       if (tableWrapper) {
-        const emptyStateEl = renderEmptyState({
+        renderEmptyState({
           container: tableWrapper,
           dataRef: 'purchases-empty-state',
           desc: isSearchResult
             ? i18n.t('settings.purchases.search_no_results')
             : i18n.t('settings.purchases.empty_desc'),
-          graphicType: isSearchResult ? 'search' : 'subscriptions',
+          graphicType: isSearchResult ? 'search' : 'purchases',
           isTable: true,
           title: isSearchResult
             ? i18n.t('common.search')
             : i18n.t('settings.purchases.empty_title'),
         });
-
-        if (!isSearchResult) {
-          const actionContainer = document.createElement('div');
-          actionContainer.className = 'component-empty-state__actions';
-          const btnPricing = document.createElement('button');
-          btnPricing.className = 'component-button component-button--black component-button--h36';
-          btnPricing.textContent = i18n.t('settings.purchases.view_plans');
-          btnPricing.addEventListener('click', () => navigate('/pricing'));
-          actionContainer.appendChild(btnPricing);
-          emptyStateEl.appendChild(actionContainer);
-        }
       }
       selectedPurchaseId = null;
       updateSelectionUI();
@@ -653,12 +642,27 @@ async function createSettingsPurchasesView(navigate: (path: string) => void): Pr
     scrollController.refresh();
   };
 
+  const handleDocumentClick = (e: MouseEvent) => {
+    if (!container.isConnected) {
+      document.removeEventListener('click', handleDocumentClick);
+      return;
+    }
+    if (!searchToolbar || searchToolbar.classList.contains('is-hidden')) return;
+    const target = e.target as Node | null;
+    if (!target) return;
+    if (!searchToolbar.contains(target) && !btnToggleSearch?.contains(target)) {
+      searchToolbar.classList.add('is-hidden');
+    }
+  };
+  document.addEventListener('click', handleDocumentClick);
+
   registerViewCleanup(container, () => {
     scrollController.destroy();
     if (searchDebounceTimer) {
       clearTimeout(searchDebounceTimer);
       searchDebounceTimer = null;
     }
+    document.removeEventListener('click', handleDocumentClick);
   });
 
   renderIcons(container);

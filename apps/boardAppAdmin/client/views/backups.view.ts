@@ -377,6 +377,7 @@ async function createBackupsView(): Promise<HTMLElement> {
         container: emptyHost,
         dataRef: 'backups-empty-state',
         desc: i18n.t('admin.backups.empty_desc'),
+        graphicType: 'backups',
         title: i18n.t('admin.backups.empty_title'),
       });
       syncSelectionHeader();
@@ -808,6 +809,20 @@ async function createBackupsView(): Promise<HTMLElement> {
   };
   document.addEventListener('keydown', handleDocumentKeyDown);
 
+  const handleDocumentClick = (e: MouseEvent) => {
+    if (!container.isConnected) {
+      document.removeEventListener('click', handleDocumentClick);
+      return;
+    }
+    if (!searchToolbar || searchToolbar.classList.contains('is-hidden')) return;
+    const target = e.target as Node | null;
+    if (!target) return;
+    if (!searchToolbar.contains(target) && !btnToggleSearch?.contains(target)) {
+      searchToolbar.classList.add('is-hidden');
+    }
+  };
+  document.addEventListener('click', handleDocumentClick);
+
   registerViewCleanup(container, () => {
     scrollController.destroy();
     if (searchDebounceTimer) {
@@ -815,6 +830,7 @@ async function createBackupsView(): Promise<HTMLElement> {
       searchDebounceTimer = null;
     }
     document.removeEventListener('keydown', handleDocumentKeyDown);
+    document.removeEventListener('click', handleDocumentClick);
   });
 
   btnCreate?.addEventListener('click', () => {

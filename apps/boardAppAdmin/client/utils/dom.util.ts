@@ -451,14 +451,51 @@ function setupDropdown(wrapper: HTMLElement | null, options: DropdownOptions = {
   };
 }
 
+type EmptyStateGraphicType =
+  | 'apps'
+  | 'audit'
+  | 'backups'
+  | 'billing'
+  | 'canvases'
+  | 'default'
+  | 'designs'
+  | 'error'
+  | 'not_found'
+  | 'publications'
+  | 'purchases'
+  | 'reports'
+  | 'roles'
+  | 'search'
+  | 'subscriptions'
+  | 'users';
+
 interface RenderEmptyStateOptions {
   container: HTMLElement;
   dataRef?: string;
   desc: string;
-  graphicType?: string;
+  graphicType?: EmptyStateGraphicType;
   isTable?: boolean;
   title: string;
 }
+
+const EMPTY_STATE_SVGS: Record<EmptyStateGraphicType, string> = {
+  apps: `<svg class="component-empty-state-svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="12" y="12" width="17" height="17" rx="4"/><rect x="35" y="12" width="17" height="17" rx="4" opacity="0.4"/><rect x="12" y="35" width="17" height="17" rx="4" opacity="0.4"/><rect x="35" y="35" width="17" height="17" rx="4"/></svg>`,
+  audit: `<svg class="component-empty-state-svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="17" cy="20" r="2.5"/><line x1="25" y1="20" x2="49" y2="20"/><circle cx="17" cy="32" r="2.5" opacity="0.45"/><line x1="25" y1="32" x2="43" y2="32" opacity="0.45"/><circle cx="17" cy="44" r="2.5"/><line x1="25" y1="44" x2="47" y2="44"/><line x1="17" y1="22.5" x2="17" y2="29.5" opacity="0.25"/><line x1="17" y1="34.5" x2="17" y2="41.5" opacity="0.25"/></svg>`,
+  backups: `<svg class="component-empty-state-svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="32" cy="19" rx="18" ry="6"/><path d="M14 19v13c0 3.3 8.1 6 18 6s18-2.7 18-6V19" opacity="0.65"/><path d="M14 32v13c0 3.3 8.1 6 18 6s18-2.7 18-6V32" opacity="0.35"/></svg>`,
+  billing: `<svg class="component-empty-state-svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11h28v42l-4.5-3.5L37 53l-5-3.5L27 53l-4.5-3.5L18 53V11Z"/><line x1="24" y1="23" x2="40" y2="23" opacity="0.5"/><line x1="24" y1="31" x2="35" y2="31" opacity="0.35"/></svg>`,
+  canvases: `<svg class="component-empty-state-svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="12" y="12" width="17" height="17" rx="4"/><rect x="35" y="12" width="17" height="17" rx="4" opacity="0.45"/><rect x="12" y="35" width="17" height="17" rx="4" opacity="0.45"/><rect x="35" y="35" width="17" height="17" rx="4" stroke-dasharray="3 3" opacity="0.65"/></svg>`,
+  default: `<svg class="component-empty-state-svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 36l5-18h26l5 18"/><path d="M14 36h10l3 5h10l3-5h10v13a3 3 0 0 1-3 3H17a3 3 0 0 1-3-3V36Z"/><line x1="24" y1="26" x2="40" y2="26" opacity="0.35"/></svg>`,
+  designs: `<svg class="component-empty-state-svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="12" y="14" width="40" height="36" rx="6"/><circle cx="24" cy="26" r="3" opacity="0.5"/><path d="M14 44l12-11 8 8 6-5 10 8" opacity="0.45"/></svg>`,
+  error: `<svg class="component-empty-state-svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="32" cy="32" r="20" opacity="0.75"/><line x1="32" y1="22" x2="32" y2="34"/><circle cx="32" cy="41.5" r="1.2" fill="currentColor" stroke="none"/></svg>`,
+  not_found: `<svg class="component-empty-state-svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h16l10 10v30a3 3 0 0 1-3 3H22a3 3 0 0 1-3-3V15a3 3 0 0 1 3-3Z" opacity="0.7"/><path d="M38 12v10h10" opacity="0.45"/><path d="M28 31a4.2 4.2 0 1 1 6.4 3.5c-1.4.9-2.4 1.8-2.4 3.5"/><circle cx="32" cy="44" r="1.2" fill="currentColor" stroke="none"/></svg>`,
+  publications: `<svg class="component-empty-state-svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="11" y="18" width="32" height="32" rx="5"/><path d="M21 18v-3a4 4 0 0 1 4-4h24a4 4 0 0 1 4 4v24a4 4 0 0 1-4 4h-6" opacity="0.38"/><circle cx="21" cy="28" r="2.6" opacity="0.55"/><path d="M13 44l9-9 7 7 5-4 8 6" opacity="0.55"/></svg>`,
+  purchases: `<svg class="component-empty-state-svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11h28v42l-4.5-3.5L37 53l-5-3.5L27 53l-4.5-3.5L18 53V11Z"/><line x1="24" y1="23" x2="40" y2="23" opacity="0.5"/><line x1="24" y1="31" x2="35" y2="31" opacity="0.35"/></svg>`,
+  reports: `<svg class="component-empty-state-svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="12" x2="18" y2="52"/><path d="M18 14h24l-4.5 7.5L42 29H18" opacity="0.8"/></svg>`,
+  roles: `<svg class="component-empty-state-svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M32 11l16 6.5v13.5c0 10.5-6.8 18.8-16 22-9.2-3.2-16-11.5-16-22V17.5L32 11Z"/><circle cx="32" cy="30" r="3.5" opacity="0.45"/></svg>`,
+  search: `<svg class="component-empty-state-svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="28" cy="28" r="14"/><line x1="38.2" y1="38.2" x2="50" y2="50"/><path d="M23 28h10" opacity="0.4"/></svg>`,
+  subscriptions: `<svg class="component-empty-state-svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11h28v42l-4.5-3.5L37 53l-5-3.5L27 53l-4.5-3.5L18 53V11Z"/><line x1="24" y1="23" x2="40" y2="23" opacity="0.5"/><line x1="24" y1="31" x2="35" y2="31" opacity="0.35"/></svg>`,
+  users: `<svg class="component-empty-state-svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="32" cy="22" r="8"/><path d="M16 49a16 14 0 0 1 32 0" opacity="0.75"/></svg>`,
+};
 
 function renderEmptyState(options: RenderEmptyStateOptions): HTMLElement {
   removeEmptyState(options.container, options.dataRef);
@@ -469,25 +506,27 @@ function renderEmptyState(options: RenderEmptyStateOptions): HTMLElement {
     emptyEl.setAttribute('data-ref', options.dataRef);
   }
 
+  const graphicKey: EmptyStateGraphicType = options.graphicType && EMPTY_STATE_SVGS[options.graphicType]
+    ? options.graphicType
+    : 'default';
+
   const graphicEl = document.createElement('div');
   graphicEl.className = 'component-empty-state-graphic';
-  if (options.graphicType === 'search') {
-    graphicEl.innerHTML = `<svg class="component-empty-state-svg" viewBox="0 0 140 140" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="62" cy="62" r="30" stroke="currentColor" stroke-width="3" fill="none" opacity="0.4"/><line x1="84" y1="84" x2="112" y2="112" stroke="currentColor" stroke-width="4" stroke-linecap="round" opacity="0.4"/></svg>`;
-  } else {
-    graphicEl.innerHTML = `<svg class="component-empty-state-svg" viewBox="0 0 140 140" fill="none" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="illCardGradSub" x1="25" y1="35" x2="115" y2="95" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#71717a"/><stop offset="50%" stop-color="#52525b"/><stop offset="100%" stop-color="#27272a"/></linearGradient></defs><rect x="30" y="42" width="80" height="54" rx="10" fill="url(#illCardGradSub)" stroke="#71717a" stroke-width="2"/><rect x="30" y="54" width="80" height="10" fill="#18181b"/><rect x="42" y="74" width="16" height="12" rx="3" fill="#e4e4e7" opacity="0.7"/><g transform="translate(86, 78)"><path d="M0 -8 L2.4 -2.5 L8.5 -2.5 L3.6 1.2 L5.5 7 L0 3.5 L-5.5 7 L-3.6 1.2 L-8.5 -2.5 L-2.4 -2.5 Z" fill="#fbbf24"/></g></svg>`;
-  }
+  graphicEl.innerHTML = EMPTY_STATE_SVGS[graphicKey];
 
   const titleEl = document.createElement('h2');
   titleEl.className = 'component-empty-state-title';
   titleEl.textContent = options.title;
 
-  const descEl = document.createElement('p');
-  descEl.className = 'component-empty-state-desc';
-  descEl.textContent = options.desc;
-
   emptyEl.appendChild(graphicEl);
   emptyEl.appendChild(titleEl);
-  emptyEl.appendChild(descEl);
+
+  if (options.desc) {
+    const descEl = document.createElement('p');
+    descEl.className = 'component-empty-state-desc';
+    descEl.textContent = options.desc;
+    emptyEl.appendChild(descEl);
+  }
 
   options.container.appendChild(emptyEl);
   return emptyEl;
@@ -682,6 +721,7 @@ export {
 export type {
   DropdownController,
   DropdownOptions,
+  EmptyStateGraphicType,
   InfiniteScrollController,
   InfiniteScrollOptions,
   RenderEmptyStateOptions,

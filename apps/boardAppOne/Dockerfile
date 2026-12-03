@@ -25,6 +25,7 @@ RUN npm install --omit=dev --no-audit --no-fund && npm cache clean --force
 
 COPY --from=builder /workspace/dist ./dist
 COPY --from=builder /workspace/public ./public
+COPY --from=builder /workspace/client/i18n/locales ./dist/locales
 
 RUN mkdir -p /app/logs && chown -R node:node /app/logs
 

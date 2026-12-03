@@ -4,22 +4,6 @@ import { i18n } from '../i18n/i18n.service.js';
 import { loadPolicyDocument } from '../i18n/policy-loader.service.js';
 import { renderIcons } from '../services/icon.service.js';
 
-interface PolicyTabItem {
-  href: string;
-  icon: string;
-  key: HelpSection;
-  labelKey: string;
-}
-
-const POLICY_TABS: PolicyTabItem[] = [
-  { href: '/help/faq', icon: 'help', key: 'faq', labelKey: 'help.tab_faq' },
-  { href: '/help/terms', icon: 'gavel', key: 'terms', labelKey: 'help.tab_terms' },
-  { href: '/help/privacy', icon: 'lock', key: 'privacy', labelKey: 'help.tab_privacy' },
-  { href: '/help/cookies', icon: 'cookie', key: 'cookies', labelKey: 'help.tab_cookies' },
-  { href: '/help/security', icon: 'shield', key: 'security', labelKey: 'help.tab_security' },
-  { href: '/help/refunds', icon: 'receipt_long', key: 'refunds', labelKey: 'help.tab_refunds' },
-];
-
 function renderPolicySectionHtml(sec: PolicySection): string {
   const paragraphsHtml = Array.isArray(sec.paragraphs)
     ? sec.paragraphs.map((p) => `<p class="component-policy__paragraph">${escapeHtml(p)}</p>`).join('')
@@ -117,24 +101,13 @@ function renderFaqGroupsHtml(groups: PolicyFaqGroup[]): string {
     .join('');
 }
 
-function renderPolicyDocumentHtml(section: HelpSection, doc: PolicyDocument): string {
+function renderPolicyDocumentHtml(doc: PolicyDocument): string {
   const faqGroupsHtml = Array.isArray(doc.faqGroups) && doc.faqGroups.length > 0
     ? renderFaqGroupsHtml(doc.faqGroups)
     : '';
   const sectionsHtml = Array.isArray(doc.sections) && doc.sections.length > 0
     ? doc.sections.map((sec) => renderPolicySectionHtml(sec)).join('')
     : '';
-
-  const relatedTabsHtml = POLICY_TABS.filter((tab) => tab.key !== section)
-    .map(
-      (tab) => `
-        <button type="button" class="component-button component-button--h34" data-policy-href="${escapeHtml(tab.href)}" data-ref="btn-related-${escapeHtml(tab.key)}">
-          <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#${escapeHtml(tab.icon)}"></use></svg>
-          <span>${escapeHtml(i18n.t(tab.labelKey))}</span>
-        </button>
-      `
-    )
-    .join('');
 
   return `
     <header class="component-policy__header" data-ref="policy-header">
@@ -150,17 +123,10 @@ function renderPolicyDocumentHtml(section: HelpSection, doc: PolicyDocument): st
       ${faqGroupsHtml}
       ${sectionsHtml}
     </div>
-
-    <footer class="component-policy__footer" data-ref="policy-footer">
-      <div class="component-policy__related-title">${escapeHtml(i18n.t('help.related_title'))}</div>
-      <div class="component-policy__related" data-ref="policy-related-links">
-        ${relatedTabsHtml}
-      </div>
-    </footer>
   `;
 }
 
-async function createHelpView(section: HelpSection = 'terms', navigate?: (path: string) => void): Promise<HTMLElement> {
+async function createHelpView(section: HelpSection = 'terms', _navigate?: (path: string) => void): Promise<HTMLElement> {
   const container = document.createElement('div');
   container.className = 'component-container component-container--narrow';
   container.setAttribute('data-ref', 'help-layout');
@@ -173,27 +139,12 @@ async function createHelpView(section: HelpSection = 'terms', navigate?: (path: 
 
   const contentEl = container.querySelector<HTMLElement>('[data-ref="policy-content"]');
 
-  const bindNavLinks = (root: HTMLElement) => {
-    root.querySelectorAll<HTMLButtonElement>('[data-policy-href]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const href = btn.getAttribute('data-policy-href');
-        if (!href) return;
-        if (navigate) {
-          navigate(href);
-        } else {
-          window.location.href = href;
-        }
-      });
-    });
-  };
-
   const renderPolicy = async () => {
     if (!contentEl) return;
     try {
       const doc = await loadPolicyDocument(section, i18n.getLanguage());
-      contentEl.innerHTML = renderPolicyDocumentHtml(section, doc);
+      contentEl.innerHTML = renderPolicyDocumentHtml(doc);
       renderIcons(contentEl);
-      bindNavLinks(contentEl);
 
       contentEl.querySelectorAll<HTMLButtonElement>('[data-faq-trigger]').forEach((btn) => {
         btn.addEventListener('click', () => {
