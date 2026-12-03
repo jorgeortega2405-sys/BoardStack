@@ -17,7 +17,7 @@
         "Datos de identificación y cuenta: nombre de usuario, dirección de correo electrónico, estado de verificación de correo, idioma preferido y URL de avatar (cargado por el usuario o asignado por perfil).",
         "Credenciales y seguridad: contraseña almacenada únicamente como hash criptográfico mediante bcrypt, secreto de autenticación en dos pasos (2FA TOTP), hash de códigos de respaldo de recuperación y, cuando uses Google OAuth, el identificador de cuenta de Google.",
         "Datos de facturación y transacciones: identificador de cliente de Stripe (stripe_customer_id), identificador de suscripción, PaymentIntent, estado de pago o disputa, moneda (USD), importes y registros internos de compra/factura. BoardStack nunca recibe ni almacena los números completos de tarjeta ni códigos CVV.",
-        "Datos de diseños y actividad en lienzos: archivos de imagen PNG/SVG sanitizados en AWS S3, coordenadas y píxeles comprados, título, URL de destino, estado de moderación y métricas agregadas de visualizaciones (hover), clics y redirecciones.",
+        "Datos de diseños y actividad en lienzos: archivos de imagen PNG/SVG sanitizados en Cloudflare R2, coordenadas y píxeles comprados, título, URL de destino, estado de moderación y métricas agregadas de visualizaciones (hover), clics y redirecciones.",
         "Datos técnicos de red y registros de seguridad: dirección IP de conexión (y su hash SHA-256 utilizado en contadores de moderación y limitación de tasa en Redis), agente de usuario (User-Agent), trazas de solicitudes HTTP y registros de auditoría ante cambios críticos o acciones administrativas."
       ],
       "paragraphs": [
@@ -56,7 +56,7 @@
             "Correo electrónico, nombre de usuario, ID de cliente, importes y metadatos de la orden"
           ],
           [
-            "AWS S3 (o almacenamiento S3 compatible)",
+            "Cloudflare R2",
             "Alojamiento seguro de avatares, archivos de diseño sanitizados y respaldos cifrados",
             "Imágenes sanitizadas y copias de seguridad cifradas con AES-256-GCM"
           ],
@@ -83,7 +83,7 @@
       "id": "conservacion-y-depuracion",
       "items": [
         "Tokens efímeros: códigos de verificación, enlaces de restablecimiento, tickets 2FA y nonces OAuth expiran automáticamente en minutos u horas y se depuran de la base de datos.",
-        "Checkouts abandonados: los intentos de compra de espacio no completados expiran automáticamente tras 30 minutos y tanto sus archivos temporales en AWS S3 como los registros obsoletos (más de 7 días) son eliminados por tareas periódicas de limpieza.",
+        "Checkouts abandonados: los intentos de compra de espacio no completados expiran automáticamente tras 30 minutos y tanto sus archivos temporales en Cloudflare R2 como los registros obsoletos (más de 7 días) son eliminados por tareas periódicas de limpieza.",
         "Cuentas eliminadas: al eliminar tu cuenta desde Configuración, se eliminan o anonimizan tus datos personales identificativos y sesiones activas, conservando exclusivamente los registros transaccionales y fiscales mínimos que exija la legislación aplicable durante los plazos legales correspondientes."
       ],
       "paragraphs": [
@@ -113,14 +113,14 @@
     {
       "id": "transferencias-y-menores",
       "paragraphs": [
-        "Debido a la infraestructura global de proveedores como Stripe, AWS, Google y Cloudflare, ciertos datos técnicos o transaccionales pueden procesarse fuera de tu país de residencia bajo cláusulas contractuales estándar y cifrado en tránsito TLS/SSL.",
+        "Debido a la infraestructura global de proveedores como Stripe, Google y Cloudflare, ciertos datos técnicos o transaccionales pueden procesarse fuera de tu país de residencia bajo cláusulas contractuales estándar y cifrado en tránsito TLS/SSL.",
         "BoardStack no está dirigido a menores de edad que carezcan de capacidad legal para contratar conforme a la ley de su jurisdicción, y no recopila deliberadamente datos personales de menores sin autorización válida de sus tutores."
       ],
       "title": "7. Transferencias Internacionales y Menores de Edad"
     }
   ],
   "subtitle": "Información clara sobre qué datos personales tratamos en BoardStack, con qué proveedores tecnológicos operamos y cómo ejercer tus derechos.",
-  "summary": "Solo tratamos los datos necesarios para gestionar tu cuenta, validar archivos en AWS S3, moderar contenido ilícito y procesar pagos con Stripe. No vendemos tus datos ni usamos rastreadores publicitarios.",
+  "summary": "Solo tratamos los datos necesarios para gestionar tu cuenta, validar archivos en Cloudflare R2, moderar contenido ilícito y procesar pagos con Stripe. No vendemos tus datos ni usamos rastreadores publicitarios.",
   "title": "Política de Privacidad y Protección de Datos",
   "version": "v2.0 · Vigente"
 }

@@ -1,0 +1,173 @@
+{
+  "badge": "Marco Contractual",
+  "effectiveDate": "03 de decembro de 2026",
+  "lastUpdated": "03 de decembro de 2026",
+  "sections": [
+    {
+      "id": "objeto-alcance",
+      "paragraphs": [
+        "Os presentes Termos e Condicións de Uso (en diante, os \"Termos\") regulan o acceso, rexistro, navegación, participación interactiva, publicación de contidos e contratación de funcionalidades dixitais dentro da plataforma web BoardStack (en diante, a \"Plataforma\").",
+        "BoardStack ofrece aos seus usuarios diversos espazos e lenzos dixitais interactivos baixo múltiples modalidades gratuítas e de pagamento (que permiten, segundo cada configuración, publicar imaxes ou deseños, achegar píxeles en tempo real ou rexistrar mensaxes, textos, metadatos ou ligazóns externas), así como ferramentas de interacción comunitaria (tales como reaccións, votacións e denuncias de contido) e o acceso opcional a funcionalidades avanzadas mediante a subscrición ou pases temporais BoardStack Pro.",
+        "O acceso ou uso continuado da Plataforma implica a lectura, comprensión e aceptación íntegra destes Termos, así como da Política de Privacidade, Política de Cookies, Política de Seguridade e Política de Reembolsos vixentes. BoardStack resérvase o dereito de incorporar, modificar, suspender ou descontinuar modalidades de lenzos, funcionalidades ou parámetros técnicos cando resulte necesario para preservar a estabilidade, seguridade ou evolución do servizo."
+      ],
+      "title": "1. Obxecto, Alcance e Aceptación"
+    },
+    {
+      "id": "cuentas-elegibilidad",
+      "items": [
+        "Capacidade legal: unicamente poden crear contas, participar en espazos autenticados ou realizar pagamentos persoas físicas maiores de idade conforme á lexislación aplicable na súa xurisdición, ou representantes debidamente facultados de persoas xurídicas.",
+        "Métodos de acceso: o rexistro e a autenticación realízanse mediante correo electrónico e contrasinal verificado ou inicio de sesión federado con Google OAuth, con soporte opcional de autenticación en dous pasos (2FA) mediante código TOTP e códigos de respaldo.",
+        "Sesión multiconta e prohibición de elusión: o navegador permite manter vinculadas ata tres (3) contas activas de forma simultánea para alternar entre elas; porén, queda estritamente prohibido crear ou utilizar múltiples contas para evadir cotas, tempos de recarga, bloqueos temporais, restricións de moderación, integridade de votacións ou suspensións.",
+        "Responsabilidade sobre credenciais: o titular é exclusivo responsable de custodiar o seu contrasinal, os seus dispositivos autenticadores 2FA e os seus códigos de recuperación, así como de toda actividade executada desde a súa sesión.",
+        "Suspensión ou terminación de conta: BoardStack poderá restrinxir, suspender ou cancelar contas ante incumprimentos destes Termos, abuso técnico, fraude, disputas abusivas ou riscos legais ou de seguridade."
+      ],
+      "paragraphs": [
+        "Para publicar contidos, participar en espazos interactivos que requiran autenticación, emitir votacións, adquirir espazos de pagamento ou contratar plans BoardStack Pro é obrigatorio contar cunha conta activa e verificada na Plataforma."
+      ],
+      "title": "2. Rexistro, Contas de Usuario e Seguridade de Acceso"
+    },
+    {
+      "id": "espacios-y-participacion",
+      "callout": {
+        "body": "En modalidades de pagamento, a reserva temporal xerada durante o proceso de checkout ten unha vixencia de dez (10) minutos; se o pagamento non se confirma nese prazo ou outro usuario confirma previamente algunha das coordenadas seleccionadas, a operación poderá cancelarse ou reembolsarse automaticamente se o cargo xa fose procesado. Pola súa banda, a sincronización en espazos colaborativos en vivo opera baixo dispoñibilidade técnica razoable (best-effort), sen garantir permanencia nin inalterabilidade de trazos individuais.",
+        "title": "Dispoñibilidade Concorrente e Natureza Dixital",
+        "tone": "info"
+      },
+      "items": [
+        "Espazos de pagamento e colocacións dedicadas: cando un lenzo habilite a adquisición de espazo —xa sexa para gráficos en formato PNG ou SVG (ata 5 MB e un máximo de 100.000 píxeles ocupados por colocación), coordenadas individuais ou publicacións acompañadas de texto e metadatos opcionais (título, nome de autoría, indicador de país ou rexión, preferencia de anonimato ou URL de destino HTTP/HTTPS válida)— o importe calcúlase segundo a tarifa vixente por píxel do lenzo seleccionado, suxeito ao cargo mínimo procesable de $0.50 USD en Stripe, quedando asignado o espazo unicamente ao confirmarse o pagamento en estado succeeded.",
+        "Espazos colaborativos abertos ou en tempo real: cando un lenzo permita a participación gratuíta ou colaborativa en vivo, a intervención do usuario réxese pola paleta de cores configurada, as cotas de accións por conta e os intervalos de recarga aplicados polo servidor. As achegas nestes espazos non son exclusivas, non confiren titularidade nin garantía de permanencia e poden ser sobrescritas, modificadas ou limpadas en calquera momento por outros participantes ou pola administración.",
+        "Límites técnicos e de contido: os formatos admitidos, a extensión máxima de textos ou mensaxes, o tamaño de lotes de píxeles e a velocidade de recarga dependen da configuración do lenzo correspondente e do nivel de conta vixente (estándar ou BoardStack Pro).",
+        "Peche, conxelamento, reinicio ou arquivo de lenzos: os administradores poden pechar, conxelar, reiniciar, arquivar ou desactivar calquera lenzo en calquera momento para novas contribucións ou compras; en lenzos pechados non se admiten novas colocacións nin edicións, manténdose a exhibición das colocacións de pagamento válidas existentes mentres o lenzo permaneza activo, salvo moderación, mantemento ou cumprimento legal.",
+        "Eliminación voluntaria: nas modalidades que admitan xestión desde \"As miñas publicacións\", o usuario pode eliminar as súas propias publicacións de pagamento; dita acción é irreversible, libera as coordenadas ocupadas, elimina os arquivos asociados en Cloudflare R2 cando corresponda e non xera dereito a reembolso nin crédito."
+      ],
+      "paragraphs": [
+        "BoardStack aloxa espazos dixitais interactivos con distintas regras técnicas, modelos de acceso, características de persistencia e mecánicas de participación, conforme á configuración visible na interface de cada lenzo antes de interactuar ou confirmar un pagamento."
+      ],
+      "title": "3. Uso de Lenzos Interactivos, Publicacións e Modalidades de Participación"
+    },
+    {
+      "id": "suscripcion-pro",
+      "items": [
+        "Modalidades recorrentes: subscrición mensual de $9.99 USD ao mes ou subscrición anual equivalente a $7.99 USD ao mes facturada anualmente nun só cargo de $95.88 USD.",
+        "Pases de pagamento único: acceso temporal sen renovación automática por 1 mes ($9.99 USD), 6 meses ($49.99 USD) ou 12 meses ($89.99 USD).",
+        "Beneficios incluídos na Plataforma: acceso a métricas avanzadas en tempo real (visualizacións ao pasar o cursor, clics e redireccións) e exportación de informes analíticos en PDF; edición posterior de metadatos permitidos (título, URL de destino, mensaxe ou atribución en publicacións visibles); capacidade ampliada de caracteres para publicacións de texto (ata 2.500 caracteres fronte a 500 en contas estándar); e capacidade ampliada por lote con recarga acelerada en espazos colaborativos en tempo real (ata 15 píxeles cada 15 segundos fronte a 5 píxeles cada 45 segundos en contas estándar).",
+        "Continuidade, cancelación e axustes: os beneficios Pro permanecen activos unicamente mentres a subscrición estea vixente; as subscricións recorrentes poden cancelarse en calquera momento desde Configuración → Facturación conservando o acceso ata a fin do período abonado, e BoardStack poderá axustar tarifas ou prestacións futuras previo aviso razoable."
+      ],
+      "paragraphs": [
+        "BoardStack Pro é unha subscrición de pagamento opcional xestionada a través de Stripe en dólares estadounidenses (USD)."
+      ],
+      "table": {
+        "headers": [
+          "Modalidade BoardStack Pro",
+          "Tipo de cobro",
+          "Importe (USD)",
+          "Renovación"
+        ],
+        "rows": [
+          [
+            "Pro Mensual",
+            "Subscrición recorrente",
+            "$9.99 / mes",
+            "Automática cada mes"
+          ],
+          [
+            "Pro Anual",
+            "Subscrición recorrente",
+            "$95.88 / ano ($7.99/mes)",
+            "Automática cada ano"
+          ],
+          [
+            "Pase 1 Mes",
+            "Pagamento único",
+            "$9.99",
+            "Sen renovación automática"
+          ],
+          [
+            "Pase 6 Meses",
+            "Pagamento único",
+            "$49.99",
+            "Sen renovación automática"
+          ],
+          [
+            "Pase 12 Meses",
+            "Pagamento único",
+            "$89.99",
+            "Sen renovación automática"
+          ]
+        ]
+      },
+      "title": "4. Subscrición e Pases BoardStack Pro"
+    },
+    {
+      "id": "conducta-integridad-seguridad",
+      "items": [
+        "Contido prohibido: queda estritamente prohibido publicar ou transmitir material sexualmente explícito ou pornográfico, abuso ou explotación infantil (CSAM), discursos de odio, acoso, doxxing, apoloxía da violencia ou simboloxía extremista, promoción de drogas ilegais ou autolesións, fraude, ligazóns de phishing, malware, scripts incrustados, suplantación de identidade ou infracción de marcas, dereitos de autor ou privacidade de terceiros, xa sexa mediante imaxes, trazos de píxeles, textos, títulos, atribucións ou ligazóns.",
+        "Prohibición de automatización e abuso técnico: prohíbese o uso de bots, scripts, macros, clientes automatizados de colocación de píxeles, scraping automatizado, saturación de conexións WebSocket, ataques de denegación de servizo ou enxeñaría inversa destinados a eludir cotas, temporizadores de recarga, límites de taxa (rate limits), verificacións Cloudflare Turnstile ou controis de seguridade.",
+        "Integridade comunitaria: queda prohibido manipular votacións ou reaccións, enviar denuncias maliciosas ou de mala fe, suplantar persoas ou marcas ou organizar vandalismo coordinado co fin de deteriorar os espazos ou exhibir contido prohibido.",
+        "Evasión de límites ou sancións: prohíbese crear ou rotar múltiples contas, proxies ou identificadores técnicos para eludir tempos de espera, cotas, límites de tráfico ou suspensións vixentes."
+      ],
+      "paragraphs": [
+        "Para protexer a estabilidade técnica, a equidade de uso e a seguridade xurídica da comunidade e dos visitantes, todo usuario debe utilizar a Plataforma de forma lícita e de boa fe."
+      ],
+      "title": "5. Regras de Conduta, Integridade Técnica e Uso Prohibido"
+    },
+    {
+      "id": "moderacion-cumplimiento",
+      "callout": {
+        "body": "O usuario asume plena responsabilidade xurídica polas imaxes, píxeles, textos, atribucións e ligazóns externas que publique ou transmita. BoardStack poderá ocultar, limpar ou eliminar definitivamente calquera contido infractor ou atender requirimentos legais de autoridade competente sen obriga de reembolso.",
+        "title": "Facultade de Moderación e Ausencia de Reembolso por Infracción",
+        "tone": "warning"
+      },
+      "items": [
+        "Sanitización previa e almacenamento en Cloudflare R2: todo arquivo de imaxe enviado sométese a validación estrita de cabeceiras binarias (magic bytes) e sanitización contra payloads executables ou scripts maliciosos antes de aloxarse en Cloudflare R2.",
+        "Revisión automatizada: as imaxes, gráficos rasterizados, textos, mensaxes, títulos, nomes de autoría e URLs de destino poden ser avaliados automaticamente mediante filtros de seguridade e modelos de intelixencia artificial (incluído Google Gemini) tanto na publicación inicial coma en edicións posteriores.",
+        "Denuncias comunitarias e medidas administrativas: os usuarios poden denunciar contido presuntamente infractor; o equipo administrador pode ocultar publicacións da vista pública (mantendo a reserva técnica cando corresponda), limpar ou reverter píxeles ou áreas en espazos colaborativos, eliminar contido definitivamente ou suspender contas, notificando o titular por correo electrónico cando proceda.",
+        "Bloqueos progresivos e restricións preventivas: ante rexeitamentos reiterados por moderación, acumulación de reservas de pagamento abandonadas, exceso de solicitudes ou sospeita de automatización, a Plataforma poderá aplicar bloqueos temporais progresivos (por exemplo, de 15 a 60 minutos), limitación de taxa, desconexión de sesións en tempo real ou restrición definitiva de conta."
+      ],
+      "paragraphs": [
+        "BoardStack aplica controis técnicos, automatizados e administrativos de forma continua sobre os contidos e accións executadas na Plataforma:"
+      ],
+      "title": "6. Validación Técnica, Moderación Automatizada e Administrativa"
+    },
+    {
+      "id": "propiedad-intelectual",
+      "items": [
+        "Titularidade da Plataforma: o código fonte, motores en tempo real, interfaces, sistema de deseño, marcas, logotipos e composicións ou activos base proporcionados por BoardStack pertencen exclusivamente ao seu titular ou outorgantes de licenza.",
+        "Garantía e licenza sobre contidos do usuario: o usuario garante ser titular ou licenciatario lexítimo das imaxes, textos e achegas que publique, e outorga a BoardStack unha licenza mundial, non exclusiva, gratuíta e sublicenciable para aloxar, procesar, rasterizar, cachear, exhibir, difundir en tempo real, xerar vistas previas, incluír en capturas ou exportacións do lenzo e mostrar a Plataforma con fins operativos ou promocionais mentres o contido permaneza publicado ou arquivado.",
+        "Ausencia de propiedade sobre lenzos colectivos: a adquisición de píxeles ou a participación en lenzos outorga unicamente un dereito limitado de exhibición ou intervención dixital conforme a estes Termos, nunca propiedade sobre o lenzo subxacente, a obra colectiva resultante, o software nin os contidos de terceiros.",
+        "Ligazóns externas: as URLs colocadas polos usuarios redirixen baixo exclusiva responsabilidade do seu titular e do visitante que decida abrilas; BoardStack non avala, controla nin responde por sitios externos."
+      ],
+      "paragraphs": [
+        "Cada parte conserva a propiedade intelectual que lexitimamente lle corresponda."
+      ],
+      "title": "7. Propiedade Intelectual, Licenza de Uso e Ligazóns Externas"
+    },
+    {
+      "id": "pagos-reembolsos-disputas",
+      "paragraphs": [
+        "Todos os cobros monetarios procésanse en dólares estadounidenses (USD) mediante Stripe. As compras de espazos de pagamento e as subscricións ou pases BoardStack Pro réxense integramente pola nosa Política de Reembolsos, Cancelacións e Contracargos.",
+        "A apertura dun contracargo ou disputa bancaria sobre un pagamento confirmado levará consigo o ocultamento preventivo inmediato do contido publicado asociado e a suspensión dos beneficios Pro vinculados; se a disputa se resolve en contra da Plataforma, revogaranse definitivamente as coordenadas ou colocacións asignadas, eliminaranse os arquivos asociados en Cloudflare R2 e BoardStack poderá suspender permanentemente a conta por abuso de disputas.",
+        "O usuario é responsable de calquera imposto aplicable, comisión bancaria ou cargo por conversión de divisa aplicado pola súa entidade financeira emisora."
+      ],
+      "title": "8. Pagamentos, Facturación, Reembolsos e Disputas Bancarias"
+    },
+    {
+      "id": "disponibilidad-responsabilidad-cambios",
+      "items": [
+        "Dispoñibilidade do servizo: a Plataforma préstase \"tal cal\" e \"segundo dispoñibilidade\"; aínda que procuramos a máxima continuidade operativa, non garantimos un funcionamento ininterrompido ou libre de erros, podendo existir xanelas de mantemento, actualizacións, picos de carga ou interrupcións de provedores externos de nube, rede ou pagamento.",
+        "Limitación de responsabilidade: na máxima medida permitida pola lei aplicable, BoardStack non responderá por danos indirectos ou consecuentes, lucro cesante, perda de tráfico ou datos, sobrescritura de píxeles en espazos colaborativos por terceiros nin danos derivados de contidos ou sitios externos publicados por outros usuarios; en todo caso, a responsabilidade agregada máxima de BoardStack quedará limitada ao importe total efectivamente abonado polo usuario a BoardStack durante os doce (12) meses anteriores ao feito que orixine a reclamación.",
+        "Indemnidade: o usuario acepta manter indemne a BoardStack fronte a reclamacións, danos, sancións ou gastos legais de terceiros derivados dos contidos que publique, a infracción de dereitos de terceiros ou o incumprimento destes Termos.",
+        "Modificacións: BoardStack poderá actualizar estes Termos publicando a nova versión coa súa data de actualización nesta páxina; o uso continuado tras a súa publicación implica a aceptación dos cambios.",
+        "Divisibilidade e idioma prevalecente: se algunha disposición resulta inválida ou inaplicable, o resto dos Termos manterá a súa plena vixencia; as traducións ofrécense para comodidade do usuario e, en caso de discrepancia interpretativa, prevalecerá a versión en español na medida permitida pola lei aplicable."
+      ],
+      "paragraphs": [
+        "Nada nestes Termos exclúe nin limita dereitos irrenunciables que correspondan ao usuario como consumidor conforme á lexislación imperativa da súa xurisdición."
+      ],
+      "title": "9. Dispoñibilidade, Indemnidade, Limitación de Responsabilidade e Modificacións"
+    }
+  ],
+  "subtitle": "Condicións xerais que regulan o acceso a BoardStack, a participación nos seus distintos lenzos e espazos dixitais interactivos, as compras dixitais, a subscrición BoardStack Pro e a proteción da Plataforma.",
+  "summary": "Ao rexistrarte, participar nos lenzos interactivos, publicar contidos ou realizar un pagamento en BoardStack aceptas as nosas regras técnicas, condicións de uso xusto, moderación automatizada e administrativa, xestión de pagamentos vía Stripe e termos de propiedade intelectual.",
+  "title": "Termos e Condicións de Servizo",
+  "version": "v3.0 · Vixente"
+}

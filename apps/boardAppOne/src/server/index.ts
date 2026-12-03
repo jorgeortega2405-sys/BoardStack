@@ -28,6 +28,7 @@ import {
 import compression from 'compression';
 import { config } from './config/env.config.js';
 import cookieParser from 'cookie-parser';
+import crypto from 'crypto';
 import { csrfProtectionMiddleware } from './middlewares/csrf.middleware.js';
 import { errorHandlerMiddleware, httpLoggerMiddleware } from './middlewares/logger.middleware.js';
 import { escapeHtml } from './utils/html.util.js';
@@ -227,6 +228,35 @@ const appRoot = fs.existsSync(path.resolve(process.cwd(), 'apps/boardAppOne/publ
 
 const clientDistPath = path.resolve(appRoot, 'dist/client');
 const publicPath = path.resolve(appRoot, 'public');
+const STYLESHEET_FILES = ['root.css', 'components.css', 'overlays.css'];
+
+function getStylesheetVersionHash(fileName: string): string {
+  const distFile = path.join(clientDistPath, 'css', fileName);
+  const publicFile = path.join(publicPath, 'css', fileName);
+  const targetFile = fs.existsSync(distFile) ? distFile : (fs.existsSync(publicFile) ? publicFile : null);
+  if (!targetFile) {
+    return '';
+  }
+  try {
+    const buf = fs.readFileSync(targetFile);
+    return crypto.createHash('sha256').update(buf).digest('hex').slice(0, 12);
+  } catch {
+    return '';
+  }
+}
+
+function injectStylesheetVersions(html: string): string {
+  let result = html;
+  for (const fileName of STYLESHEET_FILES) {
+    const hash = getStylesheetVersionHash(fileName);
+    if (!hash) continue;
+    result = result.replace(
+      new RegExp(`href="/css/${fileName.replace('.', '\\.')}"`, 'g'),
+      `href="/css/${fileName}?v=${hash}"`
+    );
+  }
+  return result;
+}
 
 function setStaticCacheHeaders(res: Response, filePath: string): void {
   const normalized = filePath.replace(/\\/g, '/');
@@ -248,7 +278,12 @@ function setStaticCacheHeaders(res: Response, filePath: string): void {
     return;
   }
   if (ext === '.css' || ext === '.js') {
-    res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
+    const hasVersionQuery = Boolean(res.req && typeof res.req.query?.v === 'string' && res.req.query.v.length > 0);
+    if (hasVersionQuery) {
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      return;
+    }
+    res.setHeader('Cache-Control', 'public, no-cache, must-revalidate');
     return;
   }
   res.setHeader('Cache-Control', 'public, max-age=3600');
@@ -559,7 +594,7 @@ function getIndexTemplate(): { content: string; path: string } | null {
     return { content: cachedIndexHtml, path: resolvedPath };
   }
 
-  cachedIndexHtml = fs.readFileSync(resolvedPath, 'utf-8');
+  cachedIndexHtml = injectStylesheetVersions(fs.readFileSync(resolvedPath, 'utf-8'));
   cachedIndexPath = resolvedPath;
   return { content: cachedIndexHtml, path: resolvedPath };
 }

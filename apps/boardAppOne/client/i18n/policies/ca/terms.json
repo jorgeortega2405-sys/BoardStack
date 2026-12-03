@@ -1,0 +1,173 @@
+{
+  "badge": "Marc Contractual",
+  "effectiveDate": "03 de desembre de 2026",
+  "lastUpdated": "03 de desembre de 2026",
+  "sections": [
+    {
+      "id": "objeto-alcance",
+      "paragraphs": [
+        "Els presents Termes i Condicions d'Ús (en endavant, els \"Termes\") regulen l'accés, el registre, la navegació, la participació interactiva, la publicació de continguts i la contractació de funcionalitats digitals dins la plataforma web BoardStack (en endavant, la \"Plataforma\").",
+        "BoardStack ofereix als seus usuaris diversos espais i llenços digitals interactius sota múltiples modalitats gratuïtes i de pagament (que permeten, segons cada configuració, publicar imatges o dissenys, aportar píxels en temps real, registrar missatges, textos, metadades o enllaços externs), així com eines d'interacció comunitària (com ara reaccions, votacions i denúncies de contingut) i l'accés opcional a funcionalitats avançades mitjançant la subscripció o els passis temporals BoardStack Pro.",
+        "L'accés o ús continuat de la Plataforma implica la lectura, comprensió i acceptació íntegra d'aquests Termes, així com de la Política de Privacitat, Política de Cookies, Política de Seguretat i Política de Reemborsaments vigents. BoardStack es reserva el dret d'incorporar, modificar, suspendre o discontinuar modalitats de llenços, funcionalitats o paràmetres tècnics quan sigui necessari per preservar l'estabilitat, seguretat o evolució del servei."
+      ],
+      "title": "1. Objecte, Abast i Acceptació"
+    },
+    {
+      "id": "cuentas-elegibilidad",
+      "items": [
+        "Capacitat legal: únicament poden crear comptes, participar en espais autenticats o realitzar pagaments persones físiques majors d'edat conforme a la legislació aplicable a la seva jurisdicció, o representants degudament facultats de persones jurídiques.",
+        "Mètodes d'accés: el registre i l'autenticació es realitzen mitjançant correu electrònic i contrasenya verificada o inici de sessió federat amb Google OAuth, amb suport opcional d'autenticació en dos passos (2FA) mitjançant codi TOTP i codis de seguretat.",
+        "Sessió multicompte i prohibició d'elusió: el navegador permet mantenir vinculats fins a tres (3) comptes actius de forma simultània per alternar entre ells; tanmateix, queda estrictament prohibit crear o utilitzar múltiples comptes per evadir quotes, temps de recàrrega, bloquejos temporals, restriccions de moderació, integritat de votacions o suspensions.",
+        "Responsabilitat sobre credencials: el titular és exclusivament responsable de custodiar la seva contrasenya, els seus dispositius autenticadors 2FA i els seus codis de recuperació, així com de tota activitat executada des de la seva sessió.",
+        "Suspensió o terminació de compte: BoardStack podrà restringir, suspendre o cancel·lar comptes davant incompliments d'aquests Termes, abús tècnic, frau, disputes abusives o riscos legals o de seguretat."
+      ],
+      "paragraphs": [
+        "Per publicar continguts, participar en espais interactius que requereixin autenticació, emetre votacions, adquirir espais de pagament o contractar plans BoardStack Pro és obligatori disposar d'un compte actiu i verificat a la Plataforma."
+      ],
+      "title": "2. Registre, Comptes d'Usuari i Seguretat d'Accés"
+    },
+    {
+      "id": "espacios-y-participacion",
+      "callout": {
+        "body": "En modalitats de pagament, la reserva temporal generada durant el procés de checkout té una vigència de deu (10) minuts; si el pagament no es confirma en aquest termini o un altre usuari confirma prèviament alguna de les coordenades seleccionades, l'operació podrà cancel·lar-se o reemborsar-se automàticament si el càrrec ja s'hagués processat. Per la seva banda, la sincronització en espais col·laboratius en viu opera sota disponibilitat tècnica raonable (best-effort), sense garantir permanència ni inalterabilitat de traços individuals.",
+        "title": "Disponibilitat Concurrent i Naturalesa Digital",
+        "tone": "info"
+      },
+      "items": [
+        "Espais de pagament i col·locacions dedicades: quan un llenç habiliti l'adquisició d'espai —ja sigui per a gràfics en format PNG o SVG (fins a 5 MB i un màxim de 100.000 píxels ocupats per col·locació), coordenades individuals o publicacions acompanyades de text i metadades opcionals (títol, nom d'autoria, indicador de país o regió, preferència d'anonimat o URL de destinació HTTP/HTTPS vàlida)— l'import es calcula segons la tarifa vigent per píxel del llenç seleccionat, subjecte al càrrec mínim tractable de $0.50 USD a Stripe, i l'espai queda assignat únicament en confirmar-se el pagament en estat succeeded.",
+        "Espais col·laboratius oberts o en temps real: quan un llenç permeti la participació gratuïta o col·laborativa en viu, la intervenció de l'usuari es regeix per la paleta de colors configurada, les quotes d'accions per compte i els intervals de recàrrega aplicats pel servidor. Les aportacions en aquests espais no són exclusives, no confereixen titularitat ni garantia de permanència i poden ser sobreescrites, modificades o netejades en qualsevol moment per altres participants o per administració.",
+        "Límits tècnics i de contingut: els formats admesos, l'extensió màxima de textos o missatges, la mida dels lots de píxels i la velocitat de recàrrega depenen de la configuració del llenç corresponent i del nivell de compte vigent (estàndard o BoardStack Pro).",
+        "Tancament, congelació, reinici o arxivament de llenços: els administradors poden tancar, congelar, reiniciar, arxivar o desactivar qualsevol llenç en qualsevol moment per a noves contribucions o compres; en llenços tancats no s'admeten noves col·locacions ni edicions, mantenint-se l'exhibició de les col·locacions de pagament vàlides existents mentre el llenç romangui actiu, llevat de moderació, manteniment o compliment legal.",
+        "Eliminació voluntària: en les modalitats que admetin gestió des de \"Les meves publicacions\", l'usuari pot eliminar les seves pròpies publicacions de pagament; aquesta acció és irreversible, allibera les coordenades ocupades, elimina els fitxers associats a Cloudflare R2 quan escaigui i no genera dret a reemborsament ni crèdit."
+      ],
+      "paragraphs": [
+        "BoardStack allotja espais digitals interactius amb diferents regles tècniques, models d'accés, característiques de persistència i mecàniques de participació, d'acord amb la configuració visible a la interfície de cada llenç abans d'interactuar o confirmar un pagament."
+      ],
+      "title": "3. Ús de Llenços Interactius, Publicacions i Modalitats de Participació"
+    },
+    {
+      "id": "suscripcion-pro",
+      "items": [
+        "Modalitats recurrents: subscripció mensual de $9.99 USD al mes o subscripció anual equivalent a $7.99 USD al mes facturada anualment en un sol càrrec de $95.88 USD.",
+        "Passis de pagament únic: accés temporal sense renovació automàtica per 1 mes ($9.99 USD), 6 mesos ($49.99 USD) o 12 mesos ($89.99 USD).",
+        "Beneficis inclosos a la Plataforma: accés a mètriques avançades en temps real (visualitzacions en passar el cursor, clics i redireccions) i exportació d'informes analítics en PDF; edició posterior de metadades permeses (títol, URL de destinació, missatge o atribució en publicacions visibles); capacitat ampliada de caràcters per a publicacions de text (fins a 2.500 caràcters enfront de 500 en comptes estàndard); i capacitat ampliada per lot amb recàrrega accelerada en espais col·laboratius en temps real (fins a 15 píxels cada 15 segons enfront de 5 píxels cada 45 segons en comptes estàndard).",
+        "Continuïtat, cancel·lació i ajustos: els beneficis Pro romanen actius únicament mentre la subscripció sigui vigent; les subscripcions recurrents es poden cancel·lar en qualsevol moment des de Configuració → Facturació conservant l'accés fins a la fi del període abonat, i BoardStack podrà ajustar tarifes o prestacions futures amb avís raonable previ."
+      ],
+      "paragraphs": [
+        "BoardStack Pro és una subscripció de pagament opcional gestionada a través de Stripe en dòlars nord-americans (USD)."
+      ],
+      "table": {
+        "headers": [
+          "Modalitat BoardStack Pro",
+          "Tipus de cobrament",
+          "Import (USD)",
+          "Renovació"
+        ],
+        "rows": [
+          [
+            "Pro Mensual",
+            "Subscripció recurrent",
+            "$9.99 / mes",
+            "Automàtica cada mes"
+          ],
+          [
+            "Pro Anual",
+            "Subscripció recurrent",
+            "$95.88 / any ($7.99/mes)",
+            "Automàtica cada any"
+          ],
+          [
+            "Passi 1 Mes",
+            "Pagament únic",
+            "$9.99",
+            "Sense renovació automàtica"
+          ],
+          [
+            "Passi 6 Mesos",
+            "Pagament únic",
+            "$49.99",
+            "Sense renovació automàtica"
+          ],
+          [
+            "Passi 12 Mesos",
+            "Pagament únic",
+            "$89.99",
+            "Sense renovació automàtica"
+          ]
+        ]
+      },
+      "title": "4. Subscripció i Passis BoardStack Pro"
+    },
+    {
+      "id": "conducta-integridad-seguridad",
+      "items": [
+        "Contingut prohibit: queda estrictament prohibit publicar o transmetre material sexualment explícit o pornogràfic, abús o explotació infantil (CSAM), discursos d'odi, assetjament, doxxing, apologia de la violència o simbologia extremista, promoció de drogues il·legals o autolesions, frau, enllaços de phishing, codi maliciós, scripts incrustats, suplantació d'identitat o infracció de marques, drets d'autor o privacitat de tercers, ja sigui mitjançant imatges, traços de píxels, textos, títols, atribucions o enllaços.",
+        "Prohibició d'automatització i abús tècnic: es prohibeix l'ús de bots, scripts, macros, clients automatitzats de col·locació de píxels, scraping automatitzat, saturació de connexions WebSocket, atacs de denegació de servei o enginyeria inversa destinats a eludir quotes, temporitzadors de recàrrega, límits de taxa (rate limits), verificacions Cloudflare Turnstile o controls de seguretat.",
+        "Integritat comunitària: queda prohibit manipular votacions o reaccions, enviar denúncies malicioses o de mala fe, suplantar persones o marques o organitzar vandalisme coordinat per deteriorar els espais o exhibir contingut prohibit.",
+        "Evasió de límits o sancions: es prohibeix crear o rotar múltiples comptes, proxies o identificadors tècnics per eludir temps d'espera, quotes, límits de trànsit o suspensions vigents."
+      ],
+      "paragraphs": [
+        "Per protegir l'estabilitat tècnica, l'equitat d'ús i la seguretat jurídica de la comunitat i dels visitants, tot usuari ha d'utilitzar la Plataforma de manera lícita i de bona fe."
+      ],
+      "title": "5. Regles de Conducta, Integritat Tècnica i Ús Prohibit"
+    },
+    {
+      "id": "moderacion-cumplimiento",
+      "callout": {
+        "body": "L'usuari assumeix plena responsabilitat jurídica per les imatges, píxels, textos, atribucions i enllaços externs que publiqui o transmeti. BoardStack podrà ocultar, netejar o eliminar definitivament qualsevol contingut infractor o atendre requeriments legals d'autoritat competent sense obligació de reemborsament.",
+        "title": "Facultat de Moderació i Absència de Reemborsament per Infracció",
+        "tone": "warning"
+      },
+      "items": [
+        "Sanitització prèvia i emmagatzematge a Cloudflare R2: tot fitxer d'imatge enviat se sotmet a validació estricta de capçaleres binàries (magic bytes) i sanitització contra càrregues executables o scripts maliciosos abans d'allotjar-se a Cloudflare R2.",
+        "Revisió automatitzada: les imatges, gràfics rasteritzats, textos, missatges, títols, noms d'autoria i URLs de destinació poden ser avaluats automàticament mitjançant filtres de seguretat i models d'intel·ligència artificial (inclòs Google Gemini) tant en la publicació inicial com en edicions posteriors.",
+        "Denúncies comunitàries i mesures administratives: els usuaris poden denunciar contingut presumptament infractor; l'equip administrador pot ocultar publicacions de la vista pública (mantenint la reserva tècnica quan escaigui), netejar o revertir píxels o àrees en espais col·laboratius, eliminar contingut definitivament o suspendre comptes, notificant el titular per correu electrònic quan escaigui.",
+        "Bloquejos progressius i restriccions preventives: davant rebuigs reiterats per moderació, acumulació de reserves de pagament abandonades, excés de sol·licituds o sospita d'automatització, la Plataforma podrà aplicar bloquejos temporals progressius (per exemple, de 15 a 60 minuts), limitació de taxa, desconnexió de sessions en temps real o restricció definitiva del compte."
+      ],
+      "paragraphs": [
+        "BoardStack aplica controls tècnics, automatitzats i administratius de forma contínua sobre els continguts i accions executades a la Plataforma:"
+      ],
+      "title": "6. Validació Tècnica, Moderació Automatitzada i Administrativa"
+    },
+    {
+      "id": "propiedad-intelectual",
+      "items": [
+        "Titularitat de la Plataforma: el codi font, motors en temps real, interfícies, sistema de disseny, marques, logotips i composicions o actius base proporcionats per BoardStack pertanyen exclusivament al seu titular o atorgants de llicència.",
+        "Garantia i llicència sobre continguts de l'usuari: l'usuari garanteix ser titular o llicenciatari legítim de les imatges, textos i aportacions que publiqui, i atorga a BoardStack una llicència mundial, no exclusiva, gratuïta i subllicenciable per allotjar, processar, rasteritzar, emmagatzemar en memòria cau, exhibir, difondre en temps real, generar vistes prèvies, incloure en captures o exportacions del llenç i mostrar la Plataforma amb finalitats operatives o promocionals mentre el contingut romangui publicat o arxivat.",
+        "Absència de propietat sobre llenços col·lectius: l'adquisició de píxels o la participació en llenços atorga únicament un dret limitat d'exhibició o intervenció digital conforme a aquests Termes, mai propietat sobre el llenç subjacent, l'obra col·lectiva resultant, el programari ni els continguts de tercers.",
+        "Enllaços externs: les URLs col·locades pels usuaris redirigeixen sota exclusiva responsabilitat del seu titular i del visitant que decideixi obrir-les; BoardStack no avala, controla ni respon per llocs externs."
+      ],
+      "paragraphs": [
+        "Cada part conserva la propietat intel·lectual que legítimament li correspongui."
+      ],
+      "title": "7. Propietat Intel·lectual, Llicència d'Ús i Enllaços Externs"
+    },
+    {
+      "id": "pagos-reembolsos-disputas",
+      "paragraphs": [
+        "Tots els cobraments monetaris es processen en dòlars nord-americans (USD) mitjançant Stripe. Les compres d'espais de pagament i les subscripcions o passis BoardStack Pro es regeixen íntegrament per la nostra Política de Reemborsaments, Cancel·lacions i Contracàrrecs.",
+        "L'obertura d'un contracàrrec o disputa bancària sobre un pagament confirmat comportarà l'ocultació preventiva immediata del contingut publicat associat i la suspensió dels beneficis Pro vinculats; si la disputa es resol en contra de la Plataforma, es revocaran definitivament les coordenades o col·locacions assignades, s'eliminaran els fitxers associats a Cloudflare R2 i BoardStack podrà suspendre permanentment el compte per abús de disputes.",
+        "L'usuari és responsable de qualsevol impost aplicable, comissió bancària o càrrec per conversió de divisa aplicat per la seva entitat financera emissora."
+      ],
+      "title": "8. Pagaments, Facturació, Reemborsaments i Disputes Bancàries"
+    },
+    {
+      "id": "disponibilidad-responsabilidad-cambios",
+      "items": [
+        "Disponibilitat del servei: la Plataforma es presta \"tal qual\" i \"segons disponibilitat\"; tot i que procurem la màxima continuïtat operativa, no garantim un funcionament ininterromput o lliure d'errors, podent existir finestres de manteniment, actualitzacions, pics de càrrega o interrupcions de proveïdors externs de núvol, xarxa o pagament.",
+        "Limitació de responsabilitat: en la màxima mesura permesa per la llei aplicable, BoardStack no respondrà per danys indirectes o conseqüencials, lucre cessant, pèrdua de trànsit o dades, sobreescriptura de píxels en espais col·laboratius per tercers ni danys derivats de continguts o llocs externs publicats per altres usuaris; en tot cas, la responsabilitat agregada màxima de BoardStack quedarà limitada a l'import total efectivament abonat per l'usuari a BoardStack durant els dotze (12) mesos anteriors al fet que origini la reclamació.",
+        "Indemnitat: l'usuari accepta mantenir indemne BoardStack davant reclamacions, danys, sancions o despeses legals de tercers derivats dels continguts que publiqui, la infracció de drets de tercers o l'incompliment d'aquests Termes.",
+        "Modificacions: BoardStack podrà actualitzar aquests Termes publicant la nova versió amb la seva data d'actualització en aquesta pàgina; l'ús continuat després de la publicació implica l'acceptació dels canvis.",
+        "Divisibilitat i idioma prevalent: si alguna disposició resulta invàlida o inaplicable, la resta dels Termes mantindrà la seva plena vigència; les traduccions s'ofereixen per comoditat de l'usuari i, en cas de discrepància interpretativa, prevaldrà la versió en espanyol en la mesura permesa per la llei aplicable."
+      ],
+      "paragraphs": [
+        "Res en aquests Termes exclou ni limita drets irrenunciables que corresponguin a l'usuari com a consumidor conforme a la legislació imperativa de la seva jurisdicció."
+      ],
+      "title": "9. Disponibilitat, Indemnitat, Limitació de Responsabilitat i Modificacions"
+    }
+  ],
+  "subtitle": "Condicions generals que regulen l'accés a BoardStack, la participació en els seus diferents llenços i espais digitals interactius, les compres digitals, la subscripció BoardStack Pro i la protecció de la Plataforma.",
+  "summary": "En registrar-te, participar en els llenços interactius, publicar continguts o fer un pagament a BoardStack acceptes les nostres regles tècniques, condicions d'ús just, moderació automatitzada i administrativa, gestió de pagaments via Stripe i termes de propietat intel·lectual.",
+  "title": "Termes i Condicions de Servei",
+  "version": "v3.0 · Vigent"
+}

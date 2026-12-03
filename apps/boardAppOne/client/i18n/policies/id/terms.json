@@ -1,0 +1,173 @@
+{
+  "badge": "Kerangka Kontraktual",
+  "effectiveDate": "3 Desember 2026",
+  "lastUpdated": "3 Desember 2026",
+  "sections": [
+    {
+      "id": "objeto-alcance",
+      "paragraphs": [
+        "Syarat dan Ketentuan Penggunaan ini (selanjutnya disebut \"Ketentuan\") mengatur akses, pendaftaran, penjelajahan, partisipasi interaktif, publikasi konten, dan pemesanan fitur digital di dalam platform web BoardStack (selanjutnya disebut \"Platform\").",
+        "BoardStack menyediakan kepada penggunanya berbagai ruang dan kanvas digital interaktif dalam beragam modalitas gratis dan berbayar (yang memungkinkan, sesuai masing-masing konfigurasi, publikasi gambar atau desain, kontribusi piksel secara real-time, maupun pencatatan pesan, teks, metadata, atau tautan eksternal), serta perangkat interaksi komunitas (seperti reaksi, pemungutan suara, dan pelaporan konten) dan akses opsional ke fitur lanjutan melalui keanggotaan atau pas sementara BoardStack Pro.",
+        "Akses atau penggunaan Platform secara berkelanjutan berarti Anda telah membaca, memahami, dan menyetujui sepenuhnya Ketentuan ini, serta Kebijakan Privasi, Kebijakan Cookie, Kebijakan Keamanan, dan Kebijakan Pengembalian Dana yang berlaku. BoardStack berhak menambahkan, mengubah, menangguhkan, atau menghentikan modalitas kanvas, fitur, atau parameter teknis apabila diperlukan untuk menjaga stabilitas, keamanan, atau perkembangan layanan."
+      ],
+      "title": "1. Objek, Ruang Lingkup, dan Penerimaan"
+    },
+    {
+      "id": "cuentas-elegibilidad",
+      "items": [
+        "Kapasitas hukum: hanya individu yang telah cukup umur menurut hukum yang berlaku di yurisdiksinya, atau perwakilan sah dari badan hukum, yang dapat membuat akun, berpartisipasi dalam ruang yang memerlukan autentikasi, atau melakukan pembayaran.",
+        "Metode akses: pendaftaran dan autentikasi dilakukan melalui email dan kata sandi terverifikasi atau masuk terfederasi dengan Google OAuth, dengan dukungan opsional autentikasi dua faktor (2FA) melalui kode TOTP dan kode cadangan.",
+        "Sesi multi-akun dan larangan penghindaran: peramban memungkinkan menautkan hingga tiga (3) akun aktif secara bersamaan untuk beralih di antaranya; namun, dilarang keras membuat atau menggunakan beberapa akun guna menghindari kuota, waktu pengisian ulang, pemblokiran sementara, pembatasan moderasi, integritas pemungutan suara, atau penangguhan.",
+        "Tanggung jawab kredensial: pemegang akun bertanggung jawab penuh untuk menjaga kata sandi, perangkat autentikator 2FA, dan kode pemulihan, serta seluruh aktivitas yang dijalankan dari sesinya.",
+        "Penangguhan atau penghentian akun: BoardStack dapat membatasi, menangguhkan, atau menutup akun apabila terjadi pelanggaran terhadap Ketentuan ini, penyalahgunaan teknis, penipuan, penyalahgunaan sengketa pembayaran, atau risiko hukum maupun keamanan."
+      ],
+      "paragraphs": [
+        "Untuk memublikasikan konten, berpartisipasi dalam ruang interaktif yang memerlukan autentikasi, memberikan suara, memperoleh ruang berbayar, atau berlangganan paket BoardStack Pro, wajib memiliki akun yang aktif dan terverifikasi di Platform."
+      ],
+      "title": "2. Pendaftaran, Akun Pengguna, dan Keamanan Akses"
+    },
+    {
+      "id": "espacios-y-participacion",
+      "callout": {
+        "body": "Pada modalitas berbayar, reservasi sementara yang dibuat selama proses checkout berlaku selama sepuluh (10) menit; apabila pembayaran tidak dikonfirmasi dalam tenggat tersebut atau pengguna lain telah lebih dahulu mengonfirmasi salah satu koordinat yang dipilih, transaksi dapat dibatalkan atau dikembalikan secara otomatis jika penagihan telah diproses. Sementara itu, sinkronisasi di ruang kolaboratif langsung beroperasi berdasarkan ketersediaan teknis yang wajar (best-effort), tanpa menjamin keabadian atau tidak berubahnya goresan individual.",
+        "title": "Ketersediaan Bersamaan dan Sifat Digital",
+        "tone": "info"
+      },
+      "items": [
+        "Ruang berbayar dan penempatan khusus: apabila suatu kanvas menyediakan perolehan ruang — baik untuk grafis berformat PNG atau SVG (hingga 5 MB dan maksimal 100.000 piksel terpakai per penempatan), koordinat individual, maupun publikasi yang disertai teks dan metadata opsional (judul, nama penulis, indikator negara atau wilayah, preferensi anonimitas, atau URL tujuan HTTP/HTTPS yang valid) — jumlah biaya dihitung berdasarkan tarif per piksel yang berlaku pada kanvas terpilih, tunduk pada biaya minimum yang dapat diproses sebesar $0.50 USD di Stripe, dan ruang hanya ditetapkan setelah pembayaran dikonfirmasi dalam status succeeded.",
+        "Ruang kolaboratif terbuka atau real-time: apabila suatu kanvas mengizinkan partisipasi gratis atau kolaboratif secara langsung, tindakan pengguna diatur oleh palet warna yang dikonfigurasi, kuota aksi per akun, dan interval pengisian ulang yang diterapkan oleh server. Kontribusi di ruang ini bersifat non-eksklusif, tidak memberikan kepemilikan maupun jaminan kepermanenan, dan dapat ditimpa, diubah, atau dibersihkan kapan saja oleh peserta lain atau administrator.",
+        "Batas teknis dan konten: format yang didukung, panjang maksimal teks atau pesan, ukuran batch piksel, dan kecepatan pengisian ulang bergantung pada konfigurasi kanvas terkait serta tingkat akun yang berlaku (standar atau BoardStack Pro).",
+        "Penutupan, pembekuan, pengaturan ulang, atau pengarsipan kanvas: administrator dapat menutup, membekukan, mengatur ulang, mengarsipkan, atau menonaktifkan kanvas mana pun kapan saja untuk kontribusi atau pembelian baru; kanvas yang ditutup tidak menerima penempatan atau pengeditan baru, sedangkan penempatan berbayar yang sah dan sudah ada tetap ditampilkan selama kanvas aktif, tunduk pada moderasi, pemeliharaan, atau kepatuhan hukum.",
+        "Penghapusan sukarela: pada modalitas yang mendukung pengelolaan dari \"Publikasi saya\", pengguna dapat menghapus publikasi berbayarnya sendiri; tindakan ini tidak dapat dibatalkan, membebaskan koordinat yang ditempati, menghapus berkas terkait di Cloudflare R2 jika berlaku, dan tidak memberikan hak pengembalian dana maupun kredit."
+      ],
+      "paragraphs": [
+        "BoardStack menyelenggarakan ruang digital interaktif dengan aturan teknis, model akses, karakteristik persistensi, dan mekanisme partisipasi yang berbeda, sesuai konfigurasi yang ditampilkan pada antarmuka masing-masing kanvas sebelum berinteraksi atau mengonfirmasi pembayaran."
+      ],
+      "title": "3. Penggunaan Kanvas Interaktif, Publikasi, dan Modalitas Partisipasi"
+    },
+    {
+      "id": "suscripcion-pro",
+      "items": [
+        "Paket berulang: langganan bulanan sebesar $9.99 USD per bulan atau langganan tahunan setara $7.99 USD per bulan yang ditagih setiap tahun dalam satu kali penagihan sebesar $95.88 USD.",
+        "Pas sekali bayar: akses sementara tanpa perpanjangan otomatis selama 1 bulan ($9.99 USD), 6 bulan ($49.99 USD), atau 12 bulan ($89.99 USD).",
+        "Manfaat yang disertakan di Platform: akses ke metrik lanjutan secara real-time (tampilan saat kursor diarahkan, klik, dan pengalihan) serta ekspor laporan analitik dalam PDF; pengeditan lanjutan atas metadata yang diizinkan (judul, URL tujuan, pesan, atau atribusi pada publikasi yang terlihat); kapasitas karakter yang diperluas untuk publikasi teks (hingga 2.500 karakter dibandingkan 500 pada akun standar); serta kapasitas batch yang diperluas dengan interval pengisian ulang lebih cepat di ruang kolaboratif real-time (hingga 15 piksel setiap 15 detik dibandingkan 5 piksel setiap 45 detik pada akun standar).",
+        "Keberlanjutan, pembatalan, dan penyesuaian: manfaat Pro hanya tetap aktif selama keanggotaan berlaku; langganan berulang dapat dibatalkan kapan saja melalui Pengaturan → Penagihan dengan tetap mempertahankan akses hingga akhir periode yang telah dibayar, dan BoardStack dapat menyesuaikan tarif atau fitur di masa mendatang dengan pemberitahuan terlebih dahulu yang wajar."
+      ],
+      "paragraphs": [
+        "BoardStack Pro adalah keanggotaan berbayar opsional yang dikelola melalui Stripe dalam dolar Amerika Serikat (USD)."
+      ],
+      "table": {
+        "headers": [
+          "Paket BoardStack Pro",
+          "Jenis penagihan",
+          "Jumlah (USD)",
+          "Perpanjangan"
+        ],
+        "rows": [
+          [
+            "Pro Bulanan",
+            "Langganan berulang",
+            "$9.99 / bulan",
+            "Otomatis setiap bulan"
+          ],
+          [
+            "Pro Tahunan",
+            "Langganan berulang",
+            "$95.88 / tahun ($7.99/bulan)",
+            "Otomatis setiap tahun"
+          ],
+          [
+            "Pas 1 Bulan",
+            "Pembayaran tunggal",
+            "$9.99",
+            "Tanpa perpanjangan otomatis"
+          ],
+          [
+            "Pas 6 Bulan",
+            "Pembayaran tunggal",
+            "$49.99",
+            "Tanpa perpanjangan otomatis"
+          ],
+          [
+            "Pas 12 Bulan",
+            "Pembayaran tunggal",
+            "$89.99",
+            "Tanpa perpanjangan otomatis"
+          ]
+        ]
+      },
+      "title": "4. Langganan dan Pas BoardStack Pro"
+    },
+    {
+      "id": "conducta-integridad-seguridad",
+      "items": [
+        "Konten terlarang: dilarang keras memublikasikan atau mengirimkan materi seksual eksplisit atau pornografi, pelecehan atau eksploitasi seksual anak (CSAM), ujaran kebencian, pelecehan, doxxing, ajakan kekerasan atau simbolisme ekstremis, promosi narkoba ilegal atau melukai diri sendiri, penipuan, tautan phishing, malware, skrip tertanam, peniruan identitas, atau pelanggaran merek dagang, hak cipta, maupun privasi pihak ketiga — baik melalui gambar, goresan piksel, teks, judul, atribusi, maupun tautan.",
+        "Larangan otomatisasi dan penyalahgunaan teknis: dilarang menggunakan bot, skrip, makro, klien penempatan piksel otomatis, scraping otomatis, pembanjiran koneksi WebSocket, serangan denial-of-service, atau rekayasa balik yang bertujuan menghindari kuota, pengatur waktu pengisian ulang, batas laju (rate limits), pemeriksaan Cloudflare Turnstile, atau kontrol keamanan.",
+        "Integritas komunitas: dilarang memanipulasi pemungutan suara atau reaksi, mengirim laporan jahat atau beritikad buruk, menyamar sebagai individu atau merek, atau mengorganisasi vandalisme terkoordinasi untuk merusak ruang maupun menampilkan konten terlarang.",
+        "Penghindaran batas atau sanksi: dilarang membuat atau merotasi banyak akun, proksi, atau pengidentifikasi teknis guna menghindari waktu tunggu, kuota, batas lalu lintas, atau penangguhan yang berlaku."
+      ],
+      "paragraphs": [
+        "Untuk melindungi stabilitas teknis, keadilan penggunaan, serta keamanan hukum bagi komunitas dan pengunjung, setiap pengguna wajib menggunakan Platform secara sah dan beritikad baik."
+      ],
+      "title": "5. Aturan Perilaku, Integritas Teknis, dan Penggunaan Terlarang"
+    },
+    {
+      "id": "moderacion-cumplimiento",
+      "callout": {
+        "body": "Pengguna memikul tanggung jawab hukum penuh atas gambar, piksel, teks, atribusi, dan tautan eksternal yang dipublikasikan atau dikirimkannya. BoardStack dapat menyembunyikan, membersihkan, atau menghapus secara permanen setiap konten yang melanggar maupun memenuhi perintah hukum dari otoritas berwenang tanpa kewajiban pengembalian dana.",
+        "title": "Kewenangan Moderasi dan Tidak Ada Pengembalian Dana atas Pelanggaran",
+        "tone": "warning"
+      },
+      "items": [
+        "Sanitasi awal dan penyimpanan di Cloudflare R2: setiap berkas gambar yang dikirimkan menjalani validasi ketat atas header biner (magic bytes) serta sanitasi terhadap payload yang dapat dieksekusi atau skrip berbahaya sebelum disimpan di Cloudflare R2.",
+        "Peninjauan otomatis: gambar, grafis ter-raster, teks, pesan, judul, nama penulis, dan URL tujuan dapat dievaluasi secara otomatis oleh filter keamanan dan model kecerdasan buatan (termasuk Google Gemini) baik saat publikasi awal maupun pada pengeditan berikutnya.",
+        "Laporan komunitas dan tindakan administratif: pengguna dapat melaporkan konten yang diduga melanggar; tim administrator dapat menyembunyikan publikasi dari tampilan publik (dengan mempertahankan reservasi teknis jika berlaku), membersihkan atau mengembalikan piksel maupun area di ruang kolaboratif, menghapus konten secara permanen, atau menangguhkan akun, dengan memberi tahu pemegang akun melalui email bila sesuai.",
+        "Pemblokiran progresif dan pembatasan preventif: atas penolakan moderasi berulang, penumpukan reservasi pembayaran yang ditinggalkan, permintaan berlebihan, atau dugaan otomatisasi, Platform dapat menerapkan pemblokiran sementara secara bertahap (misalnya 15 hingga 60 menit), pembatasan laju, pemutusan sesi real-time, atau pembatasan akun secara permanen."
+      ],
+      "paragraphs": [
+        "BoardStack menerapkan kontrol teknis, otomatis, dan administratif secara berkelanjutan terhadap konten dan tindakan yang dijalankan di Platform:"
+      ],
+      "title": "6. Validasi Teknis, Moderasi Otomatis, dan Administratif"
+    },
+    {
+      "id": "propiedad-intelectual",
+      "items": [
+        "Kepemilikan Platform: kode sumber, mesin real-time, antarmuka, sistem desain, merek dagang, logo, serta komposisi atau aset dasar yang disediakan oleh BoardStack sepenuhnya dimiliki oleh pemiliknya atau pemberi lisensinya.",
+        "Jaminan dan lisensi atas konten pengguna: pengguna menjamin bahwa ia adalah pemilik sah atau pemegang lisensi atas gambar, teks, dan kontribusi yang dipublikasikan, dan memberikan kepada BoardStack lisensi di seluruh dunia, non-eksklusif, bebas royalti, dan dapat disublisensikan untuk meng-host, memproses, me-raster, menyimpan dalam cache, menampilkan, menyiarkan secara real-time, membuat pratinjau, menyertakan dalam tangkapan atau ekspor kanvas, dan menampilkan Platform untuk tujuan operasional atau promosi selama konten tetap dipublikasikan atau diarsipkan.",
+        "Tidak ada kepemilikan atas kanvas kolektif: pembelian piksel atau partisipasi di kanvas hanya memberikan hak terbatas untuk penayangan atau keterlibatan digital sesuai Ketentuan ini, tidak pernah memberikan kepemilikan atas kanvas yang mendasarinya, karya kolektif yang dihasilkan, perangkat lunak, maupun konten pihak ketiga.",
+        "Tautan eksternal: URL yang ditempatkan pengguna mengarahkan di bawah tanggung jawab penuh penerbitnya dan pengunjung yang memilih membukanya; BoardStack tidak mendukung, mengendalikan, atau bertanggung jawab atas situs eksternal."
+      ],
+      "paragraphs": [
+        "Masing-masing pihak mempertahankan hak kekayaan intelektual yang secara sah menjadi miliknya."
+      ],
+      "title": "7. Kekayaan Intelektual, Lisensi Penggunaan, dan Tautan Eksternal"
+    },
+    {
+      "id": "pagos-reembolsos-disputas",
+      "paragraphs": [
+        "Seluruh penagihan uang diproses dalam dolar Amerika Serikat (USD) melalui Stripe. Pembelian ruang berbayar serta langganan atau pas BoardStack Pro diatur sepenuhnya oleh Kebijakan Pengembalian Dana, Pembatalan, dan Tagihan Balik kami.",
+        "Pembukaan tagihan balik (chargeback) atau sengketa bank atas pembayaran yang telah dikonfirmasi akan mengakibatkan penyembunyian preventif segera terhadap konten terpublikasi terkait dan penangguhan manfaat Pro yang tertaut; apabila sengketa diputuskan merugikan Platform, koordinat atau penempatan yang diberikan akan dicabut secara permanen, berkas terkait di Cloudflare R2 akan dihapus, dan BoardStack dapat menangguhkan akun secara permanen akibat penyalahgunaan sengketa.",
+        "Pengguna bertanggung jawab atas setiap pajak yang berlaku, biaya bank, atau biaya konversi mata uang yang dikenakan oleh lembaga keuangan penerbitnya."
+      ],
+      "title": "8. Pembayaran, Penagihan, Pengembalian Dana, dan Sengketa Bank"
+    },
+    {
+      "id": "disponibilidad-responsabilidad-cambios",
+      "items": [
+        "Ketersediaan layanan: Platform disediakan \"sebagaimana adanya\" dan \"sebagaimana tersedia\"; meskipun kami mengupayakan kesinambungan operasional maksimal, kami tidak menjamin pengoperasian tanpa gangguan atau bebas kesalahan karena jendela pemeliharaan, pembaruan, lonjakan beban, atau gangguan penyedia cloud, jaringan, maupun pembayaran eksternal dapat terjadi.",
+        "Pembatasan tanggung jawab: sejauh diizinkan oleh hukum yang berlaku, BoardStack tidak bertanggung jawab atas kerugian tidak langsung atau konsekuensial, hilangnya keuntungan, hilangnya lalu lintas atau data, penimpaan piksel di ruang kolaboratif oleh pihak ketiga, maupun kerugian akibat konten atau situs eksternal yang dipublikasikan pengguna lain; dalam segala hal, tanggung jawab agregat maksimal BoardStack dibatasi pada jumlah total yang benar-benar dibayarkan pengguna kepada BoardStack selama dua belas (12) bulan sebelum peristiwa yang menimbulkan klaim.",
+        "Ganti rugi: pengguna setuju untuk mengganti kerugian dan membebaskan BoardStack dari tuntutan, kerugian, sanksi, atau biaya hukum pihak ketiga yang timbul dari konten yang dipublikasikannya, pelanggaran hak pihak ketiga, atau pelanggaran terhadap Ketentuan ini.",
+        "Perubahan: BoardStack dapat memperbarui Ketentuan ini dengan memublikasikan versi baru beserta tanggal pembaruannya di halaman ini; penggunaan berkelanjutan setelah publikasi merupakan persetujuan atas perubahan tersebut.",
+        "Keterpisahan dan bahasa yang berlaku: apabila ada ketentuan yang dinyatakan tidak sah atau tidak dapat dilaksanakan, ketentuan lainnya tetap berlaku penuh; terjemahan disediakan demi kenyamanan pengguna, dan apabila terdapat perbedaan penafsiran, versi bahasa Spanyol yang berlaku sejauh diizinkan oleh hukum yang berlaku."
+      ],
+      "paragraphs": [
+        "Tidak ada satu pun ketentuan di sini yang mengecualikan atau membatasi hak konsumen wajib yang tidak dapat dikesampingkan dan dimiliki pengguna berdasarkan peraturan perundang-undangan yang memaksa di yurisdiksinya."
+      ],
+      "title": "9. Ketersediaan, Ganti Rugi, Pembatasan Tanggung Jawab, dan Perubahan"
+    }
+  ],
+  "subtitle": "Ketentuan umum yang mengatur akses ke BoardStack, partisipasi dalam berbagai kanvas dan ruang digital interaktifnya, pembelian digital, keanggotaan BoardStack Pro, serta perlindungan Platform.",
+  "summary": "Dengan mendaftar, berpartisipasi dalam kanvas interaktif, memublikasikan konten, atau melakukan pembayaran di BoardStack, Anda menyetujui aturan teknis kami, ketentuan penggunaan wajar, moderasi otomatis dan administratif, pemrosesan pembayaran melalui Stripe, serta ketentuan kekayaan intelektual.",
+  "title": "Syarat dan Ketentuan Layanan",
+  "version": "v3.0 · Berlaku"
+}

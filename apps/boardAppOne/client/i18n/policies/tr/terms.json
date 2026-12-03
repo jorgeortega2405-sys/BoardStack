@@ -1,0 +1,173 @@
+{
+  "badge": "Sözleşme Çerçevesi",
+  "effectiveDate": "3 Aralık 2026",
+  "lastUpdated": "3 Aralık 2026",
+  "sections": [
+    {
+      "id": "objeto-alcance",
+      "paragraphs": [
+        "İşbu Kullanım Şartları ve Koşulları (bundan böyle \"Şartlar\" olarak anılacaktır), BoardStack web platformu (bundan böyle \"Platform\" olarak anılacaktır) kapsamındaki erişimi, kaydı, gezinmeyi, etkileşimli katılımı, içerik yayınlamayı ve dijital özelliklerin edinilmesini düzenler.",
+        "BoardStack kullanıcılarına ücretsiz ve ücretli birden fazla modda çeşitli etkileşimli dijital tuval ve alanlar (her yapılandırmaya göre görsel veya tasarım yayınlamaya, gerçek zamanlı piksel katkısı yapmaya ya da mesaj, metin, meta veri veya harici bağlantı kaydetmeye olanak tanıyan), ayrıca topluluk etkileşim araçları (tepkiler, oylamalar ve içerik bildirimleri gibi) ve BoardStack Pro üyeliği veya geçici geçiş kartları aracılığıyla gelişmiş özelliklere isteğe bağlı erişim sunar.",
+        "Platforma erişim sağlanması veya kullanımın sürdürülmesi, işbu Şartların yanı sıra yürürlükteki Gizlilik Politikası, Çerez Politikası, Güvenlik Politikası ve İade Politikasının okunduğu, anlaşıldığı ve tamamen kabul edildiği anlamına gelir. BoardStack; hizmetin istikrarını, güvenliğini veya gelişimini korumak için gerekli olduğunda tuval modlarını, özellikleri veya teknik parametreleri ekleme, değiştirme, askıya alma veya sonlandırma hakkını saklı tutar."
+      ],
+      "title": "1. Amaç, Kapsam ve Kabul"
+    },
+    {
+      "id": "cuentas-elegibilidad",
+      "items": [
+        "Yasal ehliyet: yalnızca kendi yargı yetki alanındaki geçerli mevzuata göre reşit olan gerçek kişiler veya tüzel kişilerin usulüne uygun yetkilendirilmiş temsilcileri hesap oluşturabilir, kimlik doğrulaması gerektiren alanlara katılabilir veya ödeme yapabilir.",
+        "Erişim yöntemleri: kayıt ve kimlik doğrulaması doğrulanmış e-posta ve parola ile veya Google OAuth aracılığıyla federe oturum açma yoluyla gerçekleştirilir; TOTP kodları ve yedek kodlar üzerinden isteğe bağlı iki faktörlü kimlik doğrulama (2FA) desteği sunulur.",
+        "Çoklu hesap oturumu ve kuralları aşma yasağı: tarayıcı, aralarında geçiş yapmak için aynı anda en fazla üç (3) aktif hesabı bağlı tutmaya izin verir; ancak kotaları, yenilenme sürelerini, geçici engellemeleri, moderasyon kısıtlamalarını, oylama bütünlüğünü veya askıya alma işlemlerini aşmak amacıyla birden fazla hesap oluşturmak ya da kullanmak kesinlikle yasaktır.",
+        "Kimlik bilgilerinin sorumluluğu: hesap sahibi, parolasını, 2FA kimlik doğrulama cihazlarını ve kurtarma kodlarını korumaktan ve oturumundan gerçekleştirilen tüm faaliyetlerden münhasıran sorumludur.",
+        "Hesabın askıya alınması veya sonlandırılması: BoardStack işbu Şartların ihlali, teknik kötüye kullanım, dolandırıcılık, kötü niyetli ödeme itirazları veya hukuki ya da güvenlik riskleri durumunda hesapları kısıtlayabilir, askıya alabilir veya kapatabilir."
+      ],
+      "paragraphs": [
+        "İçerik yayınlamak, kimlik doğrulaması gerektiren etkileşimli alanlara katılmak, oy kullanmak, ücretli alanlar edinmek veya BoardStack Pro planlarına abone olmak için Platformda aktif ve doğrulanmış bir hesaba sahip olmak zorunludur."
+      ],
+      "title": "2. Kayıt, Kullanıcı Hesapları ve Erişim Güvenliği"
+    },
+    {
+      "id": "espacios-y-participacion",
+      "callout": {
+        "body": "Ücretli modlarda ödeme sırasında oluşturulan geçici rezervasyon on (10) dakika boyunca geçerlidir; ödeme bu süre içinde onaylanmazsa veya başka bir kullanıcı seçilen koordinatlardan herhangi birini daha önce onaylarsa, işlem iptal edilebilir ya da tahsilat zaten işlendiyse otomatik olarak iade edilebilir. Canlı ortak çalışma alanlarındaki senkronizasyon ise makul teknik kullanılabilirlik esasına (best-effort) göre çalışır; bireysel katkıların kalıcılığı veya değişmezliği garanti edilmez.",
+        "title": "Eşzamanlı Kullanılabilirlik ve Dijital Nitelik",
+        "tone": "info"
+      },
+      "items": [
+        "Ücretli alanlar ve tahsisli yerleşimler: bir tuval alan edinimine izin verdiğinde — ister PNG veya SVG formatında grafikler (yerleşim başına en fazla 5 MB ve en fazla 100.000 kaplanan piksel), bireysel koordinatlar, isterse metin ve isteğe bağlı meta veriler (başlık, yazar adı, ülke veya bölge göstergesi, anonimlik tercihi veya geçerli bir HTTP/HTTPS hedef URL'si) içeren yayınlar olsun — tutar seçilen tuvalin geçerli piksel başına ücretine göre hesaplanır, Stripe'ta işlenebilir minimum $0.50 USD tutarına tabidir ve alan yalnızca ödemenin succeeded durumunda onaylanmasıyla tahsis edilir.",
+        "Açık veya gerçek zamanlı ortak çalışma alanları: bir tuval ücretsiz veya canlı ortak katılıma izin verdiğinde, kullanıcının müdahalesi yapılandırılmış renk paleti, hesap başına işlem kotaları ve sunucu tarafından uygulanan yenilenme aralıkları ile yönetilir. Bu alanlardaki katkılar münhasır değildir, mülkiyet veya kalıcılık garantisi sağlamaz ve diğer katılımcılar veya yönetim tarafından her zaman üzerine yazılabilir, değiştirilebilir veya temizlenebilir.",
+        "Teknik ve içerik sınırları: desteklenen formatlar, metin veya mesajların azami uzunluğu, piksel grubu boyutları ve yenilenme hızı ilgili tuvalin yapılandırmasına ve geçerli hesap seviyesine (standart veya BoardStack Pro) bağlıdır.",
+        "Tuvallerin kapatılması, dondurulması, sıfırlanması veya arşivlenmesi: yöneticiler herhangi bir tuvali yeni katkılar veya satın alımlar için dilediği zaman kapatabilir, dondurabilir, sıfırlayabilir, arşivleyebilir veya devre dışı bırakabilir; kapalı tuvaller yeni yerleşim veya düzenleme kabul etmezken, mevcut geçerli ücretli yerleşimler moderasyon, bakım veya yasal yükümlülükler saklı kalmak üzere tuval aktif kaldığı sürece görüntülenmeye devam eder.",
+        "Gönüllü silme: \"Yayınlarım\" bölümünden yönetime izin veren modlarda kullanıcı kendi ücretli yayınlarını silebilir; bu işlem geri alınamaz, kaplanan koordinatları serbest bırakır, ilgili dosyaları uygun olduğu ölçüde Cloudflare R2'den siler ve iade ya da kredi hakkı doğurmaz."
+      ],
+      "paragraphs": [
+        "BoardStack; etkileşimde bulunmadan veya ödemeyi onaylamadan önce her tuvalin arayüzünde görünür olan yapılandırmaya uygun olarak farklı teknik kurallara, erişim modellerine, kalıcılık özelliklerine ve katılım mekaniklerine sahip etkileşimli dijital alanlar barındırır."
+      ],
+      "title": "3. Etkileşimli Tuvallerin Kullanımı, Yayınlar ve Katılım Modları"
+    },
+    {
+      "id": "suscripcion-pro",
+      "items": [
+        "Yinelenen planlar: aylık $9.99 USD abonelik veya yıllık tek seferde $95.88 USD olarak faturalandırılan ve aylık $7.99 USD'ye karşılık gelen yıllık abonelik.",
+        "Tek seferlik geçiş kartları: otomatik yenileme olmaksızın 1 ay ($9.99 USD), 6 ay ($49.99 USD) veya 12 ay ($89.99 USD) için geçici erişim.",
+        "Platforma dahil avantajlar: gerçek zamanlı gelişmiş metriklere (üzerine gelme görüntülemeleri, tıklamalar ve yönlendirmeler) erişim ve analiz raporlarının PDF olarak dışa aktarımı; görünür yayınlarda izin verilen meta verilerin (başlık, hedef URL, mesaj veya atıf) sonradan düzenlenmesi; metin yayınları için genişletilmiş karakter kapasitesi (standart hesaplardaki 500 karaktere karşılık 2.500 karaktere kadar); ve gerçek zamanlı ortak çalışma alanlarında daha hızlı yenilenme aralıklarıyla genişletilmiş grup kapasitesi (standart hesaplardaki 45 saniyede bir 5 piksele karşılık 15 saniyede bir 15 piksele kadar).",
+        "Süreklilik, iptal ve düzenlemeler: Pro avantajları yalnızca üyelik geçerli olduğu sürece aktif kalır; yinelenen abonelikler Ayarlar → Faturalandırma bölümünden istenildiği zaman iptal edilebilir ve ödenen dönemin sonuna kadar erişim korunur; BoardStack makul bir ön bildirimle gelecekteki ücretleri veya özellikleri düzenleyebilir."
+      ],
+      "paragraphs": [
+        "BoardStack Pro, Stripe üzerinden ABD doları (USD) cinsinden yönetilen isteğe bağlı ücretli bir üyeliktir."
+      ],
+      "table": {
+        "headers": [
+          "BoardStack Pro Seçeneği",
+          "Ödeme Türü",
+          "Tutar (USD)",
+          "Yenileme"
+        ],
+        "rows": [
+          [
+            "Pro Aylık",
+            "Yinelenen abonelik",
+            "$9.99 / ay",
+            "Her ay otomatik"
+          ],
+          [
+            "Pro Yıllık",
+            "Yinelenen abonelik",
+            "$95.88 / yıl ($7.99/ay)",
+            "Her yıl otomatik"
+          ],
+          [
+            "1 Aylık Geçiş",
+            "Tek seferlik ödeme",
+            "$9.99",
+            "Otomatik yenileme yok"
+          ],
+          [
+            "6 Aylık Geçiş",
+            "Tek seferlik ödeme",
+            "$49.99",
+            "Otomatik yenileme yok"
+          ],
+          [
+            "12 Aylık Geçiş",
+            "Tek seferlik ödeme",
+            "$89.99",
+            "Otomatik yenileme yok"
+          ]
+        ]
+      },
+      "title": "4. BoardStack Pro Aboneliği ve Geçiş Kartları"
+    },
+    {
+      "id": "conducta-integridad-seguridad",
+      "items": [
+        "Yasaklı içerik: görseller, piksel çizimleri, metinler, başlıklar, atıflar veya bağlantılar aracılığıyla cinsel açıdan müstehcen veya pornografik materyal, çocuk cinsel istismarı veya sömürüsü (CSAM), nefret söylemi, taciz, doxxing, şiddet veya aşırılıkçı sembolizm propagandası, yasa dışı uyuşturucu veya kendine zarar verme teşviki, dolandırıcılık, oltalama bağlantıları, kötü amaçlı yazılım, gömülü komut dosyaları, kimliğe bürünme ya da üçüncü taraf ticari markalarının, telif haklarının veya gizliliğinin ihlal edilmesini yayınlamak veya iletmek kesinlikle yasaktır.",
+        "Otomasyon ve teknik kötüye kullanım yasağı: kotaları, yenilenme zamanlayıcılarını, hız sınırlarını (rate limits), Cloudflare Turnstile doğrulamalarını veya güvenlik kontrollerini aşmak amacıyla botlar, komut dosyaları, makrolar, otomatik piksel yerleştirme istemcileri, otomatik veri kazıma, WebSocket bağlantılarını aşırı yükleme, hizmet reddi saldırıları veya tersine mühendislik kullanmak yasaktır.",
+        "Topluluk bütünlüğü: oylamaları veya tepkileri manipüle etmek, kötü niyetli bildirimler göndermek, kişi veya markaları taklit etmek ya da alanları bozmak veya yasaklı içerik göstermek amacıyla koordineli vandalizm düzenlemek yasaktır.",
+        "Sınırların veya yaptırımların aşılması: bekleme sürelerini, kotaları, trafik sınırlarını veya geçerli askıya alma kararlarını aşmak için birden fazla hesap, proxy veya teknik tanımlayıcı oluşturmak ya da döndürmek yasaktır."
+      ],
+      "paragraphs": [
+        "Teknik istikrarı, adil kullanımı ve topluluk ile ziyaretçilerin hukuki güvenliğini korumak amacıyla her kullanıcı Platformu hukuka uygun ve iyi niyetle kullanmalıdır."
+      ],
+      "title": "5. Davranış Kuralları, Teknik Bütünlük ve Yasaklı Kullanım"
+    },
+    {
+      "id": "moderacion-cumplimiento",
+      "callout": {
+        "body": "Kullanıcı, yayınladığı veya ilettiği görseller, pikseller, metinler, atıflar ve harici bağlantılar için tam hukuki sorumluluk üstlenir. BoardStack, ihlal niteliğindeki her türlü içeriği herhangi bir iade yükümlülüğü olmaksızın gizleyebilir, temizleyebilir veya kalıcı olarak silebilir ya da yetkili makamların yasal taleplerini yerine getirebilir.",
+        "title": "Moderasyon Yetkisi ve İhlal Halinde İade Yapılmaması",
+        "tone": "warning"
+      },
+      "items": [
+        "Ön temizleme ve Cloudflare R2 depolaması: gönderilen her görsel dosyası, Cloudflare R2 altyapısında barındırılmadan önce sıkı ikili başlık doğrulamasından (magic bytes) ve çalıştırılabilir yükler ile kötü amaçlı komut dosyalarına karşı temizleme işleminden geçirilir.",
+        "Otomatik inceleme: görseller, rasterleştirilmiş grafikler, metinler, mesajlar, başlıklar, yazar adları ve hedef URL'ler hem ilk yayınlama hem de sonraki düzenlemeler sırasında güvenlik filtreleri ve yapay zeka modelleri (Google Gemini dahil) tarafından otomatik olarak değerlendirilebilir.",
+        "Topluluk bildirimleri ve idari önlemler: kullanıcılar ihlal şüphesi taşıyan içerikleri bildirebilir; yönetim ekibi yayınları herkese açık görünümden gizleyebilir (uygun olduğunda teknik rezervasyonu koruyarak), ortak çalışma alanlarındaki pikselleri veya bölgeleri temizleyebilir ya da geri alabilir, içeriği kalıcı olarak silebilir veya hesapları askıya alabilir ve gerektiğinde hesap sahibini e-posta ile bilgilendirebilir.",
+        "Kademeli engellemeler ve önleyici kısıtlamalar: moderasyon tarafından tekrarlanan retler, terk edilmiş ödeme rezervasyonlarının birikmesi, aşırı istekler veya otomasyon şüphesi durumunda Platform kademeli geçici engellemeler (örneğin 15 ila 60 dakika), hız sınırlaması, gerçek zamanlı oturumların sonlandırılması veya kalıcı hesap kısıtlaması uygulayabilir."
+      ],
+      "paragraphs": [
+        "BoardStack, Platformda gerçekleştirilen içerikler ve işlemler üzerinde sürekli olarak teknik, otomatik ve idari kontroller uygular:"
+      ],
+      "title": "6. Teknik Doğrulama, Otomatik ve İdari Moderasyon"
+    },
+    {
+      "id": "propiedad-intelectual",
+      "items": [
+        "Platformun mülkiyeti: kaynak kodu, gerçek zamanlı motorlar, arayüzler, tasarım sistemi, ticari markalar, logolar ve BoardStack tarafından sağlanan temel kompozisyonlar veya varlıklar münhasıran sahibine veya lisans verenlerine aittir.",
+        "Kullanıcı içeriği garantisi ve lisansı: kullanıcı, yayınladığı görsellerin, metinlerin ve katkıların yasal sahibi veya lisans sahibi olduğunu garanti eder ve içerik yayınlandığı veya arşivlendiği sürece operasyonel ya da tanıtım amaçlarıyla barındırmak, işlemek, rasterleştirmek, önbelleğe almak, görüntülemek, gerçek zamanlı yayınlamak, önizlemeler oluşturmak, tuval görüntülerine veya dışa aktarımlarına dahil etmek ve Platformu sergilemek için BoardStack'e dünya çapında, münhasır olmayan, telifsiz ve alt lisanslanabilir bir lisans verir.",
+        "Ortak tuvaller üzerinde mülkiyet bulunmaması: piksel satın alınması veya tuvallere katılım, yalnızca işbu Şartlara uygun sınırlı bir dijital sergileme veya müdahale hakkı sağlar; hiçbir zaman alttaki tuval, ortaya çıkan ortak eser, yazılım veya üçüncü taraf içerikleri üzerinde mülkiyet hakkı vermez.",
+        "Harici bağlantılar: kullanıcılar tarafından yerleştirilen URL'ler, yayınlayıcının ve bunları açmayı seçen ziyaretçinin münhasır sorumluluğu altında yönlendirir; BoardStack harici siteleri onaylamaz, kontrol etmez ve bunlardan sorumlu değildir."
+      ],
+      "paragraphs": [
+        "Her bir taraf kendisine yasal olarak ait olan fikri mülkiyet haklarını muhafaza eder."
+      ],
+      "title": "7. Fikri Mülkiyet, Kullanım Lisansı ve Harici Bağlantılar"
+    },
+    {
+      "id": "pagos-reembolsos-disputas",
+      "paragraphs": [
+        "Tüm parasal tahsilatlar Stripe aracılığıyla ABD doları (USD) cinsinden işlenir. Ücretli alan satın alımları ile BoardStack Pro abonelikleri veya geçiş kartları tamamen İade, İptal ve Ters İbraz Politikamıza tabidir.",
+        "Onaylanmış bir ödeme hakkında ters ibraz (chargeback) veya banka itirazı başlatılması, ilgili yayınlanan içeriğin derhal önleyici olarak gizlenmesine ve bağlantılı Pro avantajlarının askıya alınmasına yol açar; uyuşmazlık Platform aleyhine sonuçlanırsa tahsis edilen koordinatlar veya yerleşimler kalıcı olarak iptal edilir, Cloudflare R2'deki ilişkili dosyalar silinir ve BoardStack uyuşmazlıkların kötüye kullanımı nedeniyle hesabı kalıcı olarak askıya alabilir.",
+        "Kullanıcı, kartı düzenleyen finansal kuruluş tarafından uygulanan her türlü geçerli vergi, banka komisyonu veya döviz çevrim ücretinden sorumludur."
+      ],
+      "title": "8. Ödemeler, Faturalandırma, İadeler ve Banka Uyuşmazlıkları"
+    },
+    {
+      "id": "disponibilidad-responsabilidad-cambios",
+      "items": [
+        "Hizmetin kullanılabilirliği: Platform \"olduğu gibi\" ve \"mevcut olduğu ölçüde\" sunulur; azami operasyonel süreklilik için çalışsak da bakım pencereleri, güncellemeler, yük artışları veya harici bulut, ağ ya da ödeme sağlayıcılarının kesintileri nedeniyle kesintisiz veya hatasız çalışma garanti edilmez.",
+        "Sorumluluğun sınırlandırılması: yürürlükteki yasaların izin verdiği azami ölçüde BoardStack; dolaylı veya netice kabilinden doğan zararlardan, kar kaybından, trafik veya veri kaybından, ortak çalışma alanlarındaki piksellerin üçüncü kişilerce üzerine yazılmasından ya da diğer kullanıcılar tarafından yayınlanan içerik veya harici sitelerden kaynaklanan zararlardan sorumlu olmayacaktır; her halükarda BoardStack'in azami toplam sorumluluğu, talebe yol açan olaydan önceki on iki (12) ay içinde kullanıcının BoardStack'e fiilen ödediği toplam tutarla sınırlıdır.",
+        "Tazminat: kullanıcı, yayınladığı içeriklerden, üçüncü taraf haklarının ihlalinden veya işbu Şartların ihlalinden kaynaklanan üçüncü taraf taleplerine, zararlara, cezalara veya hukuki masraflara karşı BoardStack'i tazmin etmeyi ve beri kılmayı kabul eder.",
+        "Değişiklikler: BoardStack işbu Şartları bu sayfada güncelleme tarihiyle birlikte yeni sürümü yayınlayarak güncelleyebilir; yayınlanmanın ardından kullanımın sürdürülmesi değişikliklerin kabulü anlamına gelir.",
+        "Bölünebilirlik ve geçerli dil: herhangi bir hükmün geçersiz veya uygulanamaz bulunması halinde işbu Şartların geri kalanı tam olarak yürürlükte kalır; çeviriler kullanıcının kolaylığı için sunulur ve yorum uyuşmazlığı durumunda yürürlükteki yasaların izin verdiği ölçüde İspanyolca sürüm geçerli olacaktır."
+      ],
+      "paragraphs": [
+        "İşbu Şartlardaki hiçbir hüküm, kullanıcının kendi yargı yetki alanındaki emredici mevzuat uyarınca tüketici olarak sahip olduğu vazgeçilemez yasal hakları hariç tutmaz veya sınırlamaz."
+      ],
+      "title": "9. Kullanılabilirlik, Tazminat, Sorumluluğun Sınırlandırılması ve Değişiklikler"
+    }
+  ],
+  "subtitle": "BoardStack'e erişimi, çeşitli etkileşimli dijital tuval ve alanlarına katılımı, dijital satın alımları, BoardStack Pro üyeliğini ve Platformun korunmasını düzenleyen genel koşullar.",
+  "summary": "BoardStack'e kaydolarak, etkileşimli tuvallere katılarak, içerik yayınlayarak veya ödeme yaparak teknik kurallarımızı, adil kullanım koşullarımızı, otomatik ve idari moderasyonu, Stripe üzerinden ödeme yönetimini ve fikri mülkiyet şartlarını kabul etmiş olursunuz.",
+  "title": "Hizmet Şartları ve Koşulları",
+  "version": "v3.0 · Yürürlükte"
+}

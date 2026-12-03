@@ -1,0 +1,173 @@
+{
+  "badge": "Avtalsramverk",
+  "effectiveDate": "3 december 2026",
+  "lastUpdated": "3 december 2026",
+  "sections": [
+    {
+      "id": "objeto-alcance",
+      "paragraphs": [
+        "Dessa användarvillkor (nedan kallade \"Villkoren\") reglerar åtkomst, registrering, navigering, interaktivt deltagande, publicering av innehåll samt köp av digitala funktioner inom webbplattformen BoardStack (nedan kallad \"Plattformen\").",
+        "BoardStack erbjuder användare olika interaktiva digitala dukar och utrymmen i flera kostnadsfria och betalda lägen (som beroende på respektive konfiguration gör det möjligt att publicera bilder eller designer, bidra med pixlar i realtid eller registrera meddelanden, texter, metadata eller externa länkar), liksom verktyg för gemenskapsinteraktion (såsom reaktioner, omröstningar och rapportering av innehåll) samt valfri tillgång till avancerade funktioner genom medlemskapet eller tillfälliga pass för BoardStack Pro.",
+        "Fortsatt åtkomst till eller användning av Plattformen innebär att du har läst, förstått och fullt ut accepterat dessa Villkor, liksom gällande Integritetspolicy, Cookiepolicy, Säkerhetspolicy och Återbetalningspolicy. BoardStack förbehåller sig rätten att införa, ändra, tillfälligt stänga eller avveckla duklägen, funktioner eller tekniska parametrar när det är nödvändigt för att upprätthålla tjänstens stabilitet, säkerhet eller utveckling."
+      ],
+      "title": "1. Syfte, Omfattning och Godkännande"
+    },
+    {
+      "id": "cuentas-elegibilidad",
+      "items": [
+        "Rättslig handlingsförmåga: endast myndiga fysiska personer enligt tillämplig lag i sin jurisdiktion, eller behörigen bemyndigade företrädare för juridiska personer, får skapa konton, delta i autentiserade utrymmen eller genomföra betalningar.",
+        "Inloggningsmetoder: registrering och autentisering sker via verifierad e-postadress och lösenord eller federerad inloggning med Google OAuth, med valfritt stöd för tvåfaktorsautentisering (2FA) via TOTP-koder och reservkoder.",
+        "Flerkontosession och förbud mot kringgående: webbläsaren tillåter att upp till tre (3) aktiva konton hålls länkade samtidigt för att växla mellan dem; det är dock strängt förbjudet att skapa eller använda flera konton för att kringgå kvoter, uppladdningstider, tillfälliga blockeringar, modereringsbegränsningar, omröstningars integritet eller avstängningar.",
+        "Ansvar för inloggningsuppgifter: kontoinnehavaren ansvarar ensam för att skydda sitt lösenord, sina 2FA-autentiseringsenheter och sina återställningskoder samt för all aktivitet som utförs från sin session.",
+        "Avstängning eller avslutande av konto: BoardStack kan begränsa, stänga av eller avsluta konton vid överträdelse av dessa Villkor, tekniskt missbruk, bedrägeri, missbruk av betalningstvister eller juridiska eller säkerhetsmässiga risker."
+      ],
+      "paragraphs": [
+        "För att publicera innehåll, delta i interaktiva utrymmen som kräver autentisering, rösta, förvärva betalda utrymmen eller teckna BoardStack Pro-planer krävs ett aktivt och verifierat konto på Plattformen."
+      ],
+      "title": "2. Registrering, Användarkonton och Åtkomstsäkerhet"
+    },
+    {
+      "id": "espacios-y-participacion",
+      "callout": {
+        "body": "I betalda lägen gäller den tillfälliga reservation som skapas under betalningsprocessen i tio (10) minuter; om betalningen inte bekräftas inom den tiden eller om en annan användare dessförinnan bekräftar någon av de valda koordinaterna, kan transaktionen avbrytas eller automatiskt återbetalas om debiteringen redan har behandlats. Synkronisering i kollaborativa live-utrymmen sker i sin tur enligt rimlig teknisk tillgänglighet (best-effort), utan garanti för beständighet eller oföränderlighet hos enskilda bidrag.",
+        "title": "Samtidig Tillgänglighet och Digital Natur",
+        "tone": "info"
+      },
+      "items": [
+        "Betalda utrymmen och dedikerade placeringar: när en duk möjliggör förvärv av utrymme — vare sig för grafik i PNG- eller SVG-format (upp till 5 MB och högst 100 000 upptagna pixlar per placering), enskilda koordinater eller publiceringar åtföljda av text och valfria metadata (titel, författarnamn, lands- eller regionsindikator, anonymitetspreferens eller giltig HTTP/HTTPS-mål-URL) — beräknas beloppet enligt gällande pixelpris för den valda duken, med förbehåll för Stripes lägsta behandlingsbara belopp på $0.50 USD, och utrymmet tilldelas först när betalningen bekräftats i status succeeded.",
+        "Öppna eller realtidsbaserade samarbetsutrymmen: när en duk tillåter kostnadsfritt eller kollaborativt livedeltagande styrs användarens insats av den konfigurerade färgpaletten, åtgärdskvoter per konto och laddningsintervall som upprätthålls av servern. Bidrag i dessa utrymmen är icke-exklusiva, ger ingen äganderätt eller garanti för varaktighet och kan när som helst skrivas över, ändras eller rensas av andra deltagare eller administratörer.",
+        "Tekniska och innehållsmässiga begränsningar: format som stöds, maximal längd på texter eller meddelanden, batchstorlek för pixlar och uppladdningshastighet beror på respektive duks konfiguration och aktuell kontonivå (standard eller BoardStack Pro).",
+        "Stängning, frysning, återställning eller arkivering av dukar: administratörer kan när som helst stänga, frysa, återställa, arkivera eller inaktivera valfri duk för nya bidrag eller köp; stängda dukar tar inte emot nya placeringar eller redigeringar, medan befintliga giltiga betalda placeringar fortsätter att visas så länge duken är aktiv, med förbehåll för moderering, underhåll eller lagstadgade krav.",
+        "Frivillig radering: i lägen som stöder hantering från \"Mina publikationer\" kan användaren radera sina egna betalda publikationer; denna åtgärd är oåterkallelig, frigör upptagna koordinater, raderar tillhörande filer i Cloudflare R2 där så är tillämpligt och ger ingen rätt till återbetalning eller kredit."
+      ],
+      "paragraphs": [
+        "BoardStack tillhandahåller interaktiva digitala utrymmen med olika tekniska regler, åtkomstmodeller, beständighetsegenskaper och deltagandemekanismer i enlighet med den konfiguration som visas i varje duks gränssnitt före interaktion eller betalningsbekräftelse."
+      ],
+      "title": "3. Användning av Interaktiva Dukar, Publikationer och Deltagandelägen"
+    },
+    {
+      "id": "suscripcion-pro",
+      "items": [
+        "Återkommande planer: månadsabonnemang för $9.99 USD per månad eller årsabonnemang motsvarande $7.99 USD per månad fakturerat årsvis i en enda debitering om $95.88 USD.",
+        "Engångspass: tillfällig åtkomst utan automatisk förnyelse i 1 månad ($9.99 USD), 6 månader ($49.99 USD) eller 12 månader ($89.99 USD).",
+        "Inkluderade förmåner på Plattformen: tillgång till avancerad realtidsstatistik (visningar vid hovring, klick och omdirigeringar) samt PDF-export av analysrapporter; efterhandsredigering av tillåtna metadata (titel, mål-URL, meddelande eller tillskrivning på synliga publikationer); utökad teckenkapacitet för textpublikationer (upp till 2 500 tecken jämfört med 500 på standardkonton); och utökad batchkapacitet med snabbare uppladdningsintervall i realtidsbaserade samarbetsutrymmen (upp till 15 pixlar var 15:e sekund jämfört med 5 pixlar var 45:e sekund på standardkonton).",
+        "Kontinuitet, uppsägning och justeringar: Pro-förmåner förblir aktiva endast medan medlemskapet är giltigt; återkommande abonnemang kan sägas upp när som helst under Inställningar → Fakturering med bibehållen åtkomst till slutet av den betalda perioden, och BoardStack kan justera framtida priser eller funktioner efter skäligt föregående meddelande."
+      ],
+      "paragraphs": [
+        "BoardStack Pro är ett valfritt betalt medlemskap som hanteras via Stripe i amerikanska dollar (USD)."
+      ],
+      "table": {
+        "headers": [
+          "BoardStack Pro-plan",
+          "Betalningstyp",
+          "Belopp (USD)",
+          "Förnyelse"
+        ],
+        "rows": [
+          [
+            "Pro Månad",
+            "Återkommande abonnemang",
+            "$9.99 / månad",
+            "Automatisk varje månad"
+          ],
+          [
+            "Pro År",
+            "Återkommande abonnemang",
+            "$95.88 / år ($7.99/månad)",
+            "Automatisk varje år"
+          ],
+          [
+            "1-Månads Pass",
+            "Engångsbetalning",
+            "$9.99",
+            "Ingen automatisk förnyelse"
+          ],
+          [
+            "6-Månaders Pass",
+            "Engångsbetalning",
+            "$49.99",
+            "Ingen automatisk förnyelse"
+          ],
+          [
+            "12-Månaders Pass",
+            "Engångsbetalning",
+            "$89.99",
+            "Ingen automatisk förnyelse"
+          ]
+        ]
+      },
+      "title": "4. BoardStack Pro-abonnemang och Pass"
+    },
+    {
+      "id": "conducta-integridad-seguridad",
+      "items": [
+        "Förbjudet innehåll: det är strängt förbjudet att publicera eller överföra sexuellt explicit eller pornografiskt material, sexuella övergrepp mot eller utnyttjande av barn (CSAM), hatpropaganda, trakasserier, doxxing, förhärligande av våld eller extremistisk symbolik, främjande av olagliga droger eller självskadebeteende, bedrägeri, nätfiskelänkar, skadlig kod, inbäddade skript, identitetsintrång eller intrång i tredje parts varumärken, upphovsrätt eller integritet — vare sig genom bilder, pixeldrag, texter, titlar, tillskrivningar eller länkar.",
+        "Förbud mot automatisering och tekniskt missbruk: användning av botar, skript, makron, automatiserade klienter för pixelplacering, automatiserad skrapning, överbelastning av WebSocket-anslutningar, överbelastningsattacker eller bakåtkompilering i syfte att kringgå kvoter, uppladdningstimrar, hastighetsgränser (rate limits), Cloudflare Turnstile-kontroller eller säkerhetskontroller är förbjuden.",
+        "Gemenskapens integritet: det är förbjudet att manipulera omröstningar eller reaktioner, skicka illvilliga rapporter i ond tro, utge sig för att vara personer eller varumärken eller organisera samordnad vandalism för att skada utrymmen eller visa förbjudet innehåll.",
+        "Kringgående av gränser eller sanktioner: det är förbjudet att skapa eller rotera flera konton, proxyservrar eller tekniska identifierare för att kringgå väntetider, kvoter, trafikgränser eller gällande avstängningar."
+      ],
+      "paragraphs": [
+        "För att skydda teknisk stabilitet, rättvis användning samt den rättsliga säkerheten för gemenskapen och besökarna måste varje användare använda Plattformen lagligt och i god tro."
+      ],
+      "title": "5. Uppföranderegler, Teknisk Integritet och Förbjuden Användning"
+    },
+    {
+      "id": "moderacion-cumplimiento",
+      "callout": {
+        "body": "Användaren bär fullt juridiskt ansvar för de bilder, pixlar, texter, tillskrivningar och externa länkar som denne publicerar eller överför. BoardStack får utan återbetalningsskyldighet dölja, rensa eller permanent ta bort allt regelstridigt innehåll eller följa lagliga förelägganden från behörig myndighet.",
+        "title": "Modereringsbefogenhet och Ingen Återbetalning vid Överträdelse",
+        "tone": "warning"
+      },
+      "items": [
+        "Förhandsrensning och lagring i Cloudflare R2: varje inskickad bildfil genomgår strikt validering av binära huvuden (magic bytes) och rensning mot körbara nyttolaster eller skadliga skript innan lagring i Cloudflare R2.",
+        "Automatiserad granskning: bilder, rastrerad grafik, texter, meddelanden, titlar, författarnamn och mål-URL:er kan automatiskt granskas genom säkerhetsfilter och AI-modeller (inklusive Google Gemini) både vid första publicering och vid efterföljande redigeringar.",
+        "Gemenskapsrapporter och administrativa åtgärder: användare kan rapportera misstänkt regelstridigt innehåll; administratörsteamet kan dölja publikationer från offentlig visning (med bibehållen teknisk reservation där tillämpligt), rensa eller återställa pixlar eller områden i samarbetsutrymmen, ta bort innehåll permanent eller stänga av konton, och meddela innehavaren via e-post när så är lämpligt.",
+        "Stegvisa blockeringar och förebyggande begränsningar: vid upprepade avslag från moderering, ansamling av avbrutna betalningsreservationer, överdrivna förfrågningar eller misstanke om automatisering kan Plattformen tillämpa stegvisa tillfälliga blockeringar (t.ex. 15 till 60 minuter), hastighetsbegränsning, nedkoppling av realtidssessioner eller permanent kontobegränsning."
+      ],
+      "paragraphs": [
+        "BoardStack tillämpar fortlöpande tekniska, automatiserade och administrativa kontroller över innehåll och åtgärder som utförs på Plattformen:"
+      ],
+      "title": "6. Teknisk Validering, Automatiserad och Administrativ Moderering"
+    },
+    {
+      "id": "propiedad-intelectual",
+      "items": [
+        "Plattformens äganderätt: källkod, realtidsmotorer, gränssnitt, designsystem, varumärken, logotyper samt baskompositioner eller tillgångar som tillhandahålls av BoardStack tillhör uteslutande dess ägare eller licensgivare.",
+        "Garanti och licens för användarinnehåll: användaren garanterar att denne är rättmätig ägare eller licenstagare till de bilder, texter och bidrag som publiceras, och ger BoardStack en världsomspännande, icke-exklusiv, avgiftsfri och vidarelicensierbar licens att lagra, behandla, rastrera, cachelagra, visa, sända i realtid, skapa förhandsvisningar, inkludera i dukbilder eller exporter och visa upp Plattformen i drifts- eller marknadsföringssyfte så länge innehållet är publicerat eller arkiverat.",
+        "Ingen äganderätt till kollektiva dukar: köp av pixlar eller deltagande i dukar ger endast en begränsad digital visnings- eller deltaganderätt enligt dessa Villkor, aldrig äganderätt till den underliggande duken, det resulterande kollektiva verket, programvaran eller tredje parts innehåll.",
+        "Externa länkar: URL:er som placeras av användare omdirigerar under utgivarens och den besökares eget ansvar som väljer att öppna dem; BoardStack varken godkänner, kontrollerar eller ansvarar för externa webbplatser."
+      ],
+      "paragraphs": [
+        "Respektive part behåller de immateriella rättigheter som rättmätigen tillkommer denne."
+      ],
+      "title": "7. Immateriella Rättigheter, Användningslicens och Externa Länkar"
+    },
+    {
+      "id": "pagos-reembolsos-disputas",
+      "paragraphs": [
+        "Alla penningbetalningar behandlas i amerikanska dollar (USD) via Stripe. Köp av betalda utrymmen samt BoardStack Pro-abonnemang eller -pass regleras fullt ut av vår Policy för Återbetalningar, Uppsägningar och Återkrav.",
+        "Inledande av en återbetalningsbegäran (chargeback) eller banktvist avseende en bekräftad betalning medför omedelbar förebyggande döljning av tillhörande publicerat innehåll och avstängning av kopplade Pro-förmåner; om tvisten avgörs till Plattformens nackdel återkallas tilldelade koordinater eller placeringar permanent, tillhörande filer i Cloudflare R2 raderas och BoardStack kan permanent stänga av kontot på grund av missbruk av tvister.",
+        "Användaren ansvarar för eventuella tillämpliga skatter, bankavgifter eller valutaväxlingsavgifter som tas ut av dennes kortutgivande finansinstitut."
+      ],
+      "title": "8. Betalningar, Fakturering, Återbetalningar och Banktvister"
+    },
+    {
+      "id": "disponibilidad-responsabilidad-cambios",
+      "items": [
+        "Tjänstens tillgänglighet: Plattformen tillhandahålls i \"befintligt skick\" och \"i mån av tillgänglighet\"; även om vi eftersträvar högsta driftskontinuitet garanterar vi inte oavbruten eller felfri drift, då underhållsfönster, uppdateringar, belastningstoppar eller avbrott hos externa moln-, nätverks- eller betalningsleverantörer kan förekomma.",
+        "Ansvarsbegränsning: i den utsträckning som tillåts enligt tillämplig lag ansvarar BoardStack inte för indirekta skador eller följdskador, utebliven vinst, förlust av trafik eller data, överskrivning av pixlar i samarbetsutrymmen av tredje part eller skador till följd av innehåll eller externa webbplatser som publicerats av andra användare; i samtliga fall är BoardStacks maximala sammanlagda ansvar begränsat till det totala belopp som användaren faktiskt betalat till BoardStack under de tolv (12) månader som föregick den händelse som gav upphov till kravet.",
+        "Skadeslöshet: användaren samtycker till att hålla BoardStack skadeslös mot tredje parts krav, skador, sanktioner eller juridiska kostnader som uppstår till följd av det innehåll användaren publicerar, intrång i tredje parts rättigheter eller brott mot dessa Villkor.",
+        "Ändringar: BoardStack kan uppdatera dessa Villkor genom att publicera den nya versionen med uppdateringsdatum på denna sida; fortsatt användning efter publicering innebär godkännande av ändringarna.",
+        "Villkors ogiltighet och gällande språk: om någon bestämmelse bedöms ogiltig eller omöjlig att verkställa ska övriga bestämmelser i dessa Villkor fortsätta att gälla fullt ut; översättningar tillhandahålls för användarens bekvämlighet och vid tolkningsskiljaktigheter har den spanska versionen företräde i den utsträckning tillämplig lag medger."
+      ],
+      "paragraphs": [
+        "Inget i dessa Villkor utesluter eller begränsar tvingande konsumenträttigheter som användaren inte kan avstå från enligt tvingande lagstiftning i sin jurisdiktion."
+      ],
+      "title": "9. Tillgänglighet, Skadeslöshet, Ansvarsbegränsning och Ändringar"
+    }
+  ],
+  "subtitle": "Allmänna villkor som reglerar åtkomst till BoardStack, deltagande i dess olika interaktiva digitala dukar och utrymmen, digitala köp, medlemskapet BoardStack Pro samt skyddet av Plattformen.",
+  "summary": "Genom att registrera dig, delta i interaktiva dukar, publicera innehåll eller genomföra en betalning på BoardStack godkänner du våra tekniska regler, villkor för rättvis användning, automatiserad och administrativ moderering, betalningshantering via Stripe samt villkor om immateriella rättigheter.",
+  "title": "Användarvillkor för Tjänsten",
+  "version": "v3.0 · Gällande"
+}

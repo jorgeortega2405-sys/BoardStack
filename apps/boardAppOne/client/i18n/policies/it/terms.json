@@ -1,0 +1,173 @@
+{
+  "badge": "Quadro Contrattuale",
+  "effectiveDate": "03 dicembre 2026",
+  "lastUpdated": "03 dicembre 2026",
+  "sections": [
+    {
+      "id": "objeto-alcance",
+      "paragraphs": [
+        "I presenti Termini e Condizioni d'Uso (di seguito, i \"Termini\") disciplinano l'accesso, la registrazione, la navigazione, la partecipazione interattiva, la pubblicazione di contenuti e l'acquisto di funzionalità digitali all'interno della piattaforma web BoardStack (di seguito, la \"Piattaforma\").",
+        "BoardStack offre ai propri utenti diversi spazi e tele digitali interattive in molteplici modalità gratuite e a pagamento (che consentono, a seconda di ciascuna configurazione, di pubblicare immagini o design, contribuire con pixel in tempo reale o registrare messaggi, testi, metadati o link esterni), nonché strumenti di interazione comunitaria (come reazioni, votazioni e segnalazioni di contenuti) e l'accesso facoltativo a funzionalità avanzate tramite l'abbonamento o i pass temporanei BoardStack Pro.",
+        "L'accesso o l'uso continuato della Piattaforma implica la lettura, la comprensione e l'accettazione integrale dei presenti Termini, nonché dell'Informativa sulla Privacy, della Politica sui Cookie, della Politica di Sicurezza e della Politica di Rimborso vigenti. BoardStack si riserva il diritto di introdurre, modificare, sospendere o interrompere modalità di tele, funzionalità o parametri tecnici qualora necessario per preservare la stabilità, la sicurezza o l'evoluzione del servizio."
+      ],
+      "title": "1. Oggetto, Ambito di Applicazione e Accettazione"
+    },
+    {
+      "id": "cuentas-elegibilidad",
+      "items": [
+        "Capacità giuridica: possono creare account, partecipare a spazi autenticati o effettuare pagamenti esclusivamente persone fisiche maggiorenni ai sensi della normativa applicabile nella propria giurisdizione, oppure rappresentanti debitamente autorizzati di persone giuridiche.",
+        "Metodi di accesso: la registrazione e l'autenticazione avvengono tramite e-mail e password verificata oppure tramite accesso federato con Google OAuth, con supporto opzionale dell'autenticazione a due fattori (2FA) mediante codice TOTP e codici di backup.",
+        "Sessione multi-account e divieto di elusione: il browser consente di mantenere collegati fino a tre (3) account attivi contemporaneamente per passare da uno all'altro; tuttavia, è severamente vietato creare o utilizzare più account per eludere quote, tempi di ricarica, blocchi temporanei, restrizioni di moderazione, integrità delle votazioni o sospensioni.",
+        "Responsabilità sulle credenziali: il titolare è l'unico responsabile della custodia della propria password, dei dispositivi di autenticazione 2FA e dei codici di recupero, nonché di ogni attività eseguita dalla propria sessione.",
+        "Sospensione o chiusura dell'account: BoardStack potrà limitare, sospendere o chiudere gli account in caso di violazione dei presenti Termini, abuso tecnico, frode, contestazioni abusive o rischi legali o di sicurezza."
+      ],
+      "paragraphs": [
+        "Per pubblicare contenuti, partecipare a spazi interattivi che richiedono autenticazione, votare, acquistare spazi a pagamento o sottoscrivere piani BoardStack Pro è obbligatorio disporre di un account attivo e verificato sulla Piattaforma."
+      ],
+      "title": "2. Registrazione, Account Utente e Sicurezza di Accesso"
+    },
+    {
+      "id": "espacios-y-participacion",
+      "callout": {
+        "body": "Nelle modalità a pagamento, la prenotazione temporanea generata durante il checkout ha una validità di dieci (10) minuti; se il pagamento non viene confermato entro tale termine o un altro utente conferma precedentemente una delle coordinate selezionate, l'operazione potrà essere annullata o rimborsata automaticamente qualora l'addebito sia già stato elaborato. D'altra parte, la sincronizzazione negli spazi collaborativi dal vivo opera secondo ragionevole disponibilità tecnica (best-effort), senza garantire permanenza né inalterabilità dei singoli tratti.",
+        "title": "Disponibilità Concorrente e Natura Digitale",
+        "tone": "info"
+      },
+      "items": [
+        "Spazi a pagamento e posizionamenti dedicati: quando una tela consente l'acquisto di spazio — sia per grafiche in formato PNG o SVG (fino a 5 MB e un massimo di 100.000 pixel occupati per posizionamento), coordinate individuali o pubblicazioni corredate da testo e metadati facoltativi (titolo, nome dell'autore, indicatore di paese o regione, preferenza di anonimato o URL di destinazione HTTP/HTTPS valido) — l'importo viene calcolato in base alla tariffa vigente per pixel della tela selezionata, soggetto all'addebito minimo elaborabile di $0.50 USD su Stripe, e lo spazio viene assegnato esclusivamente al momento della conferma del pagamento nello stato succeeded.",
+        "Spazi collaborativi aperti o in tempo reale: quando una tela consente la partecipazione gratuita o collaborativa dal vivo, l'intervento dell'utente è regolato dalla tavolozza di colori configurata, dalle quote di azioni per account e dagli intervalli di ricarica applicati dal server. I contributi in tali spazi non sono esclusivi, non conferiscono titolarità né garanzia di permanenza e possono essere sovrascritti, modificati o ripuliti in qualsiasi momento da altri partecipanti o dall'amministrazione.",
+        "Limiti tecnici e di contenuto: i formati supportati, la lunghezza massima di testi o messaggi, la dimensione dei lotti di pixel e la velocità di ricarica dipendono dalla configurazione della tela corrispondente e dal livello di account attivo (standard o BoardStack Pro).",
+        "Chiusura, congelamento, ripristino o archiviazione delle tele: gli amministratori possono chiudere, congelare, ripristinare, archiviare o disattivare qualsiasi tela in qualsiasi momento per nuovi contributi o acquisti; nelle tele chiuse non sono ammessi nuovi posizionamenti né modifiche, restando visibili i posizionamenti a pagamento validi esistenti finché la tela rimane attiva, salvo moderazione, manutenzione o adempimenti legali.",
+        "Eliminazione volontaria: nelle modalità che consentono la gestione da \"Le mie pubblicazioni\", l'utente può eliminare le proprie pubblicazioni a pagamento; tale azione è irreversibile, libera le coordinate occupate, rimuove i file associati su Cloudflare R2 ove applicabile e non dà diritto ad alcun rimborso o credito."
+      ],
+      "paragraphs": [
+        "BoardStack ospita spazi digitali interattivi con regole tecniche, modelli di accesso, caratteristiche di persistenza e meccaniche di partecipazione differenti, secondo la configurazione visibile nell'interfaccia di ciascuna tela prima di interagire o confermare un pagamento."
+      ],
+      "title": "3. Uso delle Tele Interattive, Pubblicazioni e Modalità di Partecipazione"
+    },
+    {
+      "id": "suscripcion-pro",
+      "items": [
+        "Modalità ricorrenti: abbonamento mensile di $9.99 USD al mese o abbonamento annuale equivalente a $7.99 USD al mese fatturato annualmente in un unico addebito di $95.88 USD.",
+        "Pass a pagamento unico: accesso temporaneo senza rinnovo automatico per 1 mese ($9.99 USD), 6 mesi ($49.99 USD) o 12 mesi ($89.99 USD).",
+        "Vantaggi inclusi nella Piattaforma: accesso a metriche avanzate in tempo reale (visualizzazioni al passaggio del cursore, clic e reindirizzamenti) ed esportazione di report analitici in PDF; modifica successiva dei metadati consentiti (titolo, URL di destinazione, messaggio o attribuzione sulle pubblicazioni visibili); capacità estesa di caratteri per pubblicazioni testuali (fino a 2.500 caratteri rispetto a 500 negli account standard); e capacità estesa per lotto con ricarica accelerata negli spazi collaborativi in tempo reale (fino a 15 pixel ogni 15 secondi rispetto a 5 pixel ogni 45 secondi negli account standard).",
+        "Continuità, cancellazione e adeguamenti: i vantaggi Pro restano attivi esclusivamente finché l'adesione è valida; gli abbonamenti ricorrenti possono essere annullati in qualsiasi momento da Impostazioni → Fatturazione mantenendo l'accesso fino al termine del periodo già pagato, e BoardStack potrà adeguare tariffe o funzionalità future previo ragionevole preavviso."
+      ],
+      "paragraphs": [
+        "BoardStack Pro è un abbonamento a pagamento facoltativo gestito tramite Stripe in dollari statunitensi (USD)."
+      ],
+      "table": {
+        "headers": [
+          "Modalità BoardStack Pro",
+          "Tipo di addebito",
+          "Importo (USD)",
+          "Rinnovo"
+        ],
+        "rows": [
+          [
+            "Pro Mensile",
+            "Abbonamento ricorrente",
+            "$9.99 / mese",
+            "Automatico ogni mese"
+          ],
+          [
+            "Pro Annuale",
+            "Abbonamento ricorrente",
+            "$95.88 / anno ($7.99/mese)",
+            "Automatico ogni anno"
+          ],
+          [
+            "Pass 1 Mese",
+            "Pagamento unico",
+            "$9.99",
+            "Senza rinnovo automatico"
+          ],
+          [
+            "Pass 6 Mesi",
+            "Pagamento unico",
+            "$49.99",
+            "Senza rinnovo automatico"
+          ],
+          [
+            "Pass 12 Mesi",
+            "Pagamento unico",
+            "$89.99",
+            "Senza rinnovo automatico"
+          ]
+        ]
+      },
+      "title": "4. Abbonamento e Pass BoardStack Pro"
+    },
+    {
+      "id": "conducta-integridad-seguridad",
+      "items": [
+        "Contenuto vietato: è severamente vietato pubblicare o trasmettere materiale sessualmente esplicito o pornografico, abuso o sfruttamento minorile (CSAM), discorsi d'odio, molestie, doxxing, apologia della violenza o simbologia estremista, promozione di droghe illegali o autolesionismo, frodi, link di phishing, malware, script incorporati, furto d'identità o violazione di marchi, diritti d'autore o privacy di terzi, mediante immagini, tratti di pixel, testi, titoli, attribuzioni o link.",
+        "Divieto di automazione e abuso tecnico: è vietato l'uso di bot, script, macro, client automatizzati per il posizionamento di pixel, scraping automatizzato, saturazione delle connessioni WebSocket, attacchi denial-of-service o reverse engineering finalizzati a eludere quote, timer di ricarica, limiti di frequenza (rate limits), verifiche Cloudflare Turnstile o controlli di sicurezza.",
+        "Integrità della community: è vietato manipolare votazioni o reazioni, inviare segnalazioni malevole o in mala fede, impersonare persone o marchi oppure organizzare vandalismo coordinato al fine di compromettere gli spazi o esporre contenuti vietati.",
+        "Elusione di limiti o sanzioni: è vietato creare o alternare più account, proxy o identificatori tecnici per eludere tempi di attesa, quote, limiti di traffico o sospensioni in corso."
+      ],
+      "paragraphs": [
+        "Per tutelare la stabilità tecnica, l'equità d'uso e la sicurezza giuridica della community e dei visitatori, ogni utente deve utilizzare la Piattaforma in modo lecito e in buona fede."
+      ],
+      "title": "5. Regole di Condotta, Integrità Tecnica e Usi Vietati"
+    },
+    {
+      "id": "moderacion-cumplimiento",
+      "callout": {
+        "body": "L'utente si assume la piena responsabilità legale per immagini, pixel, testi, attribuzioni e link esterni pubblicati o trasmessi. BoardStack potrà nascondere, ripulire o eliminare definitivamente qualsiasi contenuto in violazione o dare seguito a ordini legali delle autorità competenti senza obbligo di rimborso.",
+        "title": "Facoltà di Moderazione e Assenza di Rimborso per Violazioni",
+        "tone": "warning"
+      },
+      "items": [
+        "Sanificazione preventiva e archiviazione su Cloudflare R2: ogni file immagine inviato viene sottoposto a rigorosa verifica delle intestazioni binarie (magic bytes) e a sanificazione contro payload eseguibili o script malevoli prima dell'archiviazione su Cloudflare R2.",
+        "Revisione automatizzata: immagini, grafiche rasterizzate, testi, messaggi, titoli, nomi d'autore e URL di destinazione possono essere valutati automaticamente mediante filtri di sicurezza e modelli di intelligenza artificiale (incluso Google Gemini) sia alla pubblicazione iniziale sia in occasione di modifiche successive.",
+        "Segnalazioni della community e misure amministrative: gli utenti possono segnalare contenuti presumibilmente in violazione; il team amministrativo può nascondere pubblicazioni alla vista pubblica (mantenendo la prenotazione tecnica ove applicabile), ripulire o ripristinare pixel o aree negli spazi collaborativi, eliminare definitivamente contenuti o sospendere account, informando il titolare via e-mail ove opportuno.",
+        "Blocchi progressivi e restrizioni preventive: in caso di rifiuti ripetuti da parte della moderazione, accumulo di prenotazioni di pagamento abbandonate, richieste eccessive o sospetto di automazione, la Piattaforma potrà applicare blocchi temporanei progressivi (ad esempio da 15 a 60 minuti), limitazione di frequenza, disconnessione dalle sessioni in tempo reale o restrizione definitiva dell'account."
+      ],
+      "paragraphs": [
+        "BoardStack applica in modo continuativo controlli tecnici, automatizzati e amministrativi sui contenuti e sulle azioni eseguite sulla Piattaforma:"
+      ],
+      "title": "6. Validazione Tecnica, Moderazione Automatizzata e Amministrativa"
+    },
+    {
+      "id": "propiedad-intelectual",
+      "items": [
+        "Titolarità della Piattaforma: il codice sorgente, i motori in tempo reale, le interfacce, il sistema di design, i marchi, i loghi e le composizioni o risorse di base forniti da BoardStack appartengono esclusivamente al titolare o ai suoi licenzianti.",
+        "Garanzia e licenza sui contenuti dell'utente: l'utente garantisce di essere legittimo titolare o licenziatario delle immagini, dei testi e dei contributi pubblicati, e concede a BoardStack una licenza mondiale, non esclusiva, gratuita e sublicenziabile per ospitare, elaborare, rasterizzare, memorizzare nella cache, visualizzare, trasmettere in tempo reale, generare anteprime, includere in acquisizioni o esportazioni della tela e mostrare la Piattaforma per finalità operative o promozionali finché il contenuto rimane pubblicato o archiviato.",
+        "Assenza di proprietà sulle tele collettive: l'acquisto di pixel o la partecipazione alle tele attribuisce esclusivamente un diritto limitato di esposizione o intervento digitale in conformità ai presenti Termini, mai un diritto di proprietà sulla tela sottostante, sull'opera collettiva risultante, sul software o sui contenuti di terzi.",
+        "Link esterni: gli URL inseriti dagli utenti reindirizzano sotto l'esclusiva responsabilità del rispettivo titolare e del visitatore che sceglie di aprirli; BoardStack non approva, non controlla e non risponde di siti esterni."
+      ],
+      "paragraphs": [
+        "Ciascuna parte conserva i diritti di proprietà intellettuale che le spettano legittimamente."
+      ],
+      "title": "7. Proprietà Intellettuale, Licenza d'Uso e Link Esterni"
+    },
+    {
+      "id": "pagos-reembolsos-disputas",
+      "paragraphs": [
+        "Tutti gli addebiti monetari vengono elaborati in dollari statunitensi (USD) tramite Stripe. Gli acquisti di spazi a pagamento e gli abbonamenti o pass BoardStack Pro sono disciplinati integralmente dalla nostra Politica di Rimborso, Cancellazioni e Chargeback.",
+        "L'apertura di un chargeback o di una contestazione bancaria su un pagamento confermato comporta l'immediato oscuramento preventivo del contenuto pubblicato associato e la sospensione dei vantaggi Pro collegati; qualora la disputa venga risolta a sfavore della Piattaforma, le coordinate o i posizionamenti assegnati saranno revocati definitivamente, i file associati su Cloudflare R2 saranno eliminati e BoardStack potrà sospendere permanentemente l'account per abuso di contestazioni.",
+        "L'utente è responsabile di eventuali imposte applicabili, commissioni bancarie o spese di conversione valutaria applicate dal proprio istituto finanziario emittente."
+      ],
+      "title": "8. Pagamenti, Fatturazione, Rimborsi e Contestazioni Bancarie"
+    },
+    {
+      "id": "disponibilidad-responsabilidad-cambios",
+      "items": [
+        "Disponibilità del servizio: la Piattaforma è fornita \"così com'è\" e \"secondo disponibilità\"; pur perseguendo la massima continuità operativa, non garantiamo un funzionamento ininterrotto o privo di errori, potendo verificarsi finestre di manutenzione, aggiornamenti, picchi di carico o interruzioni di fornitori esterni di cloud, rete o pagamento.",
+        "Limitazione di responsabilità: nella misura massima consentita dalla legge applicabile, BoardStack non risponderà per danni indiretti o consequenziali, lucro cessante, perdita di traffico o dati, sovrascrittura di pixel negli spazi collaborativi da parte di terzi né danni derivanti da contenuti o siti esterni pubblicati da altri utenti; in ogni caso, la responsabilità complessiva massima di BoardStack sarà limitata all'importo totale effettivamente corrisposto dall'utente a BoardStack nei dodici (12) mesi precedenti il fatto che dà origine al reclamo.",
+        "Manleva: l'utente accetta di manlevare e tenere indenne BoardStack da reclami, danni, sanzioni o spese legali di terzi derivanti dai contenuti pubblicati, dalla violazione di diritti di terzi o dall'inadempimento dei presenti Termini.",
+        "Modifiche: BoardStack potrà aggiornare i presenti Termini pubblicando la nuova versione con relativa data di aggiornamento in questa pagina; l'uso continuato successivo alla pubblicazione comporta l'accettazione delle modifiche.",
+        "Clausola salvatoria e lingua prevalente: qualora una disposizione risulti invalida o inapplicabile, le restanti previsioni dei presenti Termini manterranno piena validità ed efficacia; le traduzioni sono fornite per comodità dell'utente e, in caso di discrepanza interpretativa, prevarrà la versione in spagnolo nei limiti consentiti dalla legge applicabile."
+      ],
+      "paragraphs": [
+        "Nulla nei presenti Termini esclude né limita i diritti irrinunciabili riconosciuti all'utente in qualità di consumatore dalla legislazione imperativa della propria giurisdizione."
+      ],
+      "title": "9. Disponibilità, Manleva, Limitazione di Responsabilità e Modifiche"
+    }
+  ],
+  "subtitle": "Condizioni generali che disciplinano l'accesso a BoardStack, la partecipazione alle sue diverse tele e spazi digitali interattivi, gli acquisti digitali, l'abbonamento BoardStack Pro e la tutela della Piattaforma.",
+  "summary": "Registrandoti, partecipando alle tele interattive, pubblicando contenuti o effettuando un pagamento su BoardStack, accetti le nostre regole tecniche, le condizioni di uso corretto, la moderazione automatizzata e amministrativa, la gestione dei pagamenti tramite Stripe e i termini di proprietà intellettuale.",
+  "title": "Termini e Condizioni di Servizio",
+  "version": "v3.0 · Vigente"
+}

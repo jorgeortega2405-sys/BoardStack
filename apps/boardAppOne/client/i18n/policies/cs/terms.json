@@ -1,0 +1,173 @@
+{
+  "badge": "Smluvní rámec",
+  "effectiveDate": "3. prosince 2026",
+  "lastUpdated": "3. prosince 2026",
+  "sections": [
+    {
+      "id": "objeto-alcance",
+      "paragraphs": [
+        "Tyto Smluvní podmínky užívání (dále jen „Podmínky“) upravují přístup, registraci, prohlížení, interaktivní účast, zveřejňování obsahu a sjednávání digitálních funkcí v rámci webové platformy BoardStack (dále jen „Platforma“).",
+        "BoardStack nabízí uživatelům různé interaktivní digitální plochy a prostory v několika bezplatných i placených režimech (které podle konkrétní konfigurace umožňují zveřejňovat obrázky či návrhy, přispívat pixely v reálném čase nebo vkládat zprávy, texty, metadata či externí odkazy), stejně jako nástroje komunitní interakce (například reakce, hlasování a hlášení obsahu) a volitelný přístup k pokročilým funkcím prostřednictvím členství nebo dočasných průkazů BoardStack Pro.",
+        "Přístup na Platformu nebo její další používání znamená přečtení, porozumění a úplné přijetí těchto Podmínek, jakož i platných Zásad ochrany osobních údajů, Zásad používání souborů cookie, Zásad zabezpečení a Zásad vrácení peněz. BoardStack si vyhrazuje právo zavádět, upravovat, pozastavovat nebo ukončovat režimy ploch, funkce nebo technické parametry, je-li to nezbytné k zachování stability, bezpečnosti nebo rozvoje služby."
+      ],
+      "title": "1. Předmět, rozsah a přijetí"
+    },
+    {
+      "id": "cuentas-elegibilidad",
+      "items": [
+        "Právní způsobilost: vytvářet účty, účastnit se prostorů vyžadujících ověření nebo provádět platby mohou pouze zletilé fyzické osoby podle práva příslušného pro jejich jurisdikci, případně řádně zmocnění zástupci právnických osob.",
+        "Způsoby přístupu: registrace a ověření probíhají pomocí ověřeného e-mailu a hesla nebo federovaného přihlášení přes Google OAuth, s volitelnou podporou dvoufázového ověření (2FA) pomocí kódů TOTP a záložních kódů.",
+        "Relace více účtů a zákaz obcházení: prohlížeč umožňuje mít současně propojené až tři (3) aktivní účty a přepínat mezi nimi; je však přísně zakázáno vytvářet nebo používat více účtů za účelem obcházení kvót, dob dobíjení, dočasných blokací, moderačních omezení, integrity hlasování nebo pozastavení.",
+        "Odpovědnost za přihlašovací údaje: držitel účtu nese výhradní odpovědnost za ochranu svého hesla, ověřovacích zařízení 2FA a kódů pro obnovení, jakož i za veškerou činnost provedenou z jeho relace.",
+        "Pozastavení nebo ukončení účtu: BoardStack může účty omezit, pozastavit nebo zrušit v případě porušení těchto Podmínek, technického zneužití, podvodu, zneužívání platebních sporů nebo právních či bezpečnostních rizik."
+      ],
+      "paragraphs": [
+        "K publikování obsahu, účasti v interaktivních prostorech vyžadujících ověření, hlasování, pořizování placených prostorů nebo sjednání tarifů BoardStack Pro je nutný aktivní a ověřený účet na Platformě."
+      ],
+      "title": "2. Registrace, uživatelské účty a zabezpečení přístupu"
+    },
+    {
+      "id": "espacios-y-participacion",
+      "callout": {
+        "body": "V placených režimech platí dočasná rezervace vytvořená během placení po dobu deseti (10) minut; není-li platba v této lhůtě potvrzena nebo jiný uživatel mezitím potvrdí některou z vybraných souřadnic, může být transakce zrušena nebo automaticky vrácena, pokud již byla částka stržena. Synchronizace v živých kolaborativních prostorech funguje v režimu přiměřené technické dostupnosti (best-effort) bez záruky trvalosti či nezměnitelnosti jednotlivých zásahů.",
+        "title": "Souběžná dostupnost a digitální povaha",
+        "tone": "info"
+      },
+      "items": [
+        "Placené prostory a vyhrazená umístění: pokud plocha umožňuje pořízení prostoru — ať už pro grafiku ve formátu PNG nebo SVG (do 5 MB a nejvýše 100 000 obsazených pixelů na jedno umístění), jednotlivé souřadnice nebo příspěvky doplněné textem a volitelnými metadaty (název, označení autora, ukazatel země či regionu, volba anonymity nebo platná cílová adresa URL HTTP/HTTPS) — částka se vypočítá podle platné sazby za pixel vybrané plochy, s minimální zpracovatelnou platbou $0.50 USD u služby Stripe, přičemž prostor je přidělen až po potvrzení platby ve stavu succeeded.",
+        "Otevřené nebo kolaborativní prostory v reálném čase: pokud plocha umožňuje bezplatnou nebo živou kolaborativní účast, řídí se zásahy uživatele nastavenou paletou barev, kvótami akcí na účet a intervaly dobíjení uplatňovanými serverem. Příspěvky v těchto prostorech nejsou výhradní, nezakládají vlastnictví ani záruku trvalosti a mohou být kdykoli přepsány, upraveny nebo vymazány jinými účastníky či administrátory.",
+        "Technická a obsahová omezení: podporované formáty, maximální délka textů nebo zpráv, velikost dávek pixelů a rychlost dobíjení závisí na konfiguraci příslušné plochy a aktuální úrovni účtu (standardní nebo BoardStack Pro).",
+        "Uzavření, zmrazení, reset nebo archivace ploch: administrátoři mohou kteroukoli plochu kdykoli uzavřít, zmrazit, resetovat, archivovat nebo deaktivovat pro nové příspěvky či nákupy; uzavřené plochy nepřijímají nová umístění ani úpravy, zatímco stávající platná placená umístění zůstávají zobrazena po dobu aktivity plochy, s výhradou moderace, údržby nebo plnění zákonných povinností.",
+        "Dobrovolné odstranění: v režimech umožňujících správu v sekci „Moje publikace“ může uživatel odstranit své vlastní placené publikace; tato akce je nevratná, uvolňuje obsazené souřadnice, odstraňuje případné související soubory v Cloudflare R2 a nezakládá nárok na vrácení peněz ani kredit."
+      ],
+      "paragraphs": [
+        "BoardStack provozuje interaktivní digitální prostory s různými technickými pravidly, modely přístupu, vlastnostmi uchovávání a mechanismy účasti podle konfigurace zobrazené v rozhraní každé plochy před interakcí nebo potvrzením platby."
+      ],
+      "title": "3. Používání interaktivních ploch, publikace a režimy účasti"
+    },
+    {
+      "id": "suscripcion-pro",
+      "items": [
+        "Opakované tarify: měsíční předplatné za $9.99 USD měsíčně nebo roční předplatné odpovídající $7.99 USD měsíčně účtované ročně v jedné platbě $95.88 USD.",
+        "Jednorázové průkazy: dočasný přístup bez automatického obnovování na 1 měsíc ($9.99 USD), 6 měsíců ($49.99 USD) nebo 12 měsíců ($89.99 USD).",
+        "Zahrnuté výhody na Platformě: přístup k pokročilým statistikám v reálném čase (zobrazení při najetí kurzorem, kliknutí a přesměrování) a export analytických zpráv do PDF; dodatečná úprava povolených metadaty (názvu, cílové adresy URL, zprávy nebo uvedení autora u viditelných publikací); rozšířená kapacita znaků pro textové publikace (až 2 500 znaků oproti 500 u standardních účtů); a rozšířená dávková kapacita s rychlejším dobíjením v kolaborativních prostorech v reálném čase (až 15 pixelů každých 15 sekund oproti 5 pixelům každých 45 sekund u standardních účtů).",
+        "Kontinuita, zrušení a úpravy: výhody Pro zůstávají aktivní pouze po dobu platnosti členství; opakované předplatné lze kdykoli zrušit v Nastavení → Fakturace při zachování přístupu do konce uhrazeného období a BoardStack může budoucí ceny nebo funkce upravit po přiměřeném předchozím upozornění."
+      ],
+      "paragraphs": [
+        "BoardStack Pro je volitelné placené členství spravované prostřednictvím služby Stripe v amerických dolarech (USD)."
+      ],
+      "table": {
+        "headers": [
+          "Tarif BoardStack Pro",
+          "Typ platby",
+          "Částka (USD)",
+          "Obnovení"
+        ],
+        "rows": [
+          [
+            "Pro Měsíční",
+            "Opakované předplatné",
+            "$9.99 / měsíc",
+            "Automaticky každý měsíc"
+          ],
+          [
+            "Pro Roční",
+            "Opakované předplatné",
+            "$95.88 / rok ($7.99/měsíc)",
+            "Automaticky každý rok"
+          ],
+          [
+            "Průkaz na 1 měsíc",
+            "Jednorázová platba",
+            "$9.99",
+            "Bez automatického obnovení"
+          ],
+          [
+            "Průkaz na 6 měsíců",
+            "Jednorázová platba",
+            "$49.99",
+            "Bez automatického obnovení"
+          ],
+          [
+            "Průkaz na 12 měsíců",
+            "Jednorázová platba",
+            "$89.99",
+            "Bez automatického obnovení"
+          ]
+        ]
+      },
+      "title": "4. Předplatné a průkazy BoardStack Pro"
+    },
+    {
+      "id": "conducta-integridad-seguridad",
+      "items": [
+        "Zakázaný obsah: je přísně zakázáno zveřejňovat nebo přenášet sexuálně explicitní či pornografický materiál, materiály týkající se sexuálního zneužívání nebo vykořisťování dětí (CSAM), nenávistné projevy, obtěžování, doxxing, propagaci násilí či extremistické symboliky, propagaci nelegálních drog nebo sebepoškozování, podvody, phishingové odkazy, malware, vložené skripty, vydávání se za jinou osobu či porušování ochranných známek, autorských práv nebo soukromí třetích osob — ať už prostřednictvím obrázků, pixelových tahů, textů, názvů, podpisů nebo odkazů.",
+        "Zákaz automatizace a technického zneužití: je zakázáno používat boty, skripty, makra, automatizované klienty pro umísťování pixelů, automatizovaný scraping, zahlcování připojení WebSocket, útoky typu denial-of-service nebo zpětné inženýrství za účelem obcházení kvót, časovačů dobíjení, limitů požadavků (rate limits), ověření Cloudflare Turnstile nebo bezpečnostních kontrol.",
+        "Komunitní integrita: je zakázáno manipulovat s hlasováním či reakcemi, podávat škodlivá nebo zlovolná hlášení, vydávat se za osoby nebo značky či organizovat koordinovaný vandalismus za účelem poškození prostorů nebo zobrazení zakázaného obsahu.",
+        "Obcházení limitů nebo sankcí: je zakázáno vytvářet nebo střídat více účtů, proxy serverů nebo technických identifikátorů za účelem obcházení čekacích dob, kvót, limitů provozu nebo platných pozastavení."
+      ],
+      "paragraphs": [
+        "Pro ochranu technické stability, spravedlivého užívání a právní bezpečnosti komunity i návštěvníků musí každý uživatel používat Platformu zákonným způsobem a v dobré víře."
+      ],
+      "title": "5. Pravidla chování, technická integrita a zakázané užívání"
+    },
+    {
+      "id": "moderacion-cumplimiento",
+      "callout": {
+        "body": "Uživatel nese plnou právní odpovědnost za obrázky, pixely, texty, označení autorství a externí odkazy, které zveřejní nebo přenese. BoardStack může jakýkoli závadný obsah skrýt, vyčistit nebo trvale odstranit či vyhovět zákonným výzvám příslušných orgánů bez povinnosti vrácení peněz.",
+        "title": "Moderační pravomoc a vyloučení vrácení peněz při porušení",
+        "tone": "warning"
+      },
+      "items": [
+        "Předběžná sanitizace a ukládání v Cloudflare R2: každý odeslaný obrázkový soubor prochází přísným ověřením binárních hlaviček (magic bytes) a sanitizací proti spustitelným payloadům nebo škodlivým skriptům před uložením do Cloudflare R2.",
+        "Automatizovaná kontrola: obrázky, rastrovaná grafika, texty, zprávy, názvy, jména autorů a cílové adresy URL mohou být automaticky posuzovány bezpečnostními filtry a modely umělé inteligence (včetně Google Gemini) jak při prvním zveřejnění, tak při následných úpravách.",
+        "Komunitní hlášení a administrativní opatření: uživatelé mohou nahlásit obsah, u něhož mají podezření na porušení pravidel; administrátorský tým může publikace skrýt z veřejného zobrazení (při zachování technické rezervace, kde to připadá v úvahu), vyčistit nebo vrátit pixely či oblasti v kolaborativních prostorech, trvale odstranit obsah nebo pozastavit účty a v odůvodněných případech vyrozumět držitele e-mailem.",
+        "Postupné blokace a preventivní omezení: při opakovaném zamítnutí moderací, hromadění nedokončených platebních rezervací, nadměrném počtu požadavků nebo podezření na automatizaci může Platforma uplatnit postupné dočasné blokace (například na 15 až 60 minut), omezení rychlosti požadavků, odpojení relací v reálném čase nebo trvalé omezení účtu."
+      ],
+      "paragraphs": [
+        "BoardStack nepřetržitě uplatňuje technické, automatizované a administrativní kontroly nad obsahem a úkony prováděnými na Platformě:"
+      ],
+      "title": "6. Technické ověřování, automatizovaná a administrativní moderace"
+    },
+    {
+      "id": "propiedad-intelectual",
+      "items": [
+        "Vlastnictví Platformy: zdrojový kód, enginy pro provoz v reálném čase, rozhraní, designový systém, ochranné známky, loga a základní kompozice či podklady poskytované společností BoardStack náleží výhradně jejímu vlastníkovi nebo poskytovatelům licencí.",
+        "Záruka a licence k uživatelskému obsahu: uživatel zaručuje, že je oprávněným vlastníkem nebo držitelem licence k obrázkům, textům a příspěvkům, které zveřejňuje, a uděluje BoardStack celosvětovou, nevýhradní, bezplatnou a dále sublicencovatelnou licenci k jejich hostování, zpracování, rastrování, ukládání do mezipaměti, zobrazování, přenosu v reálném čase, vytváření náhledů, zahrnutí do snímků či exportů plochy a prezentaci Platformy pro provozní nebo propagační účely po dobu, po kterou je obsah zveřejněn nebo archivován.",
+        "Vyloučení vlastnictví ke kolektivním plochám: pořízení pixelů nebo účast na plochách zakládá pouze omezené právo na digitální zobrazení nebo účast v souladu s těmito Podmínkami, nikoli však vlastnictví k podkladové ploše, vzniklému kolektivnímu dílu, softwaru ani k obsahu třetích stran.",
+        "Externí odkazy: adresy URL umístěné uživateli přesměrovávají na výhradní odpovědnost jejich vydavatele a návštěvníka, který se je rozhodne otevřít; BoardStack externí weby neschvaluje, nekontroluje a neodpovídá za ně."
+      ],
+      "paragraphs": [
+        "Každá strana si ponechává práva duševního vlastnictví, která jí oprávněně náleží."
+      ],
+      "title": "7. Duševní vlastnictví, licence k užívání a externí odkazy"
+    },
+    {
+      "id": "pagos-reembolsos-disputas",
+      "paragraphs": [
+        "Veškeré peněžní platby jsou zpracovávány v amerických dolarech (USD) prostřednictvím služby Stripe. Nákupy placených prostorů a předplatná nebo průkazy BoardStack Pro se v plném rozsahu řídí našimi Zásadami vrácení peněz, zrušení a zpětných zúčtování.",
+        "Zahájení zpětného zúčtování (chargeback) nebo bankovního sporu ohledně potvrzené platby povede k okamžitému preventivnímu skrytí souvisejícího zveřejněného obsahu a pozastavení navázaných výhod Pro; bude-li spor rozhodnut v neprospěch Platformy, budou přidělené souřadnice nebo umístění trvale zrušeny, související soubory v Cloudflare R2 budou odstraněny a BoardStack může účet trvale pozastavit pro zneužívání sporů.",
+        "Uživatel odpovídá za veškeré příslušné daně, bankovní poplatky nebo poplatky za převod měny účtované jeho vydávající finanční institucí."
+      ],
+      "title": "8. Platby, fakturace, vrácení peněz a bankovní spory"
+    },
+    {
+      "id": "disponibilidad-responsabilidad-cambios",
+      "items": [
+        "Dostupnost služby: Platforma je poskytována „tak, jak je“ a „podle dostupnosti“; ačkoli usilujeme o maximální provozní kontinuitu, nezaručujeme nepřetržitý ani bezchybný provoz, přičemž může docházet k servisním oknům, aktualizacím, špičkám zatížení nebo výpadkům externích poskytovatelů cloudu, sítě či plateb.",
+        "Omezení odpovědnosti: v maximálním rozsahu povoleném platným právem nenese BoardStack odpovědnost za nepřímé či následné škody, ušlý zisk, ztrátu návštěvnosti či dat, přepsání pixelů v kolaborativních prostorech třetími stranami ani za škody vyplývající z obsahu či externích webů zveřejněných jinými uživateli; v každém případě je maximální souhrnná odpovědnost BoardStack omezena na celkovou částku skutečně uhrazenou uživatelem společnosti BoardStack během dvanácti (12) měsíců předcházejících události zakládající nárok.",
+        "Odškodnění: uživatel souhlasí s tím, že odškodní BoardStack a zbaví jej odpovědnosti vůči nárokům, škodám, sankcím nebo právním nákladům třetích stran vyplývajícím ze zveřejněného obsahu, porušení práv třetích stran nebo porušení těchto Podmínek.",
+        "Změny: BoardStack může tyto Podmínky aktualizovat zveřejněním nové verze s datem aktualizace na této stránce; další používání po zveřejnění znamená přijetí změn.",
+        "Oddělitelnost a rozhodný jazyk: bude-li některé ustanovení shledáno neplatným nebo nevymahatelným, ostatní ustanovení těchto Podmínek zůstávají v plné platnosti; překlady jsou poskytovány pro pohodlí uživatele a v případě výkladového rozporu má přednost španělská verze v rozsahu povoleném platným právem."
+      ],
+      "paragraphs": [
+        "Nic v těchto Podmínkách nevylučuje ani neomezuje nezcizitelná zákonná práva spotřebitele, která uživateli náleží podle kogentních právních předpisů jeho jurisdikce."
+      ],
+      "title": "9. Dostupnost, odškodnění, omezení odpovědnosti a změny"
+    }
+  ],
+  "subtitle": "Všeobecné podmínky upravující přístup k BoardStack, účast v jeho různých interaktivních digitálních plochách a prostorech, digitální nákupy, členství BoardStack Pro a ochranu Platformy.",
+  "summary": "Registrací, účastí na interaktivních plochách, zveřejněním obsahu nebo provedením platby na BoardStack přijímáte naše technická pravidla, podmínky spravedlivého užívání, automatizovanou a administrativní moderaci, zpracování plateb přes Stripe a podmínky duševního vlastnictví.",
+  "title": "Smluvní podmínky služby",
+  "version": "v3.0 · Platné"
+}

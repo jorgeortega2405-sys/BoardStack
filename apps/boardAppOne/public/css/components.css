@@ -54,6 +54,11 @@ html.is-auth-view [data-ref="main-wrapper"] {
   display: none !important;
 }
 
+html.is-auth-view .component-layout {
+  padding: 0;
+  overflow-y: auto;
+}
+
 html.has-user-session [data-ref="rail-item-login"],
 html.has-user-session [data-ref="rail-item-settings"] {
   display: none !important;

@@ -20,7 +20,7 @@
         {
           "id": "file-requirements-and-limits",
           "question": "¿Qué requisitos técnicos y límites aplican al subir una imagen?",
-          "answer": "Se admiten únicamente archivos PNG y SVG con un peso máximo de 5 MB y hasta un límite de 100,000 píxeles por colocación. Por requisitos mínimos de procesamiento de Stripe, el monto mínimo por transacción es de $0.50 USD. Todo archivo es validado mediante inspección de cabeceras binarias (magic bytes) y sanitización contra código o etiquetas peligrosas en SVG antes de almacenarse de forma segura en infraestructura compatible con AWS S3."
+          "answer": "Se admiten únicamente archivos PNG y SVG con un peso máximo de 5 MB y hasta un límite de 100,000 píxeles por colocación. Por requisitos mínimos de procesamiento de Stripe, el monto mínimo por transacción es de $0.50 USD. Todo archivo es validado mediante inspección de cabeceras binarias (magic bytes) y sanitización contra código o etiquetas peligrosas en SVG antes de almacenarse de forma segura en Cloudflare R2."
         },
         {
           "id": "temporary-reservation-checkout",
@@ -103,7 +103,7 @@
         {
           "id": "file-storage-location",
           "question": "¿Dónde se almacenan las imágenes de perfil y los diseños subidos?",
-          "answer": "Tanto los avatares de usuario como los logotipos y diseños publicados en los lienzos se almacenan exclusivamente en buckets compatibles con AWS S3 tras superar controles de sanitización de archivos, sin escribir archivos subidos por usuarios en el disco local del servidor."
+          "answer": "Tanto los avatares de usuario como los logotipos y diseños publicados en los lienzos se almacenan exclusivamente en Cloudflare R2 tras superar controles de sanitización de archivos, sin escribir archivos subidos por usuarios en el disco local del servidor."
         },
         {
           "id": "privacy-rights-requests",

@@ -21,7 +21,7 @@
       "items": [
         "Suscripciones recurrentes BoardStack Pro: puedes cancelar la renovación automática en cualquier momento desde Configuración → Facturación. La cancelación detiene futuros cobros periódicos, pero no genera reembolso ni crédito prorrateado por los días restantes del ciclo mensual o anual ya facturado; conservarás el acceso Pro hasta la fecha de vencimiento del período pagado.",
         "Pases de pago único (1, 6 o 12 meses): no poseen renovación automática y no son reembolsables una vez activados.",
-        "Eliminación voluntaria de una publicación: borrar manualmente un diseño o mensaje desde Mis publicaciones libera los píxeles ocupados en el lienzo de forma irreversible y elimina el archivo asociado de AWS S3 sin derecho a devolución del importe abonado.",
+        "Eliminación voluntaria de una publicación: borrar manualmente un diseño o mensaje desde Mis publicaciones libera los píxeles ocupados en el lienzo de forma irreversible y elimina el archivo asociado de Cloudflare R2 sin derecho a devolución del importe abonado.",
         "Ocultamiento o eliminación por moderación: la suspensión de visibilidad pública o el retiro definitivo de un logotipo, título o enlace que infrinja los Términos y Condiciones (por contenido prohibido, fraude, phishing o infracción de propiedad intelectual) no da derecho a reembolso."
       ],
       "paragraphs": [
@@ -87,7 +87,7 @@
       "id": "contracargos-disputas",
       "items": [
         "Durante una disputa abierta (charge.dispute.created): la colocación afectada se oculta de forma inmediata del lienzo público y los beneficios de suscripción asociados al cargo disputado quedan suspendidos preventivamente.",
-        "Resolución desfavorable (dispute lost): si la entidad bancaria confirma el contracargo en contra de la Plataforma, se eliminan definitivamente los píxeles reclamados, se revoca el archivo asociado en AWS S3 y BoardStack se reserva el derecho de suspender permanentemente la cuenta por abuso de disputas.",
+        "Resolución desfavorable (dispute lost): si la entidad bancaria confirma el contracargo en contra de la Plataforma, se eliminan definitivamente los píxeles reclamados, se revoca el archivo asociado en Cloudflare R2 y BoardStack se reserva el derecho de suspender permanentemente la cuenta por abuso de disputas.",
         "Resolución favorable (dispute won): si la disputa se resuelve a favor de BoardStack y el diseño no había sido ocultado por moderación administrativa, se restablece su visibilidad."
       ],
       "paragraphs": [

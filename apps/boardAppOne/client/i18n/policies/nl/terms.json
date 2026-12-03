@@ -1,0 +1,173 @@
+{
+  "badge": "Contractueel Kader",
+  "effectiveDate": "3 december 2026",
+  "lastUpdated": "3 december 2026",
+  "sections": [
+    {
+      "id": "objeto-alcance",
+      "paragraphs": [
+        "Deze Gebruiksvoorwaarden (hierna de \"Voorwaarden\") regelen de toegang, registratie, navigatie, interactieve deelname, publicatie van inhoud en het afnemen van digitale functionaliteiten binnen het webplatform BoardStack (hierna het \"Platform\").",
+        "BoardStack biedt gebruikers diverse interactieve digitale canvassen en ruimtes in meerdere gratis en betaalde modaliteiten (waarbij, afhankelijk van elke configuratie, afbeeldingen of ontwerpen kunnen worden gepubliceerd, realtime pixels kunnen worden bijgedragen of berichten, teksten, metadata of externe links kunnen worden vastgelegd), evenals hulpmiddelen voor community-interactie (zoals reacties, stemmen en inhoudsmeldingen) en optionele toegang tot geavanceerde functies via het BoardStack Pro-lidmaatschap of tijdelijke passen.",
+        "Voortgezette toegang tot of gebruik van het Platform houdt in dat u deze Voorwaarden, evenals het geldende Privacybeleid, Cookiebeleid, Beveiligingsbeleid en Terugbetalingsbeleid volledig hebt gelezen, begrepen en aanvaard. BoardStack behoudt zich het recht voor canvasmodaliteiten, functionaliteiten of technische parameters toe te voegen, te wijzigen, op te schorten of stop te zetten wanneer dit noodzakelijk is om de stabiliteit, veiligheid of ontwikkeling van de dienst te waarborgen."
+      ],
+      "title": "1. Doel, Reikwijdte en Aanvaarding"
+    },
+    {
+      "id": "cuentas-elegibilidad",
+      "items": [
+        "Handelingsbekwaamheid: alleen meerderjarige natuurlijke personen volgens het toepasselijke recht van hun rechtsgebied, of rechtsgeldig gemachtigde vertegenwoordigers van rechtspersonen, mogen accounts aanmaken, deelnemen aan geauthenticeerde ruimtes of betalingen verrichten.",
+        "Toegangsmethoden: registratie en authenticatie vinden plaats via geverifieerd e-mailadres en wachtwoord of via federatief inloggen met Google OAuth, met optionele ondersteuning voor tweefactorauthenticatie (2FA) via TOTP-codes en herstelcodes.",
+        "Multi-accountsessie en verbod op omzeiling: de browser staat toe maximaal drie (3) actieve accounts gelijktijdig te koppelen om daartussen te schakelen; het is echter ten strengste verboden meerdere accounts aan te maken of te gebruiken om quota, oplaadtijden, tijdelijke blokkades, moderatiebeperkingen, stemintegriteit of schorsingen te omzeilen.",
+        "Verantwoordelijkheid voor inloggegevens: de accounthouder is uitsluitend verantwoordelijk voor het veilig bewaren van zijn wachtwoord, 2FA-authenticatieapparaten en herstelcodes, evenals voor alle activiteiten die vanuit zijn sessie worden uitgevoerd.",
+        "Opschorting of beëindiging van account: BoardStack kan accounts beperken, opschorten of beëindigen bij schending van deze Voorwaarden, technisch misbruik, fraude, onrechtmatige betalingsgeschillen of juridische dan wel veiligheidsrisico's."
+      ],
+      "paragraphs": [
+        "Om inhoud te publiceren, deel te nemen aan interactieve ruimtes die authenticatie vereisen, te stemmen, betaalde ruimtes te verwerven of BoardStack Pro-abonnementen af te sluiten, is een actief en geverifieerd Platformaccount vereist."
+      ],
+      "title": "2. Registratie, Gebruikersaccounts en Toegangsbeveiliging"
+    },
+    {
+      "id": "espacios-y-participacion",
+      "callout": {
+        "body": "Bij betaalde modaliteiten blijft de tijdelijke reservering die tijdens het afrekenen wordt aangemaakt tien (10) minuten geldig; wordt de betaling niet binnen die termijn bevestigd of bevestigt een andere gebruiker vooraf een van de geselecteerde coördinaten, dan kan de transactie worden geannuleerd of automatisch worden terugbetaald indien de afschrijving al is verwerkt. Synchronisatie in live samenwerkingsruimtes werkt op basis van redelijke technische beschikbaarheid (best-effort), zonder garantie op blijvendheid of onveranderlijkheid van afzonderlijke bijdragen.",
+        "title": "Gelijktijdige Beschikbaarheid en Digitale Aard",
+        "tone": "info"
+      },
+      "items": [
+        "Betaalde ruimtes en toegewezen plaatsingen: wanneer een canvas ruimteverwerving aanbiedt — hetzij voor afbeeldingen in PNG- of SVG-formaat (tot 5 MB en maximaal 100.000 bezette pixels per plaatsing), individuele coördinaten of publicaties met tekst en optionele metadata (titel, auteursnaam, land- of regio-aanduiding, anonimiteitsvoorkeur of geldige HTTP/HTTPS-bestemmings-URL) — wordt het bedrag berekend volgens het geldende tarief per pixel van het gekozen canvas, onder voorbehoud van het minimale verwerkbare Stripe-bedrag van $0.50 USD, waarbij de ruimte pas wordt toegewezen zodra de betaling als succeeded is bevestigd.",
+        "Open of realtime samenwerkingsruimtes: wanneer een canvas gratis of live collaboratieve deelname toestaat, wordt de inbreng van de gebruiker beheerst door het geconfigureerde kleurenpalet, de actiequota per account en de door de server afgedwongen oplaadintervallen. Bijdragen in deze ruimtes zijn niet-exclusief, verlenen geen eigendom of garantie op behoud en kunnen te allen tijde door andere deelnemers of beheerders worden overschreven, gewijzigd of gewist.",
+        "Technische en inhoudelijke limieten: ondersteunde formaten, maximale tekst- of berichtlengte, batchgroottes van pixels en oplaadsnelheid zijn afhankelijk van de configuratie van het betreffende canvas en het geldende accountniveau (standaard of BoardStack Pro).",
+        "Sluiten, bevriezen, resetten of archiveren van canvassen: beheerders kunnen elk canvas op elk moment sluiten, bevriezen, resetten, archiveren of uitschakelen voor nieuwe bijdragen of aankopen; gesloten canvassen accepteren geen nieuwe plaatsingen of bewerkingen, terwijl bestaande geldige betaalde plaatsingen zichtbaar blijven zolang het canvas actief blijft, behoudens moderatie, onderhoud of wettelijke naleving.",
+        "Vrijwillige verwijdering: in modaliteiten die beheer vanuit \"Mijn publicaties\" ondersteunen, kan de gebruiker zijn eigen betaalde publicaties verwijderen; deze handeling is onomkeerbaar, maakt de bezette coördinaten vrij, verwijdert eventuele bijbehorende bestanden uit Cloudflare R2 en geeft geen recht op terugbetaling of tegoed."
+      ],
+      "paragraphs": [
+        "BoardStack biedt interactieve digitale ruimtes met uiteenlopende technische regels, toegangsmodellen, persistentiekenmerken en deelnamemechanismen, overeenkomstig de configuratie die in de interface van elk canvas zichtbaar is vóór interactie of betalingsbevestiging."
+      ],
+      "title": "3. Gebruik van Interactieve Canvassen, Publicaties en Deelnamemodaliteiten"
+    },
+    {
+      "id": "suscripcion-pro",
+      "items": [
+        "Terugkerende abonnementen: maandelijks abonnement van $9.99 USD per maand of jaarlijks abonnement overeenkomend met $7.99 USD per maand, jaarlijks gefactureerd in één betaling van $95.88 USD.",
+        "Eenmalige passen: tijdelijke toegang zonder automatische verlenging voor 1 maand ($9.99 USD), 6 maanden ($49.99 USD) of 12 maanden ($89.99 USD).",
+        "Inbegrepen Platformvoordelen: toegang tot geavanceerde realtime statistieken (hover-weergaven, klikken en doorverwijzingen) en PDF-export van analyserapporten; achteraf bewerken van toegestane metadata (titel, bestemmings-URL, bericht of naamsvermelding bij zichtbare publicaties); uitgebreide tekencapaciteit voor tekstpublicaties (tot 2.500 tekens tegenover 500 bij standaardaccounts); en vergrote batchcapaciteit met snellere oplaadintervallen in realtime samenwerkingsruimtes (tot 15 pixels per 15 seconden tegenover 5 pixels per 45 seconden bij standaardaccounts).",
+        "Continuïteit, opzegging en aanpassingen: Pro-voordelen blijven uitsluitend actief zolang het lidmaatschap geldig is; terugkerende abonnementen kunnen op elk moment worden opgezegd via Instellingen → Facturering met behoud van toegang tot het einde van de betaalde periode, en BoardStack kan toekomstige tarieven of functies met een redelijke voorafgaande kennisgeving aanpassen."
+      ],
+      "paragraphs": [
+        "BoardStack Pro is een optioneel betaald lidmaatschap dat via Stripe wordt verwerkt in Amerikaanse dollars (USD)."
+      ],
+      "table": {
+        "headers": [
+          "BoardStack Pro-plan",
+          "Type betaling",
+          "Bedrag (USD)",
+          "Verlenging"
+        ],
+        "rows": [
+          [
+            "Pro Maandelijks",
+            "Terugkerend abonnement",
+            "$9.99 / maand",
+            "Automatisch elke maand"
+          ],
+          [
+            "Pro Jaarlijks",
+            "Terugkerend abonnement",
+            "$95.88 / jaar ($7.99/maand)",
+            "Automatisch elk jaar"
+          ],
+          [
+            "Pas 1 Maand",
+            "Eenmalige betaling",
+            "$9.99",
+            "Geen automatische verlenging"
+          ],
+          [
+            "Pas 6 Maanden",
+            "Eenmalige betaling",
+            "$49.99",
+            "Geen automatische verlenging"
+          ],
+          [
+            "Pas 12 Maanden",
+            "Eenmalige betaling",
+            "$89.99",
+            "Geen automatische verlenging"
+          ]
+        ]
+      },
+      "title": "4. BoardStack Pro-abonnement en Passen"
+    },
+    {
+      "id": "conducta-integridad-seguridad",
+      "items": [
+        "Verboden inhoud: het is ten strengste verboden om seksueel expliciet of pornografisch materiaal, seksueel misbruik of uitbuiting van minderjarigen (CSAM), haatzaaiende uitlatingen, intimidatie, doxxing, verheerlijking van geweld of extremistische symboliek, promotie van illegale drugs of zelfbeschadiging, fraude, phishinglinks, malware, ingesloten scripts, identiteitsfraude of inbreuk op merken, auteursrechten of privacy van derden te publiceren of te verzenden via afbeeldingen, pixelbijdragen, teksten, titels, naamsvermeldingen of links.",
+        "Verbod op automatisering en technisch misbruik: het gebruik van bots, scripts, macro's, geautomatiseerde clients voor pixelplaatsing, geautomatiseerde scraping, overbelasting van WebSocket-verbindingen, denial-of-service-aanvallen of reverse-engineering om quota, oplaadtimers, rate limits, Cloudflare Turnstile-controles of beveiligingsmaatregelen te omzeilen is verboden.",
+        "Community-integriteit: het is verboden om stemmen of reacties te manipuleren, kwaadwillende of te kwader trouw ingediende meldingen te versturen, zich voor te doen als personen of merken, of gecoördineerd vandalisme te organiseren om ruimtes te beschadigen of verboden inhoud weer te geven.",
+        "Omzeiling van limieten of sancties: het is verboden meerdere accounts, proxy's of technische identificatoren aan te maken of te roteren om wachttijden, quota, verkeerslimieten of geldende schorsingen te ontduiken."
+      ],
+      "paragraphs": [
+        "Om de technische stabiliteit, het eerlijke gebruik en de rechtszekerheid van de community en bezoekers te beschermen, dient elke gebruiker het Platform rechtmatig en te goeder trouw te gebruiken."
+      ],
+      "title": "5. Gedragsregels, Technische Integriteit en Verboden Gebruik"
+    },
+    {
+      "id": "moderacion-cumplimiento",
+      "callout": {
+        "body": "De gebruiker draagt de volledige juridische verantwoordelijkheid voor de afbeeldingen, pixels, teksten, naamsvermeldingen en externe links die hij publiceert of verzendt. BoardStack mag inbreukmakende inhoud zonder terugbetalingsplicht verbergen, wissen of definitief verwijderen en voldoen aan wettelijke bevelen van bevoegde autoriteiten.",
+        "title": "Moderatiebevoegdheid en Geen Terugbetaling bij Overtreding",
+        "tone": "warning"
+      },
+      "items": [
+        "Voorafgaande sanering en opslag in Cloudflare R2: elk verzonden afbeeldingsbestand ondergaat strikte validatie van binaire headers (magic bytes) en sanering tegen uitvoerbare payloads of kwaadaardige scripts voordat het wordt opgeslagen in Cloudflare R2.",
+        "Geautomatiseerde beoordeling: afbeeldingen, gerasterde ontwerpen, teksten, berichten, titels, auteursnamen en bestemmings-URL's kunnen automatisch worden gecontroleerd door beveiligingsfilters en AI-modellen (waaronder Google Gemini), zowel bij eerste publicatie als bij latere bewerkingen.",
+        "Meldingen uit de community en administratieve maatregelen: gebruikers kunnen vermoedelijk inbreukmakende inhoud melden; beheerders kunnen publicaties verbergen voor openbare weergave (met behoud van de technische reservering waar van toepassing), pixels of gebieden in samenwerkingsruimtes wissen of terugdraaien, inhoud permanent verwijderen of accounts opschorten, waarbij de accounthouder indien passend per e-mail wordt geïnformeerd.",
+        "Progressieve blokkades en preventieve beperkingen: bij herhaalde afwijzingen door moderatie, opeenstapeling van afgebroken betalingsreserveringen, overmatige verzoeken of vermoeden van automatisering kan het Platform progressieve tijdelijke blokkades (bijvoorbeeld 15 tot 60 minuten), snelheidsbeperkingen, verbreking van realtime sessies of definitieve accountbeperking toepassen."
+      ],
+      "paragraphs": [
+        "BoardStack past doorlopend technische, geautomatiseerde en administratieve controles toe op de inhoud en handelingen die op het Platform plaatsvinden:"
+      ],
+      "title": "6. Technische Validatie, Geautomatiseerde en Administratieve Moderatie"
+    },
+    {
+      "id": "propiedad-intelectual",
+      "items": [
+        "Eigendom van het Platform: de broncode, realtime engines, interfaces, het ontwerpsysteem, merken, logo's en door BoardStack geleverde basiscomposities of activa behoren uitsluitend toe aan de eigenaar of diens licentiegevers.",
+        "Garantie en licentie op gebruikersinhoud: de gebruiker garandeert dat hij rechtmatige eigenaar of licentiehouder is van de afbeeldingen, teksten en bijdragen die hij publiceert, en verleent BoardStack een wereldwijde, niet-exclusieve, kosteloze en sublicentieerbare licentie om de inhoud te hosten, verwerken, rasteren, cachen, weer te geven, in realtime uit te zenden, voorvertoningen te genereren, op te nemen in canvasopnames of -exports en het Platform voor operationele of promotionele doeleinden te tonen zolang de inhoud gepubliceerd of gearchiveerd blijft.",
+        "Geen eigendom op collectieve canvassen: het kopen van pixels of deelnemen aan canvassen verleent uitsluitend een beperkt digitaal weergave- of deelnamerecht overeenkomstig deze Voorwaarden, nooit eigendom op het onderliggende canvas, het resulterende collectieve werk, de software of inhoud van derden.",
+        "Externe links: door gebruikers geplaatste URL's leiden door onder uitsluitende verantwoordelijkheid van de plaatser en de bezoeker die ze opent; BoardStack onderschrijft, controleert en aanvaardt geen aansprakelijkheid voor externe websites."
+      ],
+      "paragraphs": [
+        "Iedere partij behoudt de intellectuele eigendomsrechten die haar rechtmatig toekomen."
+      ],
+      "title": "7. Intellectuele Eigendom, Gebruikslicentie en Externe Links"
+    },
+    {
+      "id": "pagos-reembolsos-disputas",
+      "paragraphs": [
+        "Alle geldelijke betalingen worden in Amerikaanse dollars (USD) verwerkt via Stripe. Aankopen van betaalde ruimtes en BoardStack Pro-abonnementen of -passen worden volledig beheerst door ons Beleid inzake Terugbetalingen, Annuleringen en Terugboekingen.",
+        "Het openen van een terugboeking (chargeback) of bankgeschil over een bevestigde betaling leidt tot onmiddellijke preventieve verberging van de bijbehorende gepubliceerde inhoud en opschorting van gekoppelde Pro-voordelen; indien het geschil ten nadele van het Platform wordt beslist, worden de toegewezen coördinaten of plaatsingen definitief ingetrokken, worden bijbehorende bestanden in Cloudflare R2 verwijderd en kan BoardStack het account permanent opschorten wegens misbruik van geschillen.",
+        "De gebruiker is verantwoordelijk voor eventuele toepasselijke belastingen, bankkosten of valutawisselkosten die door zijn uitgevende financiële instelling in rekening worden gebracht."
+      ],
+      "title": "8. Betalingen, Facturering, Terugbetalingen en Bankgeschillen"
+    },
+    {
+      "id": "disponibilidad-responsabilidad-cambios",
+      "items": [
+        "Beschikbaarheid van de dienst: het Platform wordt aangeboden \"zoals het is\" en \"voor zover beschikbaar\"; hoewel wij streven naar maximale operationele continuïteit, garanderen wij geen ononderbroken of foutloze werking, aangezien onderhoudsvensters, updates, belastingpieken of storingen bij externe cloud-, netwerk- of betalingsproviders kunnen optreden.",
+        "Beperking van aansprakelijkheid: voor zover maximaal toegestaan door het toepasselijke recht is BoardStack niet aansprakelijk voor indirecte schade of gevolgschade, gederfde winst, verlies van verkeer of gegevens, overschrijving van pixels in samenwerkingsruimtes door derden of schade voortvloeiend uit inhoud of externe websites die door andere gebruikers zijn gepubliceerd; in alle gevallen blijft de maximale totale aansprakelijkheid van BoardStack beperkt tot het totale bedrag dat de gebruiker daadwerkelijk aan BoardStack heeft betaald in de twaalf (12) maanden voorafgaand aan de gebeurtenis die tot de vordering leidt.",
+        "Vrijwaring: de gebruiker stemt ermee in BoardStack te vrijwaren en schadeloos te stellen tegen aanspraken, schade, boetes of juridische kosten van derden die voortvloeien uit de door hem gepubliceerde inhoud, inbreuk op rechten van derden of schending van deze Voorwaarden.",
+        "Wijzigingen: BoardStack kan deze Voorwaarden bijwerken door de nieuwe versie met de bijwerkingsdatum op deze pagina te publiceren; voortgezet gebruik na publicatie houdt aanvaarding van de wijzigingen in.",
+        "Scheidbaarheid en prevalerende taal: indien enige bepaling ongeldig of niet-afdwingbaar wordt geacht, blijven de overige bepalingen van deze Voorwaarden volledig van kracht; vertalingen worden aangeboden voor het gemak van de gebruiker en bij interpretatieverschillen prevaleert de Spaanse versie voor zover toegestaan door het toepasselijke recht."
+      ],
+      "paragraphs": [
+        "Niets in deze Voorwaarden sluit onvervreemdbare wettelijke consumentenrechten uit of beperkt deze die de gebruiker toekomen krachtens dwingend recht in zijn rechtsgebied."
+      ],
+      "title": "9. Beschikbaarheid, Vrijwaring, Aansprakelijkheidsbeperking en Wijzigingen"
+    }
+  ],
+  "subtitle": "Algemene voorwaarden die de toegang tot BoardStack, de deelname aan de verschillende interactieve digitale canvassen en ruimtes, digitale aankopen, het BoardStack Pro-lidmaatschap en de bescherming van het Platform regelen.",
+  "summary": "Door u te registreren, deel te nemen aan interactieve canvassen, inhoud te publiceren of een betaling te doen op BoardStack aanvaardt u onze technische regels, voorwaarden voor eerlijk gebruik, geautomatiseerde en administratieve moderatie, betalingsverwerking via Stripe en voorwaarden inzake intellectuele eigendom.",
+  "title": "Algemene Voorwaarden",
+  "version": "v3.0 · Van kracht"
+}

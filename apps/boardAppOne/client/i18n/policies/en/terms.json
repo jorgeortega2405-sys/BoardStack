@@ -1,0 +1,173 @@
+{
+  "badge": "Contractual Framework",
+  "effectiveDate": "December 3, 2026",
+  "lastUpdated": "December 3, 2026",
+  "sections": [
+    {
+      "id": "objeto-alcance",
+      "paragraphs": [
+        "These Terms and Conditions of Service (hereinafter, the \"Terms\") govern access, registration, browsing, interactive participation, content publication, and digital contracting within the BoardStack web platform (hereinafter, the \"Platform\").",
+        "BoardStack provides users with diverse interactive digital canvases and spaces across multiple free and paid modalities (allowing, depending on each configuration, the publication of images or designs, real-time pixel contributions, or the submission of messages, text, metadata, or external links), as well as community interaction tools (such as reactions, votes, and content reporting) and optional access to advanced features through the BoardStack Pro membership or temporary passes.",
+        "Continued access to or use of the Platform constitutes full reading, understanding, and acceptance of these Terms, as well as the current Privacy Policy, Cookie Policy, Security Policy, and Refunds Policy. BoardStack reserves the right to introduce, modify, suspend, or discontinue canvas modalities, features, or technical parameters whenever necessary to preserve the stability, security, or evolution of the service."
+      ],
+      "title": "1. Purpose, Scope, and Acceptance"
+    },
+    {
+      "id": "cuentas-elegibilidad",
+      "items": [
+        "Legal capacity: only individuals of legal age under the applicable law of their jurisdiction, or duly authorized representatives of legal entities, may create accounts, participate in authenticated spaces, or make payments.",
+        "Access methods: registration and authentication are performed via verified email and password or federated sign-in with Google OAuth, with optional two-factor authentication (2FA) using TOTP codes and backup recovery codes.",
+        "Multi-account session and anti-circumvention: the browser allows keeping up to three (3) active accounts linked simultaneously to switch between them; however, creating or using multiple accounts to evade quotas, recharge timers, cooldowns, moderation restrictions, voting integrity, or suspensions is strictly prohibited.",
+        "Responsibility for credentials: the account holder is solely responsible for safeguarding their password, 2FA authenticator devices, and recovery codes, as well as all activity carried out from their session.",
+        "Account suspension or termination: BoardStack may restrict, suspend, or terminate accounts in the event of breaches of these Terms, technical abuse, fraud, abusive payment disputes, or legal or security risks."
+      ],
+      "paragraphs": [
+        "An active and verified Platform account is required to publish content, participate in interactive spaces requiring authentication, cast votes, acquire paid spaces, or subscribe to BoardStack Pro plans."
+      ],
+      "title": "2. Registration, User Accounts, and Access Security"
+    },
+    {
+      "id": "espacios-y-participacion",
+      "callout": {
+        "body": "For paid modalities, the temporary reservation created during checkout remains valid for ten (10) minutes; if payment is not confirmed within that timeframe or another user confirms any of the selected coordinates beforehand, the transaction may be canceled or automatically refunded if the charge has already been processed. Meanwhile, synchronization in live collaborative spaces operates on a reasonable best-effort technical basis without guaranteeing persistence or immutability of individual strokes.",
+        "title": "Concurrent Availability and Digital Nature",
+        "tone": "info"
+      },
+      "items": [
+        "Paid spaces and dedicated placements: where a canvas enables space acquisition—whether for PNG or SVG graphics (up to 5 MB and up to 100,000 occupied pixels per placement), individual coordinates, or publications accompanied by text and optional metadata (title, author attribution, country or region indicator, anonymity preference, or a valid HTTP/HTTPS destination URL)—the amount is calculated based on the selected canvas's active per-pixel rate, subject to Stripe's minimum processable charge of $0.50 USD, with the space assigned only once payment is confirmed in succeeded status.",
+        "Open or real-time collaborative spaces: where a canvas allows free or live collaborative participation, user actions are governed by the configured color palette, per-account action quotas, and server-enforced recharge intervals. Contributions in these spaces are non-exclusive, confer no ownership or permanence guarantee, and may be overwritten, modified, or cleared at any time by other participants or administrators.",
+        "Technical and content limits: supported file formats, maximum text or message lengths, pixel batch sizes, and recharge speeds depend on the configuration of the relevant canvas and the active account tier (standard or BoardStack Pro).",
+        "Closing, freezing, resetting, or archiving canvases: administrators may close, freeze, reset, archive, or disable any canvas at any time for new contributions or purchases; closed canvases accept no new placements or edits, while existing valid paid placements remain displayed for as long as the canvas remains active, subject to moderation, maintenance, or legal compliance.",
+        "Voluntary deletion: in modalities supporting management from \"My publications\", users may delete their own paid publications; this action is irreversible, frees the occupied coordinates, removes associated files from Cloudflare R2 where applicable, and grants no refund or credit."
+      ],
+      "paragraphs": [
+        "BoardStack hosts interactive digital spaces with different technical rules, access models, persistence characteristics, and participation mechanics, according to the configuration displayed in each canvas interface prior to interacting or confirming a payment."
+      ],
+      "title": "3. Use of Interactive Canvases, Publications, and Participation Modalities"
+    },
+    {
+      "id": "suscripcion-pro",
+      "items": [
+        "Recurring plans: monthly subscription at $9.99 USD per month or annual subscription equivalent to $7.99 USD per month billed annually in a single charge of $95.88 USD.",
+        "One-time passes: temporary access without automatic renewal for 1 month ($9.99 USD), 6 months ($49.99 USD), or 12 months ($89.99 USD).",
+        "Included Platform benefits: access to advanced real-time metrics (hover views, clicks, and redirects) and PDF analytics report exports; post-publication editing of permitted metadata (title, destination URL, message, or attribution on visible publications); expanded character capacity for text publications (up to 2,500 characters compared to 500 on standard accounts); and expanded batch capacity with faster recharge intervals in live collaborative spaces (up to 15 pixels every 15 seconds compared to 5 pixels every 45 seconds on standard accounts).",
+        "Continuity, cancellation, and adjustments: Pro benefits remain active only while the membership is valid; recurring subscriptions may be canceled at any time under Settings → Billing while retaining access through the end of the paid period, and BoardStack may adjust future pricing or features with reasonable prior notice."
+      ],
+      "paragraphs": [
+        "BoardStack Pro is an optional paid membership processed via Stripe in United States dollars (USD)."
+      ],
+      "table": {
+        "headers": [
+          "BoardStack Pro Plan",
+          "Billing Type",
+          "Amount (USD)",
+          "Renewal"
+        ],
+        "rows": [
+          [
+            "Pro Monthly",
+            "Recurring subscription",
+            "$9.99 / month",
+            "Automatic each month"
+          ],
+          [
+            "Pro Annual",
+            "Recurring subscription",
+            "$95.88 / year ($7.99/month)",
+            "Automatic each year"
+          ],
+          [
+            "1-Month Pass",
+            "One-time payment",
+            "$9.99",
+            "No automatic renewal"
+          ],
+          [
+            "6-Month Pass",
+            "One-time payment",
+            "$49.99",
+            "No automatic renewal"
+          ],
+          [
+            "12-Month Pass",
+            "One-time payment",
+            "$89.99",
+            "No automatic renewal"
+          ]
+        ]
+      },
+      "title": "4. BoardStack Pro Subscription and Passes"
+    },
+    {
+      "id": "conducta-integridad-seguridad",
+      "items": [
+        "Prohibited content: it is strictly forbidden to publish or transmit sexually explicit or pornographic material, child sexual abuse or exploitation (CSAM), hate speech, harassment, doxxing, promotion of violence or extremist symbology, promotion of illegal drugs or self-harm, fraud, phishing links, malware, embedded scripts, identity impersonation, or infringement of third-party trademarks, copyrights, or privacy rights—whether through images, pixel strokes, text, titles, attributions, or links.",
+        "Prohibition of automation and technical abuse: the use of bots, scripts, macros, automated pixel-placement clients, automated scraping, WebSocket connection flooding, denial-of-service attacks, or reverse engineering intended to bypass quotas, recharge timers, rate limits, Cloudflare Turnstile checks, or security controls is prohibited.",
+        "Community integrity: manipulating votes or reactions, submitting malicious or bad-faith reports, impersonating individuals or brands, or organizing coordinated vandalism aimed at degrading spaces or displaying prohibited content is forbidden.",
+        "Evasion of limits or sanctions: creating or rotating multiple accounts, proxies, or technical identifiers to bypass cooldowns, quotas, traffic limits, or active suspensions is prohibited."
+      ],
+      "paragraphs": [
+        "To protect technical stability, fairness of use, and the legal safety of the community and visitors, every user must use the Platform lawfully and in good faith."
+      ],
+      "title": "5. Rules of Conduct, Technical Integrity, and Prohibited Use"
+    },
+    {
+      "id": "moderacion-cumplimiento",
+      "callout": {
+        "body": "The user assumes full legal responsibility for all images, pixels, text, attributions, and external links they publish or transmit. BoardStack may hide, clear, or permanently delete any infringing content or comply with legal orders from competent authorities without any obligation to issue a refund.",
+        "title": "Moderation Authority and No Refund for Violations",
+        "tone": "warning"
+      },
+      "items": [
+        "Pre-upload sanitization and Cloudflare R2 storage: every submitted image file undergoes strict binary header validation (magic bytes) and sanitization against executable payloads or malicious scripts before being stored in Cloudflare R2.",
+        "Automated review: images, rasterized graphics, texts, messages, titles, author names, and destination URLs may be automatically screened via security filters and artificial intelligence models (including Google Gemini) both upon initial publication and upon subsequent edits.",
+        "Community reports and administrative actions: users may report potentially infringing content; administrators may hide publications from public view (retaining the technical reservation where applicable), clear or revert pixels or areas in collaborative spaces, permanently delete content, or suspend accounts, notifying the account holder by email when appropriate.",
+        "Progressive cooldowns and preventive restrictions: repeated moderation rejections, accumulated abandoned payment reservations, excessive requests, or suspected automation may result in progressive temporary blocks (for example, 15 to 60 minutes), rate limiting, disconnection from real-time sessions, or permanent account restriction."
+      ],
+      "paragraphs": [
+        "BoardStack applies continuous technical, automated, and administrative controls over content and actions performed on the Platform:"
+      ],
+      "title": "6. Technical Validation, Automated and Administrative Moderation"
+    },
+    {
+      "id": "propiedad-intelectual",
+      "items": [
+        "Platform ownership: the source code, real-time engines, interfaces, design system, trademarks, logos, and base compositions or assets provided by BoardStack belong exclusively to its owner or licensors.",
+        "User content warranty and license: the user warrants that they own or hold legitimate authorization over all images, texts, and contributions they publish, and grants BoardStack a worldwide, non-exclusive, royalty-free, sublicensable license to host, process, rasterize, cache, display, broadcast in real time, generate previews, include in canvas captures or exports, and showcase the Platform for operational or promotional purposes while the content remains published or archived.",
+        "No ownership over collective canvases: purchasing pixels or participating in canvases grants only a limited digital display or participation right under these Terms, never ownership of the underlying canvas, resulting collective work, software, or third-party content.",
+        "External links: URLs placed by users redirect under the sole responsibility of their publisher and any visitor who chooses to open them; BoardStack does not endorse, control, or assume liability for external sites."
+      ],
+      "paragraphs": [
+        "Each party retains the intellectual property rights that legitimately belong to it."
+      ],
+      "title": "7. Intellectual Property, Usage License, and External Links"
+    },
+    {
+      "id": "pagos-reembolsos-disputas",
+      "paragraphs": [
+        "All monetary charges are processed in United States dollars (USD) via Stripe. Purchases of paid spaces and BoardStack Pro subscriptions or passes are governed in full by our Refunds, Cancellations, and Chargebacks Policy.",
+        "Opening a chargeback or bank dispute over a confirmed payment will trigger immediate preventive hiding of the associated published content and suspension of any linked Pro benefits; if the dispute is resolved against the Platform, the assigned coordinates or placements will be permanently revoked, associated files in Cloudflare R2 will be deleted, and BoardStack may permanently suspend the account for dispute abuse.",
+        "The user is responsible for any applicable taxes, bank fees, or currency conversion charges applied by their issuing financial institution."
+      ],
+      "title": "8. Payments, Billing, Refunds, and Bank Disputes"
+    },
+    {
+      "id": "disponibilidad-responsabilidad-cambios",
+      "items": [
+        "Service availability: the Platform is provided \"as is\" and \"as available\"; while we strive for maximum operational continuity, we do not guarantee uninterrupted or error-free operation, and maintenance windows, updates, load spikes, or outages of third-party cloud, network, or payment providers may occur.",
+        "Limitation of liability: to the maximum extent permitted by applicable law, BoardStack shall not be liable for indirect or consequential damages, loss of profits, loss of traffic or data, overwriting of pixels in collaborative spaces by third parties, or damages arising from content or external sites published by other users; in all cases, BoardStack's maximum aggregate liability shall be limited to the total amount effectively paid by the user to BoardStack during the twelve (12) months preceding the event giving rise to the claim.",
+        "Indemnity: the user agrees to indemnify and hold BoardStack harmless from third-party claims, damages, penalties, or legal costs arising from the content they publish, infringement of third-party rights, or breach of these Terms.",
+        "Modifications: BoardStack may update these Terms by publishing the revised version with its update date on this page; continued use after publication constitutes acceptance of the changes.",
+        "Severability and prevailing language: if any provision is held invalid or unenforceable, the remainder of these Terms shall remain in full force and effect; translations are provided for user convenience, and in the event of an interpretive discrepancy, the Spanish version shall prevail to the extent permitted by applicable law."
+      ],
+      "paragraphs": [
+        "Nothing in these Terms excludes or limits non-waivable statutory consumer rights granted to the user under mandatory legislation in their jurisdiction."
+      ],
+      "title": "9. Availability, Indemnity, Limitation of Liability, and Amendments"
+    }
+  ],
+  "subtitle": "General terms governing access to BoardStack, participation in its various interactive digital canvases and spaces, digital purchases, BoardStack Pro membership, and Platform protection.",
+  "summary": "By registering, participating in interactive canvases, publishing content, or making a payment on BoardStack, you accept our technical rules, fair use conditions, automated and administrative moderation, payment processing via Stripe, and intellectual property terms.",
+  "title": "Terms and Conditions of Service",
+  "version": "v3.0 · Active"
+}
