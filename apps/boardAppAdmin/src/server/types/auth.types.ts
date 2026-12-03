@@ -56,6 +56,7 @@ interface SessionAccount {
   permissions?: string[];
   roles?: string[];
   status?: string;
+  two_factor_enabled?: boolean;
   username: string;
 }
 
@@ -64,6 +65,7 @@ interface MultiAccountSessionPayload {
   activeId: number;
   exp?: number;
   iat?: number;
+  sid?: string;
 }
 
 export type {

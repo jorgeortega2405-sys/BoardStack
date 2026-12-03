@@ -46,15 +46,26 @@ async function getValidatedAdminSession(
   }
 
   const session = getMultiAccountSession(req);
-  if (session && session.iat) {
+  if (session) {
     try {
       const redis = getRedisClient();
-      const revokedAt = await redis.get(`user:session_revoked:${sessionUser.id}`);
-      if (revokedAt && session.iat < Number(revokedAt)) {
-        if (res) {
-          clearSessionCookie(res);
+      if (session.iat) {
+        const revokedAt = await redis.get(`user:session_revoked:${sessionUser.id}`);
+        if (revokedAt && session.iat < Number(revokedAt)) {
+          if (res) {
+            clearSessionCookie(res);
+          }
+          return null;
         }
-        return null;
+      }
+      if (session.sid) {
+        const sidRevoked = await redis.get(`admin:session_revoked:${sessionUser.id}:${session.sid}`);
+        if (sidRevoked) {
+          if (res) {
+            clearSessionCookie(res);
+          }
+          return null;
+        }
       }
     } catch {}
   }
@@ -85,6 +96,7 @@ async function getValidatedAdminSession(
     permissions: primaryPermissions,
     roles: primaryRoles,
     status: dbUser.status,
+    two_factor_enabled: Boolean(dbUser.two_factor_enabled),
     username: dbUser.username,
   };
 

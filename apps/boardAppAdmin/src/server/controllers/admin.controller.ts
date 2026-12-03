@@ -15,6 +15,18 @@ import type { Request, Response } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import { sendError, sendSuccess } from '../utils/response.util.js';
 
+const HIDDEN_ADMIN_APP_CODES = new Set(['board_app_template']);
+
+function buildLastNDaysLabels(daysCount: number): string[] {
+  const labels: string[] = [];
+  const now = new Date();
+  for (let i = daysCount - 1; i >= 0; i--) {
+    const dt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - i));
+    labels.push(dt.toISOString().slice(0, 10));
+  }
+  return labels;
+}
+
 function getAdminSession(req: Request): ValidatedAdminSession {
   return (req as any).adminSession as ValidatedAdminSession;
 }
@@ -27,35 +39,101 @@ async function getAdminContextHandler(req: Request, res: Response): Promise<void
 async function getOverviewHandler(req: Request, res: Response): Promise<void> {
   try {
     const scopeCode = getRequestedScope(req);
+    const days = buildLastNDaysLabels(14);
+
     if (scopeCode === 'global') {
-      const [userStatsRows] = await centralPool.execute<RowDataPacket[]>(
-        `SELECT
-           COUNT(*) AS total_users,
-           SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active_users,
-           SUM(CASE WHEN status = 'suspended' THEN 1 ELSE 0 END) AS suspended_users,
-           SUM(CASE WHEN status = 'disabled' THEN 1 ELSE 0 END) AS disabled_users
-         FROM users`
-      );
-      const [appStatsRows] = await centralPool.execute<RowDataPacket[]>(
-        `SELECT
-           COUNT(*) AS total_apps,
-           SUM(CASE WHEN is_active = TRUE AND is_admin_app = FALSE THEN 1 ELSE 0 END) AS public_apps
-         FROM apps`
-      );
-      const [roleStatsRows] = await centralPool.execute<RowDataPacket[]>(
-        `SELECT
-           (SELECT COUNT(*) FROM roles) AS total_roles,
-           (SELECT COUNT(*) FROM user_roles) AS total_assignments,
-           (SELECT COUNT(*) FROM admin_audit_logs) AS total_audit_events`
-      );
+      const [
+        [userStatsRows],
+        [appStatsRows],
+        [roleStatsRows],
+        [dailyUserRows],
+        [dailyAuditRows],
+        [roleDistRows],
+        [auditActionRows],
+      ] = await Promise.all([
+        centralPool.execute<RowDataPacket[]>(
+          `SELECT
+             COUNT(*) AS total_users,
+             SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active_users,
+             SUM(CASE WHEN status = 'suspended' THEN 1 ELSE 0 END) AS suspended_users,
+             SUM(CASE WHEN status = 'disabled' THEN 1 ELSE 0 END) AS disabled_users
+           FROM users`
+        ),
+        centralPool.execute<RowDataPacket[]>(
+          `SELECT
+             COUNT(*) AS total_apps,
+             SUM(CASE WHEN is_active = TRUE AND is_admin_app = FALSE THEN 1 ELSE 0 END) AS public_apps
+           FROM apps
+           WHERE code <> 'board_app_template'`
+        ),
+        centralPool.execute<RowDataPacket[]>(
+          `SELECT
+             (SELECT COUNT(*) FROM roles) AS total_roles,
+             (SELECT COUNT(*) FROM user_roles) AS total_assignments,
+             (SELECT COUNT(*) FROM admin_audit_logs) AS total_audit_events`
+        ),
+        centralPool.execute<RowDataPacket[]>(
+          `SELECT DATE_FORMAT(created_at, '%Y-%m-%d') AS day, COUNT(*) AS total
+           FROM users
+           WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL 13 DAY)
+           GROUP BY day
+           ORDER BY day ASC`
+        ),
+        centralPool.execute<RowDataPacket[]>(
+          `SELECT DATE_FORMAT(created_at, '%Y-%m-%d') AS day, COUNT(*) AS total
+           FROM admin_audit_logs
+           WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL 13 DAY)
+           GROUP BY day
+           ORDER BY day ASC`
+        ),
+        centralPool.execute<RowDataPacket[]>(
+          `SELECT r.code, r.name, COUNT(DISTINCT ur.user_id) AS user_count
+           FROM user_roles ur
+           INNER JOIN roles r ON r.id = ur.role_id
+           WHERE ur.expires_at IS NULL OR ur.expires_at > CURRENT_TIMESTAMP
+           GROUP BY r.id, r.code, r.name
+           ORDER BY user_count DESC, r.id ASC
+           LIMIT 8`
+        ),
+        centralPool.execute<RowDataPacket[]>(
+          `SELECT action, COUNT(*) AS total
+           FROM admin_audit_logs
+           GROUP BY action
+           ORDER BY total DESC
+           LIMIT 6`
+        ),
+      ]);
 
       const u = userStatsRows[0] || {};
       const a = appStatsRows[0] || {};
       const r = roleStatsRows[0] || {};
+      const usersByDay = new Map(dailyUserRows.map((row) => [String(row.day), Number(row.total || 0)]));
+      const auditByDay = new Map(dailyAuditRows.map((row) => [String(row.day), Number(row.total || 0)]));
 
       sendSuccess(res, {
         overview: {
           activeUsers: Number(u.active_users || 0),
+          charts: {
+            activity14d: {
+              audit: days.map((d) => auditByDay.get(d) || 0),
+              labels: days,
+              users: days.map((d) => usersByDay.get(d) || 0),
+            },
+            auditActions: auditActionRows.map((row) => ({
+              action: String(row.action),
+              total: Number(row.total || 0),
+            })),
+            roleDistribution: roleDistRows.map((row) => ({
+              code: String(row.code),
+              count: Number(row.user_count || 0),
+              name: String(row.name),
+            })),
+            userStatus: {
+              active: Number(u.active_users || 0),
+              disabled: Number(u.disabled_users || 0),
+              suspended: Number(u.suspended_users || 0),
+            },
+          },
           disabledUsers: Number(u.disabled_users || 0),
           publicApps: Number(a.public_apps || 0),
           scope: 'global',
@@ -70,66 +148,110 @@ async function getOverviewHandler(req: Request, res: Response): Promise<void> {
       return;
     }
 
+    if (HIDDEN_ADMIN_APP_CODES.has(scopeCode)) {
+      sendError(res, 'Application not found.', 404);
+      return;
+    }
+
     const app = await getAppByCode(scopeCode);
     if (!app) {
       sendError(res, 'Application not found.', 404);
       return;
     }
 
-    const [memberStatsRows] = await centralPool.execute<RowDataPacket[]>(
-      `SELECT
-         COUNT(*) AS total_users,
-         SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active_users,
-         SUM(CASE WHEN status = 'suspended' THEN 1 ELSE 0 END) AS suspended_users
-       FROM user_apps
-       WHERE app_id = ?`,
-      [app.id]
-    );
-
-    const [roleStatsRows] = await centralPool.execute<RowDataPacket[]>(
-      `SELECT
-         (SELECT COUNT(*) FROM user_roles WHERE app_id = ? OR app_id IS NULL) AS effective_assignments,
-         (SELECT COUNT(*) FROM app_admin_pages WHERE app_id = ? AND is_enabled = TRUE) AS enabled_pages`,
-      [app.id, app.id]
-    );
+    const [
+      [memberStatsRows],
+      [roleStatsRows],
+      [dailyEnrollRows],
+      [dailyAuditRows],
+      [roleDistRows],
+      [auditActionRows],
+    ] = await Promise.all([
+      centralPool.execute<RowDataPacket[]>(
+        `SELECT
+           COUNT(*) AS total_users,
+           SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active_users,
+           SUM(CASE WHEN status = 'suspended' THEN 1 ELSE 0 END) AS suspended_users,
+           SUM(CASE WHEN status = 'revoked' THEN 1 ELSE 0 END) AS revoked_users
+         FROM user_apps
+         WHERE app_id = ?`,
+        [app.id]
+      ),
+      centralPool.execute<RowDataPacket[]>(
+        `SELECT
+           (SELECT COUNT(*) FROM user_roles WHERE app_id = ? OR app_id IS NULL) AS effective_assignments,
+           (SELECT COUNT(*) FROM app_admin_pages WHERE app_id = ? AND is_enabled = TRUE) AS enabled_pages`,
+        [app.id, app.id]
+      ),
+      centralPool.execute<RowDataPacket[]>(
+        `SELECT DATE_FORMAT(created_at, '%Y-%m-%d') AS day, COUNT(*) AS total
+         FROM user_apps
+         WHERE app_id = ? AND created_at >= DATE_SUB(CURDATE(), INTERVAL 13 DAY)
+         GROUP BY day
+         ORDER BY day ASC`,
+        [app.id]
+      ),
+      centralPool.execute<RowDataPacket[]>(
+        `SELECT DATE_FORMAT(created_at, '%Y-%m-%d') AS day, COUNT(*) AS total
+         FROM admin_audit_logs
+         WHERE app_id = ? AND created_at >= DATE_SUB(CURDATE(), INTERVAL 13 DAY)
+         GROUP BY day
+         ORDER BY day ASC`,
+        [app.id]
+      ),
+      centralPool.execute<RowDataPacket[]>(
+        `SELECT r.code, r.name, COUNT(DISTINCT ur.user_id) AS user_count
+         FROM user_roles ur
+         INNER JOIN roles r ON r.id = ur.role_id
+         WHERE (ur.app_id = ? OR ur.app_id IS NULL)
+           AND (ur.expires_at IS NULL OR ur.expires_at > CURRENT_TIMESTAMP)
+         GROUP BY r.id, r.code, r.name
+         ORDER BY user_count DESC, r.id ASC
+         LIMIT 8`,
+        [app.id]
+      ),
+      centralPool.execute<RowDataPacket[]>(
+        `SELECT action, COUNT(*) AS total
+         FROM admin_audit_logs
+         WHERE app_id = ?
+         GROUP BY action
+         ORDER BY total DESC
+         LIMIT 6`,
+        [app.id]
+      ),
+    ]);
 
     const m = memberStatsRows[0] || {};
     const r = roleStatsRows[0] || {};
-
-    let billingMetrics: Record<string, number> | null = null;
-    if (app.code === 'board_app_template') {
-      const [profileRows] = await appTemplatePool.execute<RowDataPacket[]>(
-        `SELECT
-           SUM(CASE WHEN subscription_tier = 'pro' AND subscription_status = 'active' THEN 1 ELSE 0 END) AS pro_users
-         FROM user_app_profiles`
-      );
-      const [subRows] = await appTemplatePool.execute<RowDataPacket[]>(
-        `SELECT
-           SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active_subscriptions,
-           COUNT(*) AS total_subscriptions
-         FROM subscriptions`
-      );
-      const [purchRows] = await appTemplatePool.execute<RowDataPacket[]>(
-        `SELECT
-           COALESCE(SUM(CASE WHEN status = 'completed' THEN amount_total ELSE 0 END), 0) AS total_revenue,
-           COUNT(*) AS total_purchases
-         FROM purchases`
-      );
-
-      billingMetrics = {
-        activeSubscriptions: Number(subRows[0]?.active_subscriptions || 0),
-        proUsers: Number(profileRows[0]?.pro_users || 0),
-        totalPurchases: Number(purchRows[0]?.total_purchases || 0),
-        totalRevenue: Number(purchRows[0]?.total_revenue || 0),
-        totalSubscriptions: Number(subRows[0]?.total_subscriptions || 0),
-      };
-    }
+    const usersByDay = new Map(dailyEnrollRows.map((row) => [String(row.day), Number(row.total || 0)]));
+    const auditByDay = new Map(dailyAuditRows.map((row) => [String(row.day), Number(row.total || 0)]));
 
     sendSuccess(res, {
       overview: {
         activeUsers: Number(m.active_users || 0),
         appName: app.name,
-        billingMetrics,
+        billingMetrics: null,
+        charts: {
+          activity14d: {
+            audit: days.map((d) => auditByDay.get(d) || 0),
+            labels: days,
+            users: days.map((d) => usersByDay.get(d) || 0),
+          },
+          auditActions: auditActionRows.map((row) => ({
+            action: String(row.action),
+            total: Number(row.total || 0),
+          })),
+          roleDistribution: roleDistRows.map((row) => ({
+            code: String(row.code),
+            count: Number(row.user_count || 0),
+            name: String(row.name),
+          })),
+          userStatus: {
+            active: Number(m.active_users || 0),
+            disabled: Number(m.revoked_users || 0),
+            suspended: Number(m.suspended_users || 0),
+          },
+        },
         effectiveAssignments: Number(r.effective_assignments || 0),
         enabledPages: Number(r.enabled_pages || 0),
         scope: app.code,
@@ -151,6 +273,10 @@ async function getUsersHandler(req: Request, res: Response): Promise<void> {
 
     let appId: number | null = null;
     if (scopeCode !== 'global') {
+      if (HIDDEN_ADMIN_APP_CODES.has(scopeCode)) {
+        sendError(res, 'Application not found.', 404);
+        return;
+      }
       const app = await getAppByCode(scopeCode);
       if (!app) {
         sendError(res, 'Application not found.', 404);
@@ -185,8 +311,13 @@ async function getUsersHandler(req: Request, res: Response): Promise<void> {
     }
 
     if (search) {
-      sql += ' AND (LOWER(u.username) LIKE ? OR LOWER(u.email) LIKE ?)';
-      params.push(`%${search}%`, `%${search}%`);
+      if (appId === null) {
+        sql += ' AND (LOWER(u.username) LIKE ? OR LOWER(u.email) LIKE ? OR LOWER(u.status) LIKE ?)';
+        params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+      } else {
+        sql += ' AND (LOWER(u.username) LIKE ? OR LOWER(u.email) LIKE ? OR LOWER(ua.status) LIKE ?)';
+        params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+      }
     }
 
     const hasPagination = req.query.limit !== undefined || req.query.offset !== undefined;
@@ -213,6 +344,7 @@ async function getUsersHandler(req: Request, res: Response): Promise<void> {
          INNER JOIN roles r ON r.id = ur.role_id
          LEFT JOIN apps a ON a.id = ur.app_id
          WHERE ur.user_id IN (${placeholders})
+           AND (a.code IS NULL OR a.code <> 'board_app_template')
            AND (ur.expires_at IS NULL OR ur.expires_at > CURRENT_TIMESTAMP)
          ORDER BY ur.app_id IS NULL DESC, r.id ASC`,
         userIds
@@ -242,6 +374,7 @@ async function getUsersHandler(req: Request, res: Response): Promise<void> {
          FROM user_apps ua
          INNER JOIN apps a ON a.id = ua.app_id
          WHERE ua.user_id IN (${placeholders})
+           AND a.code <> 'board_app_template'
          ORDER BY a.id ASC`,
         userIds
       );
@@ -375,7 +508,7 @@ async function enrollUserAppHandler(req: Request, res: Response): Promise<void> 
     }
 
     const app = await getAppByCode(appCode);
-    if (!app || app.is_admin_app) {
+    if (!app || app.is_admin_app || HIDDEN_ADMIN_APP_CODES.has(app.code)) {
       sendError(res, 'Invalid target application.', 400);
       return;
     }
@@ -467,7 +600,7 @@ async function assignUserRoleHandler(req: Request, res: Response): Promise<void>
     let appId: number | null = null;
     if (scopeCode !== 'global') {
       const app = await getAppByCode(scopeCode);
-      if (!app || app.is_admin_app) {
+      if (!app || app.is_admin_app || HIDDEN_ADMIN_APP_CODES.has(app.code)) {
         sendError(res, 'Invalid target application.', 400);
         return;
       }
@@ -707,6 +840,7 @@ async function getAppsHandler(_req: Request, res: Response): Promise<void> {
       `SELECT a.*,
               (SELECT COUNT(*) FROM user_apps ua WHERE ua.app_id = a.id) AS enrolled_users
        FROM apps a
+       WHERE a.code <> 'board_app_template'
        ORDER BY a.id ASC`
     );
 
@@ -715,6 +849,8 @@ async function getAppsHandler(_req: Request, res: Response): Promise<void> {
               p.sort_order, p.is_enabled, a.code AS app_code, a.name AS app_name
        FROM app_admin_pages p
        LEFT JOIN apps a ON a.id = p.app_id
+       WHERE p.module_key <> 'apps'
+         AND (a.code IS NULL OR a.code <> 'board_app_template')
        ORDER BY p.app_id IS NULL DESC, p.app_id ASC, p.sort_order ASC`
     );
 
@@ -928,8 +1064,13 @@ async function getBillingHandler(req: Request, res: Response): Promise<void> {
 async function getAuditLogsHandler(req: Request, res: Response): Promise<void> {
   try {
     const scopeCode = getRequestedScope(req);
+    const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
     let appId: number | null = null;
     if (scopeCode !== 'global') {
+      if (HIDDEN_ADMIN_APP_CODES.has(scopeCode)) {
+        sendError(res, 'Application not found.', 404);
+        return;
+      }
       const app = await getAppByCode(scopeCode);
       if (!app) {
         sendError(res, 'Application not found.', 404);
@@ -939,6 +1080,7 @@ async function getAuditLogsHandler(req: Request, res: Response): Promise<void> {
     }
 
     const params: any[] = [];
+    const conditions: string[] = [];
     let sql = `SELECT l.id, l.action, l.resource_type, l.resource_id, l.details, l.ip_address, l.created_at,
                       actor.username AS actor_username, actor.email AS actor_email,
                       target.username AS target_username, target.email AS target_email,
@@ -949,8 +1091,20 @@ async function getAuditLogsHandler(req: Request, res: Response): Promise<void> {
                LEFT JOIN apps a ON a.id = l.app_id`;
 
     if (appId !== null) {
-      sql += ' WHERE l.app_id = ?';
+      conditions.push('l.app_id = ?');
       params.push(appId);
+    }
+
+    if (search) {
+      conditions.push(
+        `(LOWER(l.action) LIKE ? OR LOWER(l.resource_type) LIKE ? OR LOWER(COALESCE(actor.username, '')) LIKE ? OR LOWER(COALESCE(actor.email, '')) LIKE ? OR LOWER(COALESCE(target.username, '')) LIKE ? OR LOWER(COALESCE(l.ip_address, '')) LIKE ? OR LOWER(COALESCE(CAST(l.details AS CHAR), '')) LIKE ?)`
+      );
+      const pattern = `%${search}%`;
+      params.push(pattern, pattern, pattern, pattern, pattern, pattern, pattern);
+    }
+
+    if (conditions.length > 0) {
+      sql += ` WHERE ${conditions.join(' AND ')}`;
     }
 
     const hasPagination = req.query.limit !== undefined || req.query.offset !== undefined;

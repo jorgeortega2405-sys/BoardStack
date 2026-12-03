@@ -56,7 +56,16 @@ interface SessionAccount {
   permissions?: string[];
   roles?: string[];
   status?: string;
+  two_factor_enabled?: boolean;
   username: string;
+}
+
+interface UserPreferences {
+  extended_alerts: boolean;
+  high_contrast: boolean;
+  language: string;
+  reduce_motion: boolean;
+  theme: 'dark' | 'light' | 'system';
 }
 
 interface AuthStateResponse {
@@ -65,13 +74,7 @@ interface AuthStateResponse {
   error?: string;
   message?: string;
   ok?: boolean;
-  preferences?: {
-    extended_alerts?: boolean;
-    high_contrast?: boolean;
-    language?: string;
-    reduce_motion?: boolean;
-    theme?: string;
-  } | null;
+  preferences?: UserPreferences | null;
   user: UserPayload | null;
 }
 
@@ -81,5 +84,6 @@ export type {
   AdminScopeContext,
   AuthStateResponse,
   SessionAccount,
-  UserPayload
+  UserPayload,
+  UserPreferences
 };

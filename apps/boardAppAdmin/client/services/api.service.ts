@@ -3,6 +3,7 @@ import type {
   AuthStateResponse,
   SessionAccount,
   UserPayload,
+  UserPreferences,
 } from '../types/auth.types.js';
 import { i18n } from '../i18n/i18n.service.js';
 
@@ -64,6 +65,15 @@ const initialAuth = getInitialAuth();
 let currentUser: UserPayload | null = initialAuth.user;
 let linkedAccounts: SessionAccount[] = initialAuth.accounts;
 let currentAdminContext: AdminAccessSummary | null = initialAuth.adminContext;
+let currentPreferences: UserPreferences | null = null;
+
+function getCachedPreferences(): UserPreferences | null {
+  return currentPreferences;
+}
+
+function setCachedPreferences(prefs: UserPreferences | null): void {
+  currentPreferences = prefs;
+}
 
 type AuthListener = (user: UserPayload | null, accounts: SessionAccount[], adminContext: AdminAccessSummary | null) => void;
 const authListeners = new Set<AuthListener>();
@@ -86,6 +96,10 @@ function setAuthState(
     currentAdminContext = adminContext;
   } else if (!user) {
     currentAdminContext = null;
+  }
+
+  if (!user) {
+    currentPreferences = null;
   }
 
   if (typeof window !== 'undefined') {
@@ -167,6 +181,14 @@ async function postApi<T = any>(url: string, body?: any): Promise<T> {
   return parseApiResponse<T>(res);
 }
 
+async function postFormApi<T = any>(url: string, formData: FormData): Promise<T> {
+  const res = await fetch(url, {
+    body: formData,
+    method: 'POST',
+  });
+  return parseApiResponse<T>(res);
+}
+
 async function patchApi<T = any>(url: string, body?: any): Promise<T> {
   const res = await fetch(url, {
     body: body ? JSON.stringify(body) : undefined,
@@ -192,10 +214,12 @@ async function deleteApi<T = any>(url: string, body?: any): Promise<T> {
 async function fetchCurrentUser(): Promise<AuthStateResponse> {
   try {
     const data = await getApi<AuthStateResponse>('/api/auth/me');
+    currentPreferences = data.user && data.preferences ? data.preferences : null;
     setAuthState(data.user || null, data.accounts || [], data.adminContext || null);
     return data;
   } catch (error) {
     console.error('[Auth] Failed to fetch current user:', error);
+    currentPreferences = null;
     setAuthState(null, [], null);
     return { accounts: [], adminContext: null, user: null };
   }
@@ -213,6 +237,7 @@ async function switchAccountApi(
   try {
     const data = await postApi('/api/auth/switch-account', { userId });
     if (data.ok && data.user) {
+      currentPreferences = null;
       setAuthState(data.user, data.accounts || [], data.adminContext || null);
       return {
         accounts: data.accounts,
@@ -250,6 +275,7 @@ async function logoutApi(
 }> {
   try {
     const data = await postApi('/api/auth/logout', { userId });
+    currentPreferences = null;
     setAuthState(data.user || null, data.accounts || [], data.user ? currentAdminContext : null);
     return {
       accounts: data.accounts || [],
@@ -266,6 +292,7 @@ async function logoutApi(
 async function logoutAllApi(): Promise<{ success: boolean }> {
   try {
     await postApi('/api/auth/logout-all');
+    currentPreferences = null;
     setAuthState(null, [], null);
     return { success: true };
   } catch {
@@ -279,13 +306,16 @@ export {
   deleteApi,
   fetchCurrentUser,
   getApi,
+  getCachedPreferences,
   linkedAccounts,
   logoutAllApi,
   logoutApi,
   onAuthChange,
   patchApi,
   postApi,
+  postFormApi,
   setAuthState,
+  setCachedPreferences,
   switchAccountApi
 };
 

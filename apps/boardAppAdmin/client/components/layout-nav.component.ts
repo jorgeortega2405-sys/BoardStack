@@ -1,6 +1,5 @@
 import { adminContextService } from '../services/admin-context.service.js';
 import type { AdminPageItem, AdminScopeContext } from '../types/auth.types.js';
-import { createAppsView } from '../views/apps.view.js';
 import { createAuditView } from '../views/audit.view.js';
 import { createBackupsView } from '../views/backups.view.js';
 import { createBillingView } from '../views/billing.view.js';
@@ -10,14 +9,24 @@ import { createDesignsView } from '../views/designs.view.js';
 import { createForgotPasswordView, createLoginView, createResetPasswordView } from '../views/auth.view.js';
 import { createOverviewView } from '../views/overview.view.js';
 import { createRolesView } from '../views/roles.view.js';
+import { createSettingsAccessibilityView } from '../views/settings/settings-accessibility.view.js';
+import { createSettingsAccountView } from '../views/settings/settings-account.view.js';
+import { createSettingsSecurityView } from '../views/settings/settings-security.view.js';
 import { createUsersView } from '../views/users.view.js';
-import { currentUser, fetchCurrentUser, onAuthChange } from '../services/api.service.js';
+import {
+  currentUser,
+  fetchCurrentUser,
+  getCachedPreferences,
+  onAuthChange,
+} from '../services/api.service.js';
 import { escapeHtml, runViewCleanups, setupDropdown, setupSheetDragToDismiss, type DropdownController } from '../utils/dom.util.js';
 import { finishNavigationProgress, startNavigationProgress } from '../services/navigation-progress.service.js';
 import { i18n, t } from '../i18n/i18n.service.js';
 import { renderIcons } from '../services/icon.service.js';
+import { setToastPreferences } from '../services/toast.service.js';
 import { setupUserMenu } from './layout-user-menu.component.js';
 import { themeService } from '../services/theme.service.js';
+import type { UserPreferences } from '../types/auth.types.js';
 
 interface RouteConfig {
   designUuid?: string;
@@ -29,7 +38,6 @@ const DESIGN_REPORTS_ROUTE_REGEX = /^\/designs\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f
 
 const ROUTES: Record<string, RouteConfig> = {
   '/': { path: '/', titleKey: 'seo.home_title' },
-  '/apps': { path: '/apps', titleKey: 'seo.apps_title' },
   '/audit': { path: '/audit', titleKey: 'seo.audit_title' },
   '/backups': { path: '/backups', titleKey: 'seo.backups_title' },
   '/billing': { path: '/billing', titleKey: 'seo.billing_title' },
@@ -39,6 +47,10 @@ const ROUTES: Record<string, RouteConfig> = {
   '/login': { path: '/login', titleKey: 'seo.login_title' },
   '/reset-password': { path: '/reset-password', titleKey: 'seo.reset_password_title' },
   '/roles': { path: '/roles', titleKey: 'seo.roles_title' },
+  '/settings': { path: '/settings/account', titleKey: 'seo.account_title' },
+  '/settings/accessibility': { path: '/settings/accessibility', titleKey: 'seo.accessibility_title' },
+  '/settings/account': { path: '/settings/account', titleKey: 'seo.account_title' },
+  '/settings/security': { path: '/settings/security', titleKey: 'seo.security_title' },
   '/users': { path: '/users', titleKey: 'seo.users_title' },
 };
 
@@ -53,10 +65,13 @@ class LayoutNavController {
   private appSelectorTextEl: HTMLElement | null = null;
   private appSelectorWrapperEl: HTMLElement | null = null;
   private collapseBtn: HTMLElement | null = null;
+  private currentDrawerMode: 'admin' | 'settings' = 'admin';
   private currentPath = '';
   private drawerBodyEl: HTMLElement | null = null;
   private drawerCloseTimer: ReturnType<typeof setTimeout> | null = null;
   private drawerEl: HTMLElement | null = null;
+  private drawerFooterEl: HTMLElement | null = null;
+  private drawerScopeHeaderEl: HTMLElement | null = null;
   private isDrawerClosing = false;
   private isDrawerOpen = false;
   private loadingPath = '';
@@ -74,7 +89,9 @@ class LayoutNavController {
     this.appLayoutEl = document.querySelector<HTMLElement>('[data-ref="app-layout"]');
     this.sidebarEl = document.querySelector<HTMLElement>('[data-ref="sidebar"]');
     this.drawerEl = document.querySelector<HTMLElement>('[data-ref="layout-drawer"]');
+    this.drawerScopeHeaderEl = document.querySelector<HTMLElement>('[data-ref="drawer-scope-header"]');
     this.drawerBodyEl = document.querySelector<HTMLElement>('[data-ref="drawer-body"]');
+    this.drawerFooterEl = document.querySelector<HTMLElement>('[data-ref="drawer-footer"]');
     this.toggleBtn = document.querySelector<HTMLElement>('[data-ref="btn-toggle-drawer"]');
     this.collapseBtn = document.querySelector<HTMLElement>('[data-ref="btn-drawer-collapse"]');
     this.mainWrapper = document.querySelector<HTMLElement>('[data-ref="main-wrapper"]');
@@ -88,6 +105,7 @@ class LayoutNavController {
     this.appSelectorSearchEl = document.querySelector<HTMLInputElement>('[data-ref="input-search-app"]');
     this.appSelectorEmptyEl = document.querySelector<HTMLElement>('[data-ref="empty-apps"]');
 
+    i18n.translateDocument(this.appLayoutEl || document.body);
     setupUserMenu((path) => this.navigate(path));
     this.setupAppSelector();
     this.bindEvents();
@@ -96,7 +114,10 @@ class LayoutNavController {
       this.setDrawerOpen(true);
     }
 
-    onAuthChange(() => {
+    onAuthChange((user) => {
+      if (user) {
+        this.applyUserPreferences(getCachedPreferences());
+      }
       this.renderAppSelectorOptions();
       this.renderDynamicNavigation();
     });
@@ -108,11 +129,8 @@ class LayoutNavController {
 
     try {
       const meRes = await fetchCurrentUser();
-      if (meRes.preferences?.theme) {
-        themeService.setTheme(meRes.preferences.theme as any);
-      }
-      if (meRes.preferences?.language) {
-        i18n.setLanguage(meRes.preferences.language, false);
+      if (meRes.preferences) {
+        this.applyUserPreferences(meRes.preferences);
       }
       this.renderAppSelectorOptions();
       this.renderDynamicNavigation();
@@ -132,6 +150,24 @@ class LayoutNavController {
     this.renderAppSelectorOptions();
   }
 
+  private applyUserPreferences(prefs: Partial<UserPreferences> | null | undefined): void {
+    if (!prefs) return;
+    if (prefs.theme === 'light' || prefs.theme === 'dark' || prefs.theme === 'system') {
+      themeService.setTheme(prefs.theme);
+    }
+    if (prefs.high_contrast) {
+      document.documentElement.setAttribute('data-contrast', 'high');
+    } else {
+      document.documentElement.removeAttribute('data-contrast');
+    }
+    if (prefs.reduce_motion) {
+      document.documentElement.setAttribute('data-reduce-motion', 'true');
+    } else {
+      document.documentElement.removeAttribute('data-reduce-motion');
+    }
+    setToastPreferences({ extended_alerts: Boolean(prefs.extended_alerts) });
+  }
+
   private resolveRoute(rawPath: string): RouteConfig {
     const { cleanPath } = i18n.stripLanguage(rawPath);
     const clean = (cleanPath || '/').replace(/\/+$/, '') || '/';
@@ -148,6 +184,10 @@ class LayoutNavController {
 
   private isAuthRoute(path: string): boolean {
     return path === '/login' || path === '/forgot-password' || path === '/reset-password';
+  }
+
+  private isSettingsRoute(path: string): boolean {
+    return path === '/settings' || path.startsWith('/settings/');
   }
 
   private clearAuthViews(): void {
@@ -237,6 +277,17 @@ class LayoutNavController {
     renderIcons(this.appSelectorListEl);
   }
 
+  private renderDrawerNavButton(params: { href: string; icon: string; isActive: boolean; name: string; ref: string }): string {
+    return `
+      <button type="button" class="component-menu__item component-menu__item${params.isActive ? ' is-active' : ''}" data-ref="${params.ref}" data-route="${params.href}">
+        <div class="component-menu__item-icon">
+          <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#${params.icon}"></use></svg>
+        </div>
+        <span class="component-menu__item-text">${escapeHtml(params.name)}</span>
+      </button>
+    `;
+  }
+
   private renderDynamicNavigation(): void {
     const activeScope = adminContextService.getActiveScope();
     const pages: AdminPageItem[] = activeScope?.pages || [];
@@ -247,8 +298,10 @@ class LayoutNavController {
       } else {
         this.railCenterSectionEl.innerHTML = pages
           .map((page) => {
-            const isActive = this.currentPath === page.route_path ||
-              (page.route_path === '/designs' && DESIGN_REPORTS_ROUTE_REGEX.test(this.currentPath));
+            const isActive = this.currentDrawerMode === 'admin' && (
+              this.currentPath === page.route_path ||
+              (page.route_path === '/designs' && DESIGN_REPORTS_ROUTE_REGEX.test(this.currentPath))
+            );
             const label = escapeHtml(t(page.label_key));
             return `
               <div class="component-rail__item${isActive ? ' is-active' : ''}" data-ref="rail-item-${escapeHtml(page.module_key)}" data-route="${escapeHtml(page.route_path)}">
@@ -276,7 +329,51 @@ class LayoutNavController {
       }
     }
 
-    if (this.drawerBodyEl) {
+    if (!this.drawerBodyEl) return;
+
+    if (this.currentDrawerMode === 'settings') {
+      this.drawerScopeHeaderEl?.classList.add('is-hidden');
+
+      const settingsPages = [
+        { href: '/settings/account', icon: 'person', name: t('drawer.account') },
+        { href: '/settings/security', icon: 'lock', name: t('drawer.security') },
+        { href: '/settings/accessibility', icon: 'tune', name: t('drawer.accessibility') },
+      ];
+
+      let bodyHtml = `<div class="component-drawer__group" data-ref="drawer-settings-group">`;
+      bodyHtml += `<div class="component-drawer__title">${escapeHtml(t('drawer.general_settings'))}</div>`;
+      for (const page of settingsPages) {
+        bodyHtml += this.renderDrawerNavButton({
+          href: page.href,
+          icon: page.icon,
+          isActive: this.currentPath === page.href,
+          name: page.name,
+          ref: `btn-nav-${page.icon}`,
+        });
+      }
+      bodyHtml += `</div>`;
+      this.drawerBodyEl.innerHTML = bodyHtml;
+
+      if (this.drawerFooterEl) {
+        let footerHtml = `<div class="component-drawer__group" data-ref="drawer-settings-footer-group">`;
+        footerHtml += this.renderDrawerNavButton({
+          href: '/',
+          icon: 'arrow_back',
+          isActive: false,
+          name: t('drawer.back_to_console'),
+          ref: 'btn-nav-back-console',
+        });
+        footerHtml += `</div>`;
+        this.drawerFooterEl.innerHTML = footerHtml;
+        this.drawerFooterEl.classList.remove('is-hidden');
+      }
+    } else {
+      this.drawerScopeHeaderEl?.classList.remove('is-hidden');
+      if (this.drawerFooterEl) {
+        this.drawerFooterEl.innerHTML = '';
+        this.drawerFooterEl.classList.add('is-hidden');
+      }
+
       if (pages.length === 0) {
         this.drawerBodyEl.innerHTML = '';
       } else {
@@ -289,32 +386,33 @@ class LayoutNavController {
         for (const page of pages) {
           const isActive = this.currentPath === page.route_path ||
             (page.route_path === '/designs' && DESIGN_REPORTS_ROUTE_REGEX.test(this.currentPath));
-          const label = escapeHtml(t(page.label_key));
-          html += `
-            <button type="button" class="component-menu__item component-menu__item${isActive ? ' is-active' : ''}" data-ref="btn-nav-${escapeHtml(page.module_key)}" data-route="${escapeHtml(page.route_path)}">
-              <div class="component-menu__item-icon">
-                <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#${escapeHtml(page.icon)}"></use></svg>
-              </div>
-              <span class="component-menu__item-text">${label}</span>
-            </button>
-          `;
+          html += this.renderDrawerNavButton({
+            href: page.route_path,
+            icon: page.icon,
+            isActive,
+            name: t(page.label_key),
+            ref: `btn-nav-${escapeHtml(page.module_key)}`,
+          });
         }
         html += `</div>`;
         this.drawerBodyEl.innerHTML = html;
-
-        this.drawerBodyEl.querySelectorAll<HTMLButtonElement>('[data-route]').forEach((btn) => {
-          btn.addEventListener('click', (e) => {
-            e.preventDefault();
-            const target = btn.getAttribute('data-route');
-            if (target) {
-              if (window.innerWidth <= 768) {
-                this.setDrawerOpen(false);
-              }
-              void this.navigate(target);
-            }
-          });
-        });
       }
+    }
+
+    if (this.drawerEl) {
+      renderIcons(this.drawerEl);
+      this.drawerEl.querySelectorAll<HTMLButtonElement>('[data-route]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.preventDefault();
+          const target = btn.getAttribute('data-route');
+          if (target) {
+            if (window.innerWidth <= 768) {
+              this.setDrawerOpen(false);
+            }
+            void this.navigate(target);
+          }
+        });
+      });
     }
   }
 
@@ -385,11 +483,7 @@ class LayoutNavController {
 
   public async navigate(path: string, updateHistory = true, forceReload = false): Promise<void> {
     const [rawPath, rawSearch] = (path || '/').split('?');
-    const { lang: urlLang, cleanPath: strippedPath } = i18n.stripLanguage(rawPath);
-
-    if (urlLang && urlLang !== i18n.getLanguage()) {
-      i18n.setLanguage(urlLang, false);
-    }
+    const { cleanPath: strippedPath } = i18n.stripLanguage(rawPath);
 
     let cleanPath = (strippedPath || '/').replace(/\/+$/, '') || '/';
     const searchParams = new URLSearchParams(rawSearch || '');
@@ -402,7 +496,7 @@ class LayoutNavController {
     }
 
     const activeScope = adminContextService.getActiveScope();
-    if (!this.isAuthRoute(cleanPath) && activeScope) {
+    if (!this.isAuthRoute(cleanPath) && !this.isSettingsRoute(cleanPath) && activeScope) {
       if (activeScope.pages.length === 0) {
         cleanPath = '/';
       } else {
@@ -454,6 +548,7 @@ class LayoutNavController {
       this.updateSeoMeta(targetRoute);
 
       if (this.isAuthRoute(targetRoute.path)) {
+        this.currentDrawerMode = 'admin';
         document.documentElement.classList.add('is-auth-view');
         if (this.sidebarEl) this.sidebarEl.classList.add('is-hidden');
         if (this.mainWrapper) this.mainWrapper.classList.add('is-hidden');
@@ -490,6 +585,15 @@ class LayoutNavController {
         if (this.sidebarEl) this.sidebarEl.classList.remove('is-hidden');
         if (this.mainWrapper) this.mainWrapper.classList.remove('is-hidden');
 
+        const isSettings = this.isSettingsRoute(targetRoute.path);
+        this.currentDrawerMode = isSettings ? 'settings' : 'admin';
+
+        if (isSettings && window.innerWidth > 768 && !this.isDrawerOpen) {
+          this.isDrawerOpen = true;
+          this.drawerEl?.classList.add('is-open');
+          this.toggleBtn?.classList.add('is-active');
+        }
+
         this.renderAppSelectorOptions();
         this.renderDynamicNavigation();
 
@@ -499,19 +603,23 @@ class LayoutNavController {
           let nextView: HTMLElement | null = null;
           const activePages = adminContextService.getActiveScope()?.pages || [];
           const effectiveRoutePath = targetRoute.designUuid ? '/designs' : targetRoute.path;
-          const hasMatchingPage = activePages.some((p) => p.route_path === effectiveRoutePath);
+          const hasMatchingPage = isSettings || activePages.some((p) => p.route_path === effectiveRoutePath);
 
           if (hasMatchingPage) {
             if (targetRoute.designUuid) {
               nextView = await createDesignReportsView(targetRoute.designUuid, (p) => this.navigate(p));
+            } else if (targetRoute.path === '/settings/account') {
+              nextView = await createSettingsAccountView((p) => this.navigate(p));
+            } else if (targetRoute.path === '/settings/security') {
+              nextView = await createSettingsSecurityView((p) => this.navigate(p));
+            } else if (targetRoute.path === '/settings/accessibility') {
+              nextView = await createSettingsAccessibilityView((p) => this.navigate(p));
             } else if (targetRoute.path === '/') {
               nextView = await createOverviewView((p) => this.navigate(p));
             } else if (targetRoute.path === '/users') {
               nextView = await createUsersView();
             } else if (targetRoute.path === '/roles') {
               nextView = await createRolesView();
-            } else if (targetRoute.path === '/apps') {
-              nextView = await createAppsView();
             } else if (targetRoute.path === '/billing') {
               nextView = await createBillingView();
             } else if (targetRoute.path === '/canvases') {

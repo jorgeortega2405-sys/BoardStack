@@ -215,7 +215,7 @@ function parseJsonStringArray(raw: unknown): string[] {
 
 async function listManagedDatabasesWithTables(): Promise<ManagedDatabaseTarget[]> {
   const [appRows] = await centralPool.execute<RowDataPacket[]>(
-    'SELECT code, name, db_name FROM apps WHERE is_active = TRUE AND db_name IS NOT NULL ORDER BY id ASC'
+    "SELECT code, name, db_name FROM apps WHERE is_active = TRUE AND db_name IS NOT NULL AND code <> 'board_app_template' ORDER BY id ASC"
   );
 
   const databaseMap = new Map<string, { appCode: string; appName: string; isCentral: boolean }>();

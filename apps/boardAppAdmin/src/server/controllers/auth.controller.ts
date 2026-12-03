@@ -1,8 +1,11 @@
 import {
   addAccountToSession,
   clearSessionCookie,
+  getMultiAccountSession,
   hashPassword,
   removeAccountFromSession,
+  removeAdminSessionRecord,
+  revokeOtherAdminSessions,
   switchAccountInSession,
   verifyPassword,
 } from '../services/auth.service.js';
@@ -397,8 +400,14 @@ async function logout(req: Request, res: Response): Promise<void> {
   try {
     const { userId } = req.body || {};
     const targetUserId = userId ? Number(userId) : undefined;
+    const session = getMultiAccountSession(req);
+    const activeUser = getCurrentUser(req);
+    const removedUserId = targetUserId ?? activeUser?.id;
 
     const result = await removeAccountFromSession(res, req, targetUserId);
+    if (removedUserId && session?.sid) {
+      await removeAdminSessionRecord(removedUserId, session.sid);
+    }
 
     logger.auth.info(`[AdminLogout] User ${targetUserId || 'active'} logged out from IP ${clientIp}`);
 
@@ -420,10 +429,7 @@ async function logoutAll(req: Request, res: Response): Promise<void> {
   try {
     const user = getCurrentUser(req);
     if (user && user.id) {
-      try {
-        const redis = getRedisClient();
-        await redis.set(`user:session_revoked:${user.id}`, Date.now(), 'EX', 7 * 24 * 3600);
-      } catch {}
+      await revokeOtherAdminSessions(user.id);
     }
     clearSessionCookie(res);
     logger.auth.info(`[AdminLogoutAll] Cleared all admin sessions from IP ${clientIp}`);

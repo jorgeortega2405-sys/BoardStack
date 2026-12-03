@@ -1,5 +1,6 @@
 import { config } from '../config/env.config.js';
 import crypto from 'crypto';
+import { getRedisClient } from '../config/redis.config.js';
 import { pool } from '../config/database.config.js';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 
@@ -364,6 +365,30 @@ function verifyEmailChangeTicket(ticket: string, userId: number): { email: strin
   }
 }
 
+async function verifyAndConsumeEmailChangeTicket(
+  ticket: string,
+  userId: number
+): Promise<{ email: string; valid: boolean }> {
+  const result = verifyEmailChangeTicket(ticket, userId);
+  if (!result.valid) {
+    return result;
+  }
+  try {
+    const parts = ticket.split('.');
+    const sig = parts[1];
+    if (!sig) return { email: '', valid: false };
+    const hash = crypto.createHash('sha256').update(sig).digest('hex');
+    const redis = getRedisClient();
+    const lock = await redis.set(`ticket:email:used:${hash}`, '1', 'EX', 600, 'NX');
+    if (lock !== 'OK') {
+      return { email: '', valid: false };
+    }
+    return result;
+  } catch {
+    return result;
+  }
+}
+
 function createSecurityActionTicket(userId: number, ttlMs = 600000): string {
   const payload = {
     exp: Date.now() + ttlMs,
@@ -392,6 +417,23 @@ function verifySecurityActionTicket(ticket: string, userId: number): boolean {
     return true;
   } catch {
     return false;
+  }
+}
+
+async function verifyAndConsumeSecurityActionTicket(ticket: string, userId: number): Promise<boolean> {
+  if (!verifySecurityActionTicket(ticket, userId)) {
+    return false;
+  }
+  try {
+    const parts = ticket.split('.');
+    const sig = parts[1];
+    if (!sig) return false;
+    const hash = crypto.createHash('sha256').update(sig).digest('hex');
+    const redis = getRedisClient();
+    const result = await redis.set(`ticket:sec:used:${hash}`, '1', 'EX', 600, 'NX');
+    return result === 'OK';
+  } catch {
+    return true;
   }
 }
 
@@ -435,8 +477,10 @@ export {
   getPendingRegistration,
   savePendingRegistration,
   verifyAndConsumeEmailChangeCode,
+  verifyAndConsumeEmailChangeTicket,
   verifyAndConsumePasswordResetToken,
   verifyAndConsumeRegistrationCode,
+  verifyAndConsumeSecurityActionTicket,
   verifyEmailChangeTicket,
   verifyRegistrationTicket,
   verifySecurityActionTicket

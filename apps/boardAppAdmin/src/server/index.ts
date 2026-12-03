@@ -25,6 +25,7 @@ import http from 'http';
 import { initPrivateBackupsBucket, initS3Bucket } from './services/s3.service.js';
 import { logger } from './utils/logger.js';
 import path from 'path';
+import settingsRoutes from './routes/settings.routes.js';
 import { startBackupScheduler } from './services/backup.service.js';
 
 const app = express();
@@ -67,6 +68,7 @@ housekeepingInterval.unref();
 
 app.use('/api', authRoutes);
 app.use('/api', adminRoutes);
+app.use('/api', settingsRoutes);
 
 app.get('/api/health', (_req: Request, res: Response) => {
   if (isShuttingDown) {
@@ -211,11 +213,11 @@ app.use(
   })
 );
 
-const SUPPORTED_LANGS = [
-  'es', 'en', 'de', 'fr', 'it', 'pt', 'ca', 'gl', 'eu', 'nl', 'pl',
+const ADMIN_LANG = 'en';
+const LEGACY_LANG_PREFIXES = new Set([
+  'en', 'es', 'de', 'fr', 'it', 'pt', 'ca', 'gl', 'eu', 'nl', 'pl',
   'ru', 'ja', 'zh', 'ko', 'ar', 'hi', 'tr', 'sv', 'da', 'fi', 'cs', 'el', 'id', 'uk'
-];
-const DEFAULT_LANG = 'es';
+]);
 
 interface RouteSeo {
   description: string;
@@ -224,87 +226,70 @@ interface RouteSeo {
 
 const ROUTE_SEO: Record<string, RouteSeo> = {
   '/': {
-    description: 'Consola de administración centralizada para aplicaciones, usuarios y roles en BoardStack.',
-    title: 'Resumen - BoardAppAdmin',
-  },
-  '/apps': {
-    description: 'Administra las aplicaciones registradas y las páginas activas de cada aplicación.',
-    title: 'Aplicaciones y Páginas - BoardAppAdmin',
+    description: 'Centralized administration console for applications, users, and roles in BoardStack.',
+    title: 'Overview - BoardAppAdmin',
   },
   '/audit': {
-    description: 'Consulta el registro histórico de auditoría administrativa y seguridad.',
-    title: 'Auditoría - BoardAppAdmin',
+    description: 'View the administrative audit and security history log.',
+    title: 'Audit Log - BoardAppAdmin',
   },
   '/backups': {
-    description: 'Gestiona respaldos cifrados AES-256-GCM en AWS S3 para todas las bases de datos de la plataforma.',
-    title: 'Respaldos - BoardAppAdmin',
+    description: 'Manage AES-256-GCM encrypted backups on AWS S3 for all platform databases.',
+    title: 'Backups - BoardAppAdmin',
   },
   '/billing': {
-    description: 'Supervisa suscripciones activas, compras y facturación de la aplicación.',
-    title: 'Suscripciones y Facturación - BoardAppAdmin',
+    description: 'Monitor active subscriptions, purchases, and billing for the application.',
+    title: 'Subscriptions & Billing - BoardAppAdmin',
   },
   '/canvases': {
-    description: 'Gestiona los lienzos de píxeles, dimensiones, precios y estado en Board App One.',
-    title: 'Lienzos - BoardAppAdmin',
+    description: 'Manage pixel canvases, dimensions, pricing, and status in Board App One.',
+    title: 'Canvases - BoardAppAdmin',
   },
   '/designs': {
-    description: 'Supervisa, oculta o elimina logos y diseños publicados en los lienzos de Board App One.',
-    title: 'Diseños - BoardAppAdmin',
+    description: 'Monitor, hide, or remove logos and designs published on Board App One canvases.',
+    title: 'Designs - BoardAppAdmin',
   },
   '/designs/reports': {
-    description: 'Revisa y modera los reportes enviados sobre diseños publicados en Board App One.',
-    title: 'Reportes de Diseño - BoardAppAdmin',
+    description: 'Review and moderate reports submitted for designs published on Board App One.',
+    title: 'Publication Reports - BoardAppAdmin',
   },
   '/forgot-password': {
-    description: 'Restablece el acceso a tu cuenta administrativa de BoardStack.',
-    title: 'Recuperar Contraseña - BoardAppAdmin',
+    description: 'Recover access to your BoardStack administrative account.',
+    title: 'Reset Password - BoardAppAdmin',
   },
   '/login': {
-    description: 'Inicia sesión con una cuenta administrativa autorizada en BoardAppAdmin.',
-    title: 'Acceso Administrativo - BoardAppAdmin',
+    description: 'Sign in with an authorized administrative account in BoardAppAdmin.',
+    title: 'Admin Access - BoardAppAdmin',
   },
   '/reset-password': {
-    description: 'Configura una nueva contraseña segura para tu cuenta administrativa.',
-    title: 'Restablecer Contraseña - BoardAppAdmin',
+    description: 'Set a strong new password for your administrative account.',
+    title: 'Reset Password - BoardAppAdmin',
   },
   '/roles': {
-    description: 'Explora el catálogo completo de roles, categorías y matriz de permisos RBAC.',
-    title: 'Roles y Permisos - BoardAppAdmin',
+    description: 'Explore the complete catalog of roles, categories, and RBAC permission matrix.',
+    title: 'Roles & Permissions - BoardAppAdmin',
+  },
+  '/settings': {
+    description: 'Manage your administrative account profile details in BoardAppAdmin.',
+    title: 'Your Account - BoardAppAdmin',
+  },
+  '/settings/accessibility': {
+    description: 'Customize theme and accessibility preferences in BoardAppAdmin.',
+    title: 'Accessibility - BoardAppAdmin',
+  },
+  '/settings/account': {
+    description: 'Manage your administrative account profile details in BoardAppAdmin.',
+    title: 'Your Account - BoardAppAdmin',
+  },
+  '/settings/security': {
+    description: 'Manage your password and two-factor authentication (2FA) in BoardAppAdmin.',
+    title: 'Security - BoardAppAdmin',
   },
   '/users': {
-    description: 'Gestiona usuarios, membresías por aplicación y asignación de roles.',
-    title: 'Usuarios - BoardAppAdmin',
+    description: 'Manage users, application memberships, and role assignments.',
+    title: 'Users - BoardAppAdmin',
   },
 };
-
-function detectLanguage(req: Request): string {
-  const cookieLang = req.cookies?.app_language?.toLowerCase();
-  if (cookieLang && SUPPORTED_LANGS.includes(cookieLang)) {
-    return cookieLang;
-  }
-
-  const acceptLang = req.headers['accept-language'];
-  if (acceptLang) {
-    const preferred = acceptLang
-      .split(',')
-      .map((part) => {
-        const [code, qVal] = part.trim().split(';q=');
-        return {
-          code: code.trim().slice(0, 2).toLowerCase(),
-          q: qVal ? parseFloat(qVal) : 1.0,
-        };
-      })
-      .sort((a, b) => b.q - a.q);
-
-    for (const { code } of preferred) {
-      if (SUPPORTED_LANGS.includes(code)) {
-        return code;
-      }
-    }
-  }
-
-  return DEFAULT_LANG;
-}
 
 let cachedIndexHtml: string | null = null;
 let cachedIndexPath: string | null = null;
@@ -340,25 +325,23 @@ app.get('*', async (req: Request, res: Response) => {
   const segments = cleanPath.replace(/^\/+/, '').split('/');
   const firstSegment = segments[0]?.toLowerCase();
 
-  if (!firstSegment || !SUPPORTED_LANGS.includes(firstSegment)) {
-    const detectedLang = detectLanguage(req);
-    const targetPath = cleanPath === '/' ? `/${detectedLang}` : `/${detectedLang}${cleanPath}`;
+  if (firstSegment && LEGACY_LANG_PREFIXES.has(firstSegment)) {
     const queryString = req.url.includes('?') ? '?' + req.url.split('?')[1] : '';
+    const rest = segments.slice(1).join('/');
+    const targetPath = rest ? `/${rest}` : '/';
     return res.redirect(302, `${targetPath}${queryString}`);
   }
 
-  const lang = firstSegment;
-  const remainingRoute = '/' + segments.slice(1).join('/');
-  const normRoute = remainingRoute.replace(/\/+$/, '') || '/';
+  const normRoute = cleanPath;
   const isAuth = ['/login', '/forgot-password', '/reset-password'].includes(normRoute);
 
   const validated = await getValidatedAdminSession(req, res);
   if (!isAuth && !validated) {
-    return res.redirect(302, `/${lang}/login`);
+    return res.redirect(302, '/login');
   }
 
   if (normRoute === '/login' && validated && req.query.addAccount !== '1') {
-    return res.redirect(302, `/${lang}`);
+    return res.redirect(302, '/');
   }
 
   const indexData = getIndexTemplate();
@@ -371,7 +354,7 @@ app.get('*', async (req: Request, res: Response) => {
     const isDesignReportsRoute = /^\/designs\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/reports$/i.test(normRoute);
     const seo = isDesignReportsRoute ? ROUTE_SEO['/designs/reports'] : (ROUTE_SEO[normRoute] || ROUTE_SEO['/']);
     const appBaseUrl = config.appUrl.replace(/\/+$/, '');
-    const localizedUrl = `${appBaseUrl}/${lang}${normRoute === '/' ? '' : normRoute}`;
+    const canonicalUrl = `${appBaseUrl}${normRoute === '/' ? '' : normRoute}`;
 
     const user = validated ? validated.user : null;
     const accounts = validated ? validated.accounts : [];
@@ -388,22 +371,22 @@ app.get('*', async (req: Request, res: Response) => {
     }
 
     const classAttr = htmlClasses.length > 0 ? ` class="${htmlClasses.join(' ')}"` : '';
-    html = html.replace(/<html[^>]*>/i, `<html lang="${lang}"${classAttr} data-theme="light">`);
+    html = html.replace(/<html[^>]*>/i, `<html lang="${ADMIN_LANG}"${classAttr} data-theme="light">`);
 
-    const safeLocalizedUrl = escapeHtml(encodeURI(localizedUrl));
+    const safeCanonicalUrl = escapeHtml(encodeURI(canonicalUrl));
     const safeSeoTitle = escapeHtml(seo.title);
     const safeSeoDesc = escapeHtml(seo.description);
 
     html = html.replace(/<title>.*?<\/title>/i, `<title>${safeSeoTitle}</title>`);
     html = html.replace(/<meta\s+name="description"\s+content="[^"]*"/i, `<meta name="description" content="${safeSeoDesc}"`);
-    html = html.replace(/<link\s+rel="canonical"\s+href="[^"]*"/i, `<link rel="canonical" href="${safeLocalizedUrl}"`);
+    html = html.replace(/<link\s+rel="canonical"\s+href="[^"]*"/i, `<link rel="canonical" href="${safeCanonicalUrl}"`);
 
-    html = html.replace(/<meta\s+property="og:url"\s+content="[^"]*"/i, `<meta property="og:url" content="${safeLocalizedUrl}"`);
+    html = html.replace(/<meta\s+property="og:url"\s+content="[^"]*"/i, `<meta property="og:url" content="${safeCanonicalUrl}"`);
     html = html.replace(/<meta\s+property="og:title"\s+content="[^"]*"/i, `<meta property="og:title" content="${safeSeoTitle}"`);
     html = html.replace(/<meta\s+property="og:description"\s+content="[^"]*"/i, `<meta property="og:description" content="${safeSeoDesc}"`);
-    html = html.replace(/<meta\s+property="og:locale"\s+content="[^"]*"/i, `<meta property="og:locale" content="${lang === 'es' ? 'es_ES' : `${lang}_${lang.toUpperCase()}`}"`);
+    html = html.replace(/<meta\s+property="og:locale"\s+content="[^"]*"/i, `<meta property="og:locale" content="en_US"`);
 
-    html = html.replace(/<meta\s+name="twitter:url"\s+content="[^"]*"/i, `<meta name="twitter:url" content="${safeLocalizedUrl}"`);
+    html = html.replace(/<meta\s+name="twitter:url"\s+content="[^"]*"/i, `<meta name="twitter:url" content="${safeCanonicalUrl}"`);
     html = html.replace(/<meta\s+name="twitter:title"\s+content="[^"]*"/i, `<meta name="twitter:title" content="${safeSeoTitle}"`);
     html = html.replace(/<meta\s+name="twitter:description"\s+content="[^"]*"/i, `<meta name="twitter:description" content="${safeSeoDesc}"`);
 

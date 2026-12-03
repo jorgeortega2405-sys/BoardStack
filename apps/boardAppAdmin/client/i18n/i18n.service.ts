@@ -1,35 +1,29 @@
-import { AVAILABLE_LANGUAGES, DEFAULT_LANGUAGE } from '../utils/languages.util.js';
-import es from './locales/es.json';
+import en from './locales/en.json';
 
 type TranslationKey = string;
-type TranslationSchema = typeof es;
+type TranslationSchema = typeof en;
+
+const ADMIN_UI_LANG = 'en';
 
 const LOCALES: Record<string, TranslationSchema> = {
-  es,
+  en,
 };
 
-const SUPPORTED_LANG_CODES = AVAILABLE_LANGUAGES.map((l) => l.code.toLowerCase());
+const SUPPORTED_LANG_CODES = [ADMIN_UI_LANG];
+const KNOWN_URL_LANG_CODES = new Set([
+  'es', 'en', 'de', 'fr', 'it', 'pt', 'ca', 'gl', 'eu', 'nl', 'pl',
+  'ru', 'ja', 'zh', 'ko', 'ar', 'hi', 'tr', 'sv', 'da', 'fi', 'cs', 'el', 'id', 'uk',
+]);
 
 class I18nService {
-  private currentLang: string = DEFAULT_LANGUAGE;
+  private currentLang: string = ADMIN_UI_LANG;
   private listeners: Array<(lang: string) => void> = [];
   private initialized = false;
 
   public init(): void {
     if (this.initialized) return;
     this.initialized = true;
-
-    const fromUrl = this.getLangFromPath(typeof window !== 'undefined' ? window.location.pathname : '');
-    if (fromUrl && SUPPORTED_LANG_CODES.includes(fromUrl)) {
-      this.currentLang = fromUrl;
-    } else {
-      const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('app_language') : null;
-      if (saved && SUPPORTED_LANG_CODES.includes(saved.toLowerCase())) {
-        this.currentLang = saved.toLowerCase();
-      } else {
-        this.currentLang = DEFAULT_LANGUAGE;
-      }
-    }
+    this.currentLang = ADMIN_UI_LANG;
 
     if (typeof document !== 'undefined') {
       document.documentElement.lang = this.currentLang;
@@ -44,38 +38,21 @@ class I18nService {
     return SUPPORTED_LANG_CODES;
   }
 
-  public setLanguage(lang: string, syncUrl = true): void {
-    const cleanLang = (lang || '').toLowerCase().trim();
-    const targetLang = SUPPORTED_LANG_CODES.includes(cleanLang) ? cleanLang : DEFAULT_LANGUAGE;
-    const prevLang = this.currentLang;
-    this.currentLang = targetLang;
-
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem('app_language', targetLang);
-    }
+  public setLanguage(_lang: string, syncUrl = true): void {
+    this.currentLang = ADMIN_UI_LANG;
 
     if (typeof document !== 'undefined') {
-      document.documentElement.lang = targetLang;
+      document.documentElement.lang = ADMIN_UI_LANG;
     }
 
     if (syncUrl && typeof window !== 'undefined') {
       const currentPath = window.location.pathname;
       const { cleanPath } = this.stripLanguage(currentPath);
-      const newPath = this.localizePath(cleanPath, targetLang);
+      const newPath = this.localizePath(cleanPath, ADMIN_UI_LANG);
       const fullTarget = window.location.search ? `${newPath}${window.location.search}` : newPath;
       if (fullTarget !== currentPath + window.location.search) {
         window.history.pushState({}, '', fullTarget);
       }
-    }
-
-    if (prevLang !== targetLang) {
-      this.listeners.forEach((listener) => {
-        try {
-          listener(targetLang);
-        } catch (err) {
-          console.error('Error in i18n listener:', err);
-        }
-      });
     }
   }
 
@@ -88,7 +65,7 @@ class I18nService {
 
   public t(key: string, params?: Record<string, string | number>): string {
     if (!key || typeof key !== 'string') return '';
-    const dict = LOCALES[this.currentLang] || LOCALES[DEFAULT_LANGUAGE];
+    const dict = LOCALES[ADMIN_UI_LANG];
     if (!dict) {
       return key;
     }
@@ -101,24 +78,6 @@ class I18nService {
       } else {
         val = undefined;
         break;
-      }
-    }
-
-    if (typeof val !== 'string' && this.currentLang !== DEFAULT_LANGUAGE) {
-      const fallbackDict = LOCALES[DEFAULT_LANGUAGE];
-      if (fallbackDict) {
-        let fVal: any = fallbackDict;
-        for (const part of parts) {
-          if (fVal && typeof fVal === 'object' && part in fVal) {
-            fVal = fVal[part];
-          } else {
-            fVal = undefined;
-            break;
-          }
-        }
-        if (typeof fVal === 'string') {
-          val = fVal;
-        }
       }
     }
 
@@ -142,7 +101,7 @@ class I18nService {
     const segments = clean.split('/');
     if (segments.length > 0 && segments[0]) {
       const candidate = segments[0].toLowerCase();
-      if (SUPPORTED_LANG_CODES.includes(candidate)) {
+      if (KNOWN_URL_LANG_CODES.has(candidate)) {
         return candidate;
       }
     }
@@ -157,28 +116,24 @@ class I18nService {
 
     if (segments.length > 0 && segments[0]) {
       const candidate = segments[0].toLowerCase();
-      if (SUPPORTED_LANG_CODES.includes(candidate)) {
+      if (KNOWN_URL_LANG_CODES.has(candidate)) {
         const remaining = segments.slice(1).join('/');
         return {
-          lang: candidate,
+          lang: ADMIN_UI_LANG,
           cleanPath: remaining ? (hasLeadingSlash ? `/${remaining}` : remaining) : '/',
         };
       }
     }
 
     return {
-      lang: this.currentLang,
+      lang: ADMIN_UI_LANG,
       cleanPath: raw || '/',
     };
   }
 
-  public localizePath(cleanPath: string, lang = this.currentLang): string {
+  public localizePath(cleanPath: string, _lang = ADMIN_UI_LANG): string {
     const norm = (cleanPath || '/').replace(/\/+$/, '') || '/';
-    const targetLang = (lang || this.currentLang).toLowerCase();
-    if (norm === '/') {
-      return `/${targetLang}`;
-    }
-    return `/${targetLang}${norm.startsWith('/') ? norm : `/${norm}`}`;
+    return norm.startsWith('/') ? norm : `/${norm}`;
   }
 
   public translateDocument(root: HTMLElement = document.body): void {

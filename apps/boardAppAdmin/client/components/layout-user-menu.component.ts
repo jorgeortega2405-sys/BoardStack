@@ -1,9 +1,12 @@
 import {
   currentUser,
+  getCachedPreferences,
   linkedAccounts,
   logoutAllApi,
   logoutApi,
   onAuthChange,
+  postApi,
+  setCachedPreferences,
   switchAccountApi,
 } from '../services/api.service.js';
 import { getUserAvatarUrl } from '../utils/avatar.util.js';
@@ -30,6 +33,7 @@ function setupUserMenu(onNavigate: (path: string) => void): () => void {
   const btnSwitchAccountMenu = avatarContainer.querySelector<HTMLElement>('[data-ref="btn-switch-account-menu"]');
   const btnBackToMainMenu = avatarContainer.querySelector<HTMLElement>('[data-ref="btn-back-to-main-menu"]');
   const btnAddAccount = avatarContainer.querySelector<HTMLElement>('[data-ref="btn-add-account"]');
+  const btnMenuSettings = avatarContainer.querySelector<HTMLElement>('[data-ref="btn-menu-settings"]');
   const btnToggleTheme = avatarContainer.querySelector<HTMLElement>('[data-ref="btn-toggle-theme"]');
   const themeToggleIconUse = avatarContainer.querySelector<SVGUseElement>('[data-ref="theme-toggle-icon"] use');
   const themeToggleLabel = avatarContainer.querySelector<HTMLElement>('[data-ref="theme-toggle-label"]');
@@ -298,11 +302,26 @@ function setupUserMenu(onNavigate: (path: string) => void): () => void {
     onNavigate('/login?addAccount=1');
   });
 
+  btnMenuSettings?.addEventListener('click', (e) => {
+    e.preventDefault();
+    closeMenu();
+    onNavigate('/settings/account');
+  });
+
   btnToggleTheme?.addEventListener('click', (e) => {
     e.preventDefault();
     const nextTheme = themeService.getResolvedTheme() === 'dark' ? 'light' : 'dark';
     themeService.setTheme(nextTheme);
     updateThemeButton();
+    const cached = getCachedPreferences();
+    if (cached) {
+      setCachedPreferences({ ...cached, theme: nextTheme });
+    }
+    void postApi('/api/settings/preferences', { theme: nextTheme }).then((res) => {
+      if (res?.ok && res.preferences) {
+        setCachedPreferences(res.preferences);
+      }
+    }).catch(() => {});
   });
 
   btnLogout?.addEventListener('click', async (e) => {

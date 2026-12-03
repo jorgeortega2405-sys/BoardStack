@@ -29,6 +29,8 @@ interface UserPreferences {
   theme: string;
 }
 
+const ALLOWED_THEMES = new Set(['dark', 'light', 'system']);
+
 const DEFAULT_PREFERENCES: UserPreferences = {
   extended_alerts: false,
   high_contrast: false,
@@ -42,9 +44,14 @@ async function invalidateUserCache(userId: number): Promise<void> {
     const redis = getRedisClient();
     await redis.del(
       `user:cache:${userId}`,
+      `user:cache:board_app_one:${userId}`,
       `user:cache:board_app_template:${userId}`,
       `user:cache:board_app_admin:${userId}`,
       `admin:access:${userId}`
+    );
+    await redis.publish(
+      'boardstack:cache:inval:v1',
+      JSON.stringify({ scope: 'user', userId })
     );
   } catch {}
 }
@@ -108,6 +115,25 @@ async function updateUserLastLogin(
     'UPDATE users SET last_login_ip = ?, last_login_at = CURRENT_TIMESTAMP WHERE id = ?',
     [ip, userId]
   );
+}
+
+async function enableUser2FA(userId: number, secret: string, backupCodes: string[]): Promise<boolean> {
+  const hashedCodes = backupCodes.map(hashBackupCode);
+  const [result] = await centralPool.execute<ResultSetHeader>(
+    'UPDATE users SET two_factor_enabled = 1, two_factor_secret = ?, two_factor_recovery_codes = ? WHERE id = ?',
+    [secret, JSON.stringify(hashedCodes), userId]
+  );
+  await invalidateUserCache(userId);
+  return result.affectedRows > 0;
+}
+
+async function disableUser2FA(userId: number): Promise<boolean> {
+  const [result] = await centralPool.execute<ResultSetHeader>(
+    'UPDATE users SET two_factor_enabled = 0, two_factor_secret = NULL, two_factor_recovery_codes = NULL WHERE id = ?',
+    [userId]
+  );
+  await invalidateUserCache(userId);
+  return result.affectedRows > 0;
 }
 
 async function getUser2FASecret(userId: number): Promise<{
@@ -174,6 +200,39 @@ async function verifyAndConsumeBackupCode(userId: number, inputCode: string): Pr
   }
 }
 
+async function updateUsername(userId: number, newUsername: string): Promise<boolean> {
+  const clean = newUsername.trim();
+  const [existing] = await centralPool.execute<RowDataPacket[]>(
+    'SELECT id FROM users WHERE username = ? AND id != ? LIMIT 1',
+    [clean, userId]
+  );
+  if (existing.length > 0) {
+    return false;
+  }
+  await centralPool.execute('UPDATE users SET username = ? WHERE id = ?', [clean, userId]);
+  await invalidateUserCache(userId);
+  return true;
+}
+
+async function updateUserEmail(userId: number, newEmail: string): Promise<boolean> {
+  const clean = newEmail.toLowerCase().trim();
+  const [existing] = await centralPool.execute<RowDataPacket[]>(
+    'SELECT id FROM users WHERE email = ? AND id != ? LIMIT 1',
+    [clean, userId]
+  );
+  if (existing.length > 0) {
+    return false;
+  }
+  await centralPool.execute('UPDATE users SET email = ? WHERE id = ?', [clean, userId]);
+  await invalidateUserCache(userId);
+  return true;
+}
+
+async function updateUserAvatar(userId: number, avatarUrl: string | null): Promise<void> {
+  await centralPool.execute('UPDATE users SET avatar_url = ? WHERE id = ?', [avatarUrl, userId]);
+  await invalidateUserCache(userId);
+}
+
 async function getUserPreferences(userId: number): Promise<UserPreferences> {
   const [rows] = await centralPool.execute<RowDataPacket[]>(
     'SELECT theme, language, reduce_motion, high_contrast, extended_alerts FROM user_preferences WHERE user_id = ? LIMIT 1',
@@ -191,8 +250,64 @@ async function getUserPreferences(userId: number): Promise<UserPreferences> {
   };
 }
 
+async function updateUserPreferences(
+  userId: number,
+  updates: Partial<UserPreferences>
+): Promise<UserPreferences> {
+  const current = await getUserPreferences(userId);
+  const rawTheme = typeof updates.theme === 'string' ? updates.theme.trim().toLowerCase() : '';
+
+  const next: UserPreferences = {
+    extended_alerts: updates.extended_alerts !== undefined ? Boolean(updates.extended_alerts) : current.extended_alerts,
+    high_contrast: updates.high_contrast !== undefined ? Boolean(updates.high_contrast) : current.high_contrast,
+    language: current.language,
+    reduce_motion: updates.reduce_motion !== undefined ? Boolean(updates.reduce_motion) : current.reduce_motion,
+    theme: rawTheme && ALLOWED_THEMES.has(rawTheme) ? rawTheme : current.theme,
+  };
+
+  if (
+    next.extended_alerts === current.extended_alerts &&
+    next.high_contrast === current.high_contrast &&
+    next.reduce_motion === current.reduce_motion &&
+    next.theme === current.theme
+  ) {
+    return current;
+  }
+
+  await centralPool.execute(
+    `INSERT INTO user_preferences (user_id, theme, language, reduce_motion, high_contrast, extended_alerts)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE
+       theme = VALUES(theme),
+       reduce_motion = VALUES(reduce_motion),
+       high_contrast = VALUES(high_contrast),
+       extended_alerts = VALUES(extended_alerts)`,
+    [
+      userId,
+      next.theme,
+      next.language,
+      next.reduce_motion,
+      next.high_contrast,
+      next.extended_alerts,
+    ]
+  );
+
+  try {
+    const redis = getRedisClient();
+    await redis.set(`user:prefs:${userId}`, JSON.stringify(next), 'EX', 3600);
+    await redis.publish(
+      'boardstack:cache:inval:v1',
+      JSON.stringify({ scope: 'user', userId })
+    );
+  } catch {}
+
+  return next;
+}
+
 export {
   DEFAULT_PREFERENCES,
+  disableUser2FA,
+  enableUser2FA,
   findUserByEmail,
   findUserByGoogleId,
   findUserById,
@@ -200,8 +315,12 @@ export {
   getUserPreferences,
   invalidateUserCache,
   linkGoogleAccount,
+  updateUserAvatar,
+  updateUserEmail,
   updateUserLastLogin,
+  updateUsername,
   updateUserPassword,
+  updateUserPreferences,
   verifyAndConsumeBackupCode
 };
 

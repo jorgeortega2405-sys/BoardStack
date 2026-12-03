@@ -1,4 +1,4 @@
-import { Language } from '../types/common.types.js';
+import type { Language } from '../types/common.types.js';
 
 const AVAILABLE_LANGUAGES: Language[] = [
   { code: 'es', name: 'Español' },
@@ -35,4 +35,8 @@ function getLanguageName(code: string): string {
   return found ? found.name : 'Español';
 }
 
-export { AVAILABLE_LANGUAGES, DEFAULT_LANGUAGE, getLanguageName };
+export {
+  AVAILABLE_LANGUAGES,
+  DEFAULT_LANGUAGE,
+  getLanguageName
+};

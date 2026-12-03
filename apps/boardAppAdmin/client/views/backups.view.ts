@@ -53,13 +53,6 @@ interface BackupRecordItem {
   uuid: string;
 }
 
-interface BackupSecuritySummary {
-  backupsBucketConfigured: boolean;
-  encryptionAlgorithm: string;
-  encryptionConfigured: boolean;
-  storageBucket: string;
-}
-
 interface BackupScheduleItem {
   interval_hours: number;
   is_enabled: boolean;
@@ -165,8 +158,6 @@ async function createBackupsView(): Promise<HTMLElement> {
         </div>
       </div>
 
-      <div class="component-summary-strip" data-ref="backups-summary-strip"></div>
-
       <div class="component-block__scrollable" data-ref="backups-scrollable">
         <div class="component-table-wrapper component-table-wrapper--flush" data-ref="backups-table-wrapper">
           <table class="component-table component-table--flush" data-ref="backups-table">
@@ -183,7 +174,6 @@ async function createBackupsView(): Promise<HTMLElement> {
             <tbody data-ref="backups-tbody"></tbody>
           </table>
         </div>
-        <div data-ref="backups-empty-host"></div>
         <div class="component-infinite-sentinel is-hidden" data-ref="backups-sentinel"></div>
       </div>
     </div>
@@ -193,10 +183,9 @@ async function createBackupsView(): Promise<HTMLElement> {
 
   const BACKUPS_PAGE_SIZE = 25;
   const scrollableEl = container.querySelector<HTMLElement>('[data-ref="backups-scrollable"]');
-  const summaryStripEl = container.querySelector<HTMLElement>('[data-ref="backups-summary-strip"]');
   const tableWrapper = container.querySelector<HTMLElement>('[data-ref="backups-table-wrapper"]');
+  const tableEl = container.querySelector<HTMLElement>('[data-ref="backups-table"]');
   const tbodyEl = container.querySelector<HTMLElement>('[data-ref="backups-tbody"]');
-  const emptyHost = container.querySelector<HTMLElement>('[data-ref="backups-empty-host"]');
   const sentinelEl = container.querySelector<HTMLElement>('[data-ref="backups-sentinel"]');
   const selectionActionsEl = container.querySelector<HTMLElement>('[data-ref="backups-selection-actions"]');
   const defaultActionsEl = container.querySelector<HTMLElement>('[data-ref="backups-default-actions"]');
@@ -213,12 +202,6 @@ async function createBackupsView(): Promise<HTMLElement> {
   let backupsCache: BackupRecordItem[] = [];
   let targetsCache: ManagedDatabaseTarget[] = [];
   let scheduleCache: BackupScheduleItem | null = null;
-  let securitySummary: BackupSecuritySummary = {
-    backupsBucketConfigured: false,
-    encryptionAlgorithm: 'AES-256-GCM',
-    encryptionConfigured: false,
-    storageBucket: '',
-  };
   let selectedUuid: string | null = null;
   let hasMore = false;
   let requestSeq = 0;
@@ -228,37 +211,6 @@ async function createBackupsView(): Promise<HTMLElement> {
   const getSelectedBackup = (): BackupRecordItem | null => {
     if (!selectedUuid) return null;
     return backupsCache.find((b) => b.uuid === selectedUuid) || null;
-  };
-
-  const renderSummaryStrip = () => {
-    if (!summaryStripEl) return;
-
-    const encLabel = securitySummary.encryptionConfigured
-      ? i18n.t('admin.backups.badge_aes')
-      : i18n.t('admin.backups.badge_encryption_missing');
-
-    const s3Label = securitySummary.backupsBucketConfigured
-      ? i18n.t('admin.backups.badge_s3_private', { bucket: securitySummary.storageBucket })
-      : i18n.t('admin.backups.badge_s3_missing');
-
-    let scheduleLabel = i18n.t('admin.backups.badge_schedule_off');
-    if (scheduleCache?.is_enabled) {
-      scheduleLabel = i18n.t('admin.backups.badge_schedule_on', {
-        days: scheduleCache.retention_days,
-        hours: scheduleCache.interval_hours,
-      });
-    }
-
-    const nextRunBadge = scheduleCache?.is_enabled && scheduleCache.next_run_at
-      ? `<span class="component-badge component-badge--sm">${escapeHtml(i18n.t('admin.backups.next_run_label', { date: formatDateTime(scheduleCache.next_run_at) }))}</span>`
-      : '';
-
-    summaryStripEl.innerHTML = `
-      <span class="component-badge component-badge--sm">${escapeHtml(encLabel)}</span>
-      <span class="component-badge component-badge--sm">${escapeHtml(s3Label)}</span>
-      <span class="component-badge component-badge--sm">${escapeHtml(scheduleLabel)}</span>
-      ${nextRunBadge}
-    `;
   };
 
   const syncSelectionHeader = () => {
@@ -368,24 +320,34 @@ async function createBackupsView(): Promise<HTMLElement> {
   }).join('');
 
   const renderRows = () => {
-    if (!tbodyEl || !emptyHost || !tableWrapper) return;
+    if (!tbodyEl) return;
 
     if (backupsCache.length === 0) {
       tbodyEl.innerHTML = '';
-      tableWrapper.classList.add('is-hidden');
-      renderEmptyState({
-        container: emptyHost,
-        dataRef: 'backups-empty-state',
-        desc: i18n.t('admin.backups.empty_desc'),
-        graphicType: 'backups',
-        title: i18n.t('admin.backups.empty_title'),
-      });
+      tableEl?.classList.add('is-hidden');
+      if (tableWrapper) {
+        renderEmptyState({
+          container: tableWrapper,
+          dataRef: 'backups-empty-state',
+          desc: activeSearchQuery
+            ? i18n.t('admin.backups.empty_filtered_desc')
+            : i18n.t('admin.backups.empty_desc'),
+          graphicType: activeSearchQuery ? 'search' : 'backups',
+          isTable: true,
+          title: activeSearchQuery
+            ? i18n.t('admin.backups.empty_filtered_title')
+            : i18n.t('admin.backups.empty_title'),
+        });
+      }
+      selectedUuid = null;
       syncSelectionHeader();
       return;
     }
 
-    tableWrapper.classList.remove('is-hidden');
-    removeEmptyState(emptyHost, 'backups-empty-state');
+    tableEl?.classList.remove('is-hidden');
+    if (tableWrapper) {
+      removeEmptyState(tableWrapper, 'backups-empty-state');
+    }
 
     tbodyEl.innerHTML = buildBackupRowsHtml(backupsCache);
     syncSelectionHeader();
@@ -427,7 +389,7 @@ async function createBackupsView(): Promise<HTMLElement> {
     try {
       const searchParam = activeSearchQuery ? `&search=${encodeURIComponent(activeSearchQuery)}` : '';
       const [backupsRes, targetsRes, scheduleRes] = await Promise.all([
-        getApi<{ backups?: BackupRecordItem[]; hasMore?: boolean; ok?: boolean; security?: BackupSecuritySummary }>(
+        getApi<{ backups?: BackupRecordItem[]; hasMore?: boolean; ok?: boolean }>(
           `/api/admin/backups?app=global&limit=${BACKUPS_PAGE_SIZE}&offset=0${searchParam}`
         ),
         getApi<{ ok?: boolean; targets?: ManagedDatabaseTarget[] }>('/api/admin/backups/targets?app=global'),
@@ -439,9 +401,6 @@ async function createBackupsView(): Promise<HTMLElement> {
       if (backupsRes.ok && Array.isArray(backupsRes.backups)) {
         backupsCache = backupsRes.backups;
         hasMore = Boolean(backupsRes.hasMore);
-        if (backupsRes.security) {
-          securitySummary = backupsRes.security;
-        }
         if (selectedUuid && !backupsCache.some((b) => b.uuid === selectedUuid)) {
           selectedUuid = null;
         }
@@ -455,7 +414,6 @@ async function createBackupsView(): Promise<HTMLElement> {
         scheduleCache = scheduleRes.schedule;
       }
 
-      renderSummaryStrip();
       renderRows();
     } catch {
       if (currentSeq !== requestSeq) return;

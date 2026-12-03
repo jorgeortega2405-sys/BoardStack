@@ -563,27 +563,10 @@ WHERE r.code = 'USER' AND a.code = 'board_app_one';
 
 INSERT IGNORE INTO app_admin_pages (app_id, module_key, label_key, icon, route_path, required_permission, sort_order, is_enabled) VALUES
   (NULL, 'overview', 'seo.home_title', 'dashboard', '/', 'admin:overview:view', 1, TRUE),
-  (NULL, 'apps', 'seo.apps_title', 'apps', '/apps', 'admin:apps:view', 2, TRUE),
-  (NULL, 'users', 'seo.users_title', 'groups', '/users', 'admin:users:view', 3, TRUE),
-  (NULL, 'roles', 'seo.roles_title', 'shield', '/roles', 'admin:roles:view', 4, TRUE),
-  (NULL, 'audit', 'seo.audit_title', 'description', '/audit', 'audit:read', 5, TRUE),
-  (NULL, 'backups', 'seo.backups_title', 'cloud_upload', '/backups', 'backups:view', 6, TRUE);
-
-INSERT IGNORE INTO app_admin_pages (app_id, module_key, label_key, icon, route_path, required_permission, sort_order, is_enabled)
-SELECT a.id, 'overview', 'seo.home_title', 'dashboard', '/', 'admin:overview:view', 1, TRUE
-FROM apps a WHERE a.code = 'board_app_template';
-
-INSERT IGNORE INTO app_admin_pages (app_id, module_key, label_key, icon, route_path, required_permission, sort_order, is_enabled)
-SELECT a.id, 'users', 'seo.users_title', 'groups', '/users', 'admin:users:view', 2, TRUE
-FROM apps a WHERE a.code = 'board_app_template';
-
-INSERT IGNORE INTO app_admin_pages (app_id, module_key, label_key, icon, route_path, required_permission, sort_order, is_enabled)
-SELECT a.id, 'billing', 'seo.billing_title', 'credit_card', '/billing', 'billing:view', 3, TRUE
-FROM apps a WHERE a.code = 'board_app_template';
-
-INSERT IGNORE INTO app_admin_pages (app_id, module_key, label_key, icon, route_path, required_permission, sort_order, is_enabled)
-SELECT a.id, 'audit', 'seo.audit_title', 'description', '/audit', 'audit:read', 4, TRUE
-FROM apps a WHERE a.code = 'board_app_template';
+  (NULL, 'users', 'seo.users_title', 'groups', '/users', 'admin:users:view', 2, TRUE),
+  (NULL, 'roles', 'seo.roles_title', 'shield', '/roles', 'admin:roles:view', 3, TRUE),
+  (NULL, 'audit', 'seo.audit_title', 'description', '/audit', 'audit:read', 4, TRUE),
+  (NULL, 'backups', 'seo.backups_title', 'cloud_upload', '/backups', 'backups:view', 5, TRUE);
 
 INSERT IGNORE INTO app_admin_pages (app_id, module_key, label_key, icon, route_path, required_permission, sort_order, is_enabled)
 SELECT a.id, 'canvases', 'seo.canvases_title', 'grid_view', '/canvases', 'admin:overview:view', 1, TRUE

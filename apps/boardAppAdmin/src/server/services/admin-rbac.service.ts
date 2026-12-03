@@ -40,6 +40,9 @@ interface AdminPageRow extends RowDataPacket {
   sort_order: number;
 }
 
+const HIDDEN_ADMIN_APP_CODES = new Set(['board_app_template']);
+const HIDDEN_ADMIN_MODULE_KEYS = new Set(['apps']);
+
 async function invalidateAdminUserCaches(userId: number): Promise<void> {
   try {
     const redis = getRedisClient();
@@ -128,7 +131,7 @@ async function getAdminAccessSummary(userId: number, bypassCache = false): Promi
 
   if (hasGlobalAccess) {
     const globalPages: AdminPageItem[] = pageRows
-      .filter((p) => p.app_id === null && globalPermSet.has(p.required_permission))
+      .filter((p) => p.app_id === null && !HIDDEN_ADMIN_MODULE_KEYS.has(p.module_key) && globalPermSet.has(p.required_permission))
       .map((p) => ({
         icon: p.icon,
         id: p.id,
@@ -155,7 +158,7 @@ async function getAdminAccessSummary(userId: number, bypassCache = false): Promi
   }
 
   for (const app of appRows) {
-    if (Boolean(app.is_admin_app)) {
+    if (Boolean(app.is_admin_app) || HIDDEN_ADMIN_APP_CODES.has(app.code)) {
       continue;
     }
 
@@ -175,7 +178,7 @@ async function getAdminAccessSummary(userId: number, bypassCache = false): Promi
     }
 
     const appPages: AdminPageItem[] = pageRows
-      .filter((p) => p.app_id === app.id && appPermSet.has(p.required_permission))
+      .filter((p) => p.app_id === app.id && !HIDDEN_ADMIN_MODULE_KEYS.has(p.module_key) && appPermSet.has(p.required_permission))
       .map((p) => ({
         icon: p.icon,
         id: p.id,
