@@ -7,6 +7,29 @@ import { openConfirmModal, openModal } from '../components/modal.component.js';
 import { renderIcons } from '../services/icon.service.js';
 import { toast } from '../services/toast.service.js';
 
+const DEFAULT_PLACE_PALETTE: readonly string[] = [
+  '#000000',
+  '#52525B',
+  '#A1A1AA',
+  '#FFFFFF',
+  '#991B1B',
+  '#EF4444',
+  '#F97316',
+  '#FACC15',
+  '#15803D',
+  '#22C55E',
+  '#06B6D4',
+  '#1D4ED8',
+  '#3B82F6',
+  '#7C3AED',
+  '#EC4899',
+  '#92400E',
+];
+const HEX_COLOR_REGEX = /^#[0-9A-F]{6}$/i;
+const LOGO_GRID_SIZE = 10;
+const MAX_PLACE_PALETTE_COLORS = 32;
+const MIN_PLACE_PALETTE_COLORS = 2;
+
 type SecretImageDecodeResult =
   | { actualHeight: number; actualWidth: number; error: 'dimensions_mismatch'; ok: false }
   | { error: 'invalid_file'; ok: false }
@@ -30,6 +53,7 @@ interface AdminCanvasItem {
   is_closed: boolean;
   is_public: boolean;
   name: string;
+  place_palette?: string[] | null;
   placed_pixels: number;
   placement_count: number;
   price_per_pixel_cents: number;
@@ -125,7 +149,7 @@ async function createCanvasesView(): Promise<HTMLElement> {
   container.setAttribute('data-ref', 'admin-canvases-layout');
 
   const scope = adminContextService.getActiveScope();
-  const scopeCode = scope?.code || 'board_app_one';
+  const scopeCode = scope?.code || 'muralboard';
   const canManageCanvases = Boolean(scope?.permissions.includes('operations:manage'));
 
   container.innerHTML = `
@@ -151,12 +175,12 @@ async function createCanvasesView(): Promise<HTMLElement> {
               <input type="file" accept="image/png,image/jpeg,image/webp" class="is-hidden" data-ref="input-secret-image-file" />
               <button
                 type="button"
-                class="component-button component-button--h34 is-hidden"
+                class="component-button component-button--h34 component-button--icon-only is-hidden"
                 data-ref="btn-selected-secret-image"
                 data-tooltip="${escapeHtml(i18n.t('admin.canvases.action_upload_secret'))}"
+                aria-label="${escapeHtml(i18n.t('admin.canvases.action_upload_secret'))}"
               >
                 <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#photo_library"></use></svg>
-                <span data-ref="btn-selected-secret-label">${escapeHtml(i18n.t('admin.canvases.action_upload_secret'))}</span>
               </button>
               <button
                 type="button"
@@ -169,17 +193,21 @@ async function createCanvasesView(): Promise<HTMLElement> {
               </button>
               <button
                 type="button"
-                class="component-button component-button--h34"
+                class="component-button component-button--h34 component-button--icon-only"
                 data-ref="btn-selected-close-canvas"
+                data-tooltip="${escapeHtml(i18n.t('admin.canvases.action_close'))}"
+                aria-label="${escapeHtml(i18n.t('admin.canvases.action_close'))}"
               >
-                <span data-ref="btn-selected-close-label"></span>
+                <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#lock"></use></svg>
               </button>
               <button
                 type="button"
-                class="component-button component-button--h34 component-button--danger"
+                class="component-button component-button--h34 component-button--icon-only"
                 data-ref="btn-selected-toggle-canvas"
+                data-tooltip="${escapeHtml(i18n.t('admin.canvases.action_disable'))}"
+                aria-label="${escapeHtml(i18n.t('admin.canvases.action_disable'))}"
               >
-                <span data-ref="btn-selected-toggle-label"></span>
+                <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#block"></use></svg>
               </button>
             ` : ''}
           </div>
@@ -244,12 +272,9 @@ async function createCanvasesView(): Promise<HTMLElement> {
   const btnOpenSelected = container.querySelector<HTMLAnchorElement>('[data-ref="btn-selected-open-canvas"]');
   const secretFileInput = container.querySelector<HTMLInputElement>('[data-ref="input-secret-image-file"]');
   const btnSecretImageSelected = container.querySelector<HTMLButtonElement>('[data-ref="btn-selected-secret-image"]');
-  const btnSecretImageLabel = container.querySelector<HTMLElement>('[data-ref="btn-selected-secret-label"]');
   const btnEditSelected = container.querySelector<HTMLButtonElement>('[data-ref="btn-selected-edit-canvas"]');
   const btnCloseSelected = container.querySelector<HTMLButtonElement>('[data-ref="btn-selected-close-canvas"]');
-  const btnCloseLabel = container.querySelector<HTMLElement>('[data-ref="btn-selected-close-label"]');
   const btnToggleSelected = container.querySelector<HTMLButtonElement>('[data-ref="btn-selected-toggle-canvas"]');
-  const btnToggleLabel = container.querySelector<HTMLElement>('[data-ref="btn-selected-toggle-label"]');
   const btnCreate = container.querySelector<HTMLButtonElement>('[data-ref="btn-create-canvas"]');
   const btnToggleSearch = container.querySelector<HTMLButtonElement>('[data-ref="btn-toggle-search"]');
   const searchToolbar = container.querySelector<HTMLElement>('[data-ref="canvases-search-toolbar"]');
@@ -292,25 +317,31 @@ async function createCanvasesView(): Promise<HTMLElement> {
       }
     }
 
-    if (btnCloseSelected && btnCloseLabel) {
-      btnCloseLabel.textContent = selected.is_closed
+    if (btnCloseSelected) {
+      const label = selected.is_closed
         ? i18n.t('admin.canvases.action_reopen')
         : i18n.t('admin.canvases.action_close');
+      btnCloseSelected.setAttribute('data-tooltip', label);
+      btnCloseSelected.setAttribute('aria-label', label);
+      const iconUse = btnCloseSelected.querySelector<SVGUseElement>('use');
+      if (iconUse) {
+        iconUse.setAttribute('href', selected.is_closed ? '/icons.svg#lock_open' : '/icons.svg#lock');
+      }
     }
 
     if (btnSecretImageSelected) {
       btnSecretImageSelected.classList.toggle('is-hidden', selected.canvas_type !== 'secret');
     }
 
-    if (btnToggleSelected && btnToggleLabel) {
-      if (selected.is_active) {
-        btnToggleSelected.classList.remove('component-button--black');
-        btnToggleSelected.classList.add('component-button--danger');
-        btnToggleLabel.textContent = i18n.t('admin.canvases.action_disable');
-      } else {
-        btnToggleSelected.classList.remove('component-button--danger');
-        btnToggleSelected.classList.add('component-button--black');
-        btnToggleLabel.textContent = i18n.t('admin.canvases.action_enable');
+    if (btnToggleSelected) {
+      const label = selected.is_active
+        ? i18n.t('admin.canvases.action_disable')
+        : i18n.t('admin.canvases.action_enable');
+      btnToggleSelected.setAttribute('data-tooltip', label);
+      btnToggleSelected.setAttribute('aria-label', label);
+      const iconUse = btnToggleSelected.querySelector<SVGUseElement>('use');
+      if (iconUse) {
+        iconUse.setAttribute('href', selected.is_active ? '/icons.svg#block' : '/icons.svg#check_circle');
       }
     }
   };
@@ -321,6 +352,15 @@ async function createCanvasesView(): Promise<HTMLElement> {
       ? 'secret'
       : (existingCanvas?.canvas_type === 'place' ? 'place' : 'logo');
     const typeLocked = Boolean(isEdit && (existingCanvas?.placed_pixels || 0) > 0);
+    let selectedCanvasType: 'logo' | 'place' | 'secret' = initialType;
+    const canvasTypeOptions: Array<{ icon: string; label: string; value: 'logo' | 'place' | 'secret' }> = [
+      { icon: 'grid_view', label: i18n.t('admin.canvases.type_logo'), value: 'logo' },
+      { icon: 'palette', label: i18n.t('admin.canvases.type_place'), value: 'place' },
+      { icon: 'auto_awesome', label: i18n.t('admin.canvases.type_secret'), value: 'secret' },
+    ];
+    const getCanvasTypeMeta = (typeVal: 'logo' | 'place' | 'secret') =>
+      canvasTypeOptions.find((opt) => opt.value === typeVal) || canvasTypeOptions[0];
+    const initialTypeMeta = getCanvasTypeMeta(selectedCanvasType);
     const initialName = existingCanvas?.name || '';
     const initialDesc = existingCanvas?.description || '';
     const initialWidth = existingCanvas?.width ?? 100;
@@ -335,6 +375,15 @@ async function createCanvasesView(): Promise<HTMLElement> {
     let pendingSecretFileName = '';
     let pendingSecretDims: { height: number; width: number } | null = null;
     let pendingSecretPngBlob: Blob | null = null;
+    const initialPaletteRaw = Array.isArray(existingCanvas?.place_palette)
+      ? existingCanvas.place_palette
+        .filter((c) => typeof c === 'string' && HEX_COLOR_REGEX.test(c.trim()))
+        .map((c) => c.trim().toUpperCase())
+      : [];
+    const initialPaletteUnique = Array.from(new Set(initialPaletteRaw));
+    let placePaletteDraft: string[] = initialPaletteUnique.length >= MIN_PLACE_PALETTE_COLORS
+      ? initialPaletteUnique.slice(0, MAX_PLACE_PALETTE_COLORS)
+      : [...DEFAULT_PLACE_PALETTE];
 
     const translationsDraft: Record<string, CanvasTranslationDraft> = {};
     if (existingCanvas?.translations) {
@@ -366,11 +415,17 @@ async function createCanvasesView(): Promise<HTMLElement> {
       return `${lang.name}${suffix}`;
     };
 
-    const renderLangMenuItemsHtml = () => AVAILABLE_LANGUAGES
+    const getFilteredLangs = (filter = '') => {
+      const clean = filter.trim().toLowerCase();
+      return AVAILABLE_LANGUAGES.filter((l) => !clean || l.name.toLowerCase().includes(clean) || l.code.toLowerCase().includes(clean));
+    };
+
+    const renderLangMenuItemsHtml = (filter = '') => getFilteredLangs(filter)
       .map((lang) => {
         const isActive = lang.code === activeLang;
         return `
-          <button type="button" class="component-menu__item component-menu__item${isActive ? ' is-active' : ''}" data-ref="option-canvas-lang-${escapeHtml(lang.code)}" data-value="${escapeHtml(lang.code)}">
+          <button type="button" class="component-menu__item${isActive ? ' is-active' : ''}" data-ref="option-canvas-lang-${escapeHtml(lang.code)}" data-value="${escapeHtml(lang.code)}">
+            <svg class="component-icon component-menu__item-icon" aria-hidden="true"><use href="/icons.svg#language"></use></svg>
             <span class="component-menu__item-text">${escapeHtml(getLangDisplayLabel(lang.code))}</span>
           </button>
         `;
@@ -395,9 +450,14 @@ async function createCanvasesView(): Promise<HTMLElement> {
                   <div class="component-menu__drag-zone component-modal-card__drag-zone" data-ref="dropdown-drag-zone" aria-hidden="true">
                     <div class="component-menu__drag-handle component-modal-card__drag-handle"></div>
                   </div>
-                  <div class="component-menu__list" data-ref="list-canvas-langs">
+                  <div class="component-menu__search" data-ref="search-wrapper-canvas-lang">
+                    <svg class="component-icon component-menu__search-icon" aria-hidden="true"><use href="/icons.svg#search"></use></svg>
+                    <input class="component-menu__search-input" data-ref="input-search-canvas-lang" placeholder="${escapeHtml(i18n.t('admin.canvases.search_language'))}" type="text" maxlength="50" autocomplete="off" />
+                  </div>
+                  <div class="component-menu__list component-menu__list--scrollable" data-ref="list-canvas-langs">
                     ${renderLangMenuItemsHtml()}
                   </div>
+                  <div class="component-menu__empty is-hidden" data-ref="empty-canvas-langs">${escapeHtml(i18n.t('admin.canvases.empty_language'))}</div>
                 </div>
               </div>
             </div>
@@ -432,36 +492,101 @@ async function createCanvasesView(): Promise<HTMLElement> {
           >${escapeHtml(translationsDraft[activeLang]?.description || '')}</textarea>
         </label>
 
-        <label class="component-form-group">
+        <div class="component-form-group" data-ref="canvas-type-group">
           <span class="component-form-label">${escapeHtml(i18n.t('admin.canvases.field_type'))}</span>
-          <select class="component-input" data-ref="select-canvas-type" ${typeLocked ? 'disabled' : ''}>
-            <option value="logo" ${initialType === 'logo' ? 'selected' : ''}>${escapeHtml(i18n.t('admin.canvases.type_logo'))}</option>
-            <option value="place" ${initialType === 'place' ? 'selected' : ''}>${escapeHtml(i18n.t('admin.canvases.type_place'))}</option>
-            <option value="secret" ${initialType === 'secret' ? 'selected' : ''}>${escapeHtml(i18n.t('admin.canvases.type_secret'))}</option>
-          </select>
-        </label>
+          <div class="component-dropdown component-dropdown--w-full" data-ref="dropdown-canvas-type">
+            <button
+              type="button"
+              class="component-dropdown__trigger component-dropdown__trigger--w-full"
+              data-ref="btn-trigger-canvas-type"
+              aria-label="${escapeHtml(i18n.t('admin.canvases.field_type'))}"
+              ${typeLocked ? 'disabled' : ''}
+            >
+              <div class="component-dropdown__trigger-left">
+                <svg class="component-icon component-dropdown__trigger-icon" data-ref="canvas-type-selected-icon" aria-hidden="true"><use href="/icons.svg#${escapeHtml(initialTypeMeta.icon)}"></use></svg>
+                <span class="component-dropdown__trigger-text" data-ref="canvas-type-selected-text">${escapeHtml(initialTypeMeta.label)}</span>
+              </div>
+              <svg class="component-icon component-dropdown__trigger-chevron" aria-hidden="true"><use href="/icons.svg#expand_more"></use></svg>
+            </button>
+            <div class="component-menu-backdrop" data-ref="dropdown-backdrop-canvas-type">
+              <div class="component-menu component-menu--dropdown component-menu--w-full component-menu--h-auto" data-ref="dropdown-menu-canvas-type">
+                <div class="component-menu__drag-zone component-modal-card__drag-zone" data-ref="dropdown-drag-zone" aria-hidden="true">
+                  <div class="component-menu__drag-handle component-modal-card__drag-handle"></div>
+                </div>
+                <div class="component-menu__list" data-ref="list-canvas-types">
+                  ${canvasTypeOptions.map((opt) => `
+                    <button type="button" class="component-menu__item${opt.value === selectedCanvasType ? ' is-active' : ''}" data-ref="option-canvas-type-${escapeHtml(opt.value)}" data-value="${escapeHtml(opt.value)}">
+                      <svg class="component-icon component-menu__item-icon" aria-hidden="true"><use href="/icons.svg#${escapeHtml(opt.icon)}"></use></svg>
+                      <span class="component-menu__item-text">${escapeHtml(opt.label)}</span>
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
 
         <div class="component-form-row">
           <label class="component-form-group">
             <span class="component-form-label">${escapeHtml(i18n.t('admin.canvases.field_width'))}</span>
-            <input type="number" class="component-input" data-ref="input-canvas-width" min="10" max="2000" step="1" value="${escapeHtml(String(initialWidth))}" />
+            <input type="number" class="component-input" data-ref="input-canvas-width" min="10" max="2000" step="${initialType === 'logo' ? '10' : '1'}" value="${escapeHtml(String(initialWidth))}" />
           </label>
           <label class="component-form-group">
             <span class="component-form-label">${escapeHtml(i18n.t('admin.canvases.field_height'))}</span>
-            <input type="number" class="component-input" data-ref="input-canvas-height" min="10" max="2000" step="1" value="${escapeHtml(String(initialHeight))}" />
+            <input type="number" class="component-input" data-ref="input-canvas-height" min="10" max="2000" step="${initialType === 'logo' ? '10' : '1'}" value="${escapeHtml(String(initialHeight))}" />
           </label>
         </div>
-        <p class="component-form-hint" data-ref="canvas-dimensions-hint">${escapeHtml(i18n.t('admin.canvases.field_dimensions_hint'))}</p>
+        <p class="component-form-hint" data-ref="canvas-dimensions-hint">${escapeHtml(i18n.t(initialType === 'logo' ? 'admin.canvases.field_dimensions_hint_logo' : 'admin.canvases.field_dimensions_hint'))}</p>
 
         <label class="component-form-group">
           <span class="component-form-label">${escapeHtml(i18n.t('admin.canvases.field_price_usd'))}</span>
           <input type="number" class="component-input" data-ref="input-canvas-price" min="0" max="1000" step="0.01" value="${escapeHtml(initialPriceUsd)}" ${initialType === 'place' ? 'disabled' : ''} />
         </label>
 
+        <div class="component-palette-editor${initialType !== 'place' ? ' is-hidden' : ''}" data-ref="canvas-place-palette-section">
+          <div class="component-palette-editor__header">
+            <div class="component-palette-editor__meta">
+              <span class="component-form-label">${escapeHtml(i18n.t('admin.canvases.field_palette'))}</span>
+              <span class="component-palette-editor__count" data-ref="palette-count"></span>
+            </div>
+            <button type="button" class="component-button component-button--h34" data-ref="btn-palette-reset">
+              <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#refresh"></use></svg>
+              <span>${escapeHtml(i18n.t('admin.canvases.action_reset_palette'))}</span>
+            </button>
+          </div>
+          <div class="component-palette-editor__list" data-ref="palette-chip-list"></div>
+          <div class="component-palette-editor__controls">
+            <input
+              type="color"
+              class="component-palette-editor__picker"
+              data-ref="input-palette-color"
+              value="#3B82F6"
+              aria-label="${escapeHtml(i18n.t('admin.canvases.field_palette_picker_aria'))}"
+            />
+            <input
+              type="text"
+              class="component-input component-palette-editor__hex-input"
+              data-ref="input-palette-hex"
+              maxlength="7"
+              value="#3B82F6"
+              placeholder="${escapeHtml(i18n.t('admin.canvases.field_palette_hex_placeholder'))}"
+              autocomplete="off"
+            />
+            <button type="button" class="component-button component-button--h34 component-button--black" data-ref="btn-palette-add">
+              <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#add"></use></svg>
+              <span>${escapeHtml(i18n.t('admin.canvases.action_add_color'))}</span>
+            </button>
+          </div>
+          <p class="component-form-hint">${escapeHtml(i18n.t('admin.canvases.field_palette_hint'))}</p>
+        </div>
+
         <div class="component-form-group${initialType !== 'secret' ? ' is-hidden' : ''}" data-ref="canvas-secret-bg-section">
           <label class="component-checkbox-row">
             <input type="checkbox" class="component-checkbox" data-ref="input-canvas-has-secret-bg" ${hasExistingSecretImage ? 'checked' : ''} />
-            <span>${escapeHtml(i18n.t('admin.canvases.field_secret_bg_enable'))}</span>
+            <div class="component-checkbox-row__content">
+              <span class="component-checkbox-row__title">${escapeHtml(i18n.t('admin.canvases.field_secret_bg_enable'))}</span>
+              <span class="component-checkbox-row__desc">${escapeHtml(i18n.t('admin.canvases.field_secret_bg_desc'))}</span>
+            </div>
           </label>
           <div class="component-form-subpanel${hasExistingSecretImage ? '' : ' is-hidden'}" data-ref="canvas-secret-bg-picker">
             <p class="component-form-hint" data-ref="canvas-secret-bg-hint">${escapeHtml(i18n.t('admin.canvases.field_secret_bg_hint', { height: initialHeight, width: initialWidth }))}</p>
@@ -478,22 +603,32 @@ async function createCanvasesView(): Promise<HTMLElement> {
 
         <label class="component-checkbox-row">
           <input type="checkbox" class="component-checkbox" data-ref="input-canvas-public" ${initialPublic ? 'checked' : ''} />
-          <span>${escapeHtml(i18n.t('admin.canvases.field_public'))}</span>
+          <div class="component-checkbox-row__content">
+            <span class="component-checkbox-row__title">${escapeHtml(i18n.t('admin.canvases.field_public'))}</span>
+            <span class="component-checkbox-row__desc">${escapeHtml(i18n.t('admin.canvases.field_public_desc'))}</span>
+          </div>
         </label>
 
         <label class="component-checkbox-row">
           <input type="checkbox" class="component-checkbox" data-ref="input-canvas-active" ${initialActive ? 'checked' : ''} />
-          <span>${escapeHtml(i18n.t('admin.canvases.field_active'))}</span>
+          <div class="component-checkbox-row__content">
+            <span class="component-checkbox-row__title">${escapeHtml(i18n.t('admin.canvases.field_active'))}</span>
+            <span class="component-checkbox-row__desc">${escapeHtml(i18n.t('admin.canvases.field_active_desc'))}</span>
+          </div>
         </label>
 
         <label class="component-checkbox-row">
           <input type="checkbox" class="component-checkbox" data-ref="input-canvas-closed" ${initialClosed ? 'checked' : ''} />
-          <span>${escapeHtml(i18n.t('admin.canvases.field_closed'))}</span>
+          <div class="component-checkbox-row__content">
+            <span class="component-checkbox-row__title">${escapeHtml(i18n.t('admin.canvases.field_closed'))}</span>
+            <span class="component-checkbox-row__desc">${escapeHtml(i18n.t('admin.canvases.field_closed_desc'))}</span>
+          </div>
         </label>
       </div>
     `;
 
     let langDropdown: DropdownController | null = null;
+    let typeDropdown: DropdownController | null = null;
 
     const modal = openModal({
       bodyHtml,
@@ -502,6 +637,8 @@ async function createCanvasesView(): Promise<HTMLElement> {
       onClose: () => {
         langDropdown?.destroy();
         langDropdown = null;
+        typeDropdown?.destroy();
+        typeDropdown = null;
       },
       onConfirm: async (inst) => {
         inst.clearError();
@@ -518,10 +655,7 @@ async function createCanvasesView(): Promise<HTMLElement> {
         const widthVal = Number(inst.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-width"]')?.value);
         const heightVal = Number(inst.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-height"]')?.value);
         const priceUsdVal = Number(inst.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-price"]')?.value);
-        const selectedTypeVal = inst.body.querySelector<HTMLSelectElement>('[data-ref="select-canvas-type"]')?.value;
-        const canvasTypeVal = selectedTypeVal === 'secret'
-          ? 'secret'
-          : (selectedTypeVal === 'place' ? 'place' : 'logo');
+        const canvasTypeVal = selectedCanvasType;
         const isPublicVal = Boolean(inst.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-public"]')?.checked);
         const isActiveVal = Boolean(inst.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-active"]')?.checked);
         const isClosedVal = Boolean(inst.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-closed"]')?.checked);
@@ -534,6 +668,10 @@ async function createCanvasesView(): Promise<HTMLElement> {
         }
         if (!Number.isInteger(widthVal) || !Number.isInteger(heightVal) || widthVal < 10 || heightVal < 10 || widthVal > 2000 || heightVal > 2000) {
           inst.showError(i18n.t('admin.canvases.error_invalid_dimensions'));
+          return false;
+        }
+        if (canvasTypeVal === 'logo' && (widthVal % LOGO_GRID_SIZE !== 0 || heightVal % LOGO_GRID_SIZE !== 0)) {
+          inst.showError(i18n.t('admin.canvases.error_logo_dimensions_multiple'));
           return false;
         }
         const priceCents = canvasTypeVal === 'place' ? 0 : Math.round(priceUsdVal * 100);
@@ -563,6 +701,11 @@ async function createCanvasesView(): Promise<HTMLElement> {
           }
         }
 
+        if (canvasTypeVal === 'place' && (placePaletteDraft.length < MIN_PLACE_PALETTE_COLORS || placePaletteDraft.length > MAX_PLACE_PALETTE_COLORS)) {
+          inst.showError(i18n.t('admin.canvases.error_palette_bounds', { max: MAX_PLACE_PALETTE_COLORS, min: MIN_PLACE_PALETTE_COLORS }));
+          return false;
+        }
+
         const cleanedTranslations: Record<string, { description: string | null; name: string }> = {};
         for (const [langCode, entry] of Object.entries(translationsDraft)) {
           const cleanName = entry.name.trim();
@@ -583,6 +726,7 @@ async function createCanvasesView(): Promise<HTMLElement> {
           isClosed: isClosedVal,
           isPublic: isPublicVal,
           name: nameVal,
+          placePalette: canvasTypeVal === 'place' ? [...placePaletteDraft] : undefined,
           pricePerPixelCents: priceCents,
           translations: cleanedTranslations,
           width: widthVal,
@@ -656,16 +800,28 @@ async function createCanvasesView(): Promise<HTMLElement> {
 
     const langDropdownWrapperEl = modal.body.querySelector<HTMLElement>('[data-ref="dropdown-canvas-lang"]');
     const langSelectedTextEl = modal.body.querySelector<HTMLElement>('[data-ref="canvas-lang-selected-text"]');
+    const langSearchEl = modal.body.querySelector<HTMLInputElement>('[data-ref="input-search-canvas-lang"]');
     const langListEl = modal.body.querySelector<HTMLElement>('[data-ref="list-canvas-langs"]');
+    const langEmptyEl = modal.body.querySelector<HTMLElement>('[data-ref="empty-canvas-langs"]');
     const langPillsEl = modal.body.querySelector<HTMLElement>('[data-ref="canvas-lang-pills"]');
     const autoTranslateBtn = modal.body.querySelector<HTMLButtonElement>('[data-ref="btn-auto-translate"]');
     const autoTranslateLabelEl = modal.body.querySelector<HTMLElement>('[data-ref="btn-auto-translate-label"]');
     const nameInputEl = modal.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-name"]');
     const descInputEl = modal.body.querySelector<HTMLTextAreaElement>('[data-ref="input-canvas-description"]');
-    const typeSelectEl = modal.body.querySelector<HTMLSelectElement>('[data-ref="select-canvas-type"]');
+    const typeDropdownWrapperEl = modal.body.querySelector<HTMLElement>('[data-ref="dropdown-canvas-type"]');
+    const typeSelectedIconEl = modal.body.querySelector<SVGSVGElement>('[data-ref="canvas-type-selected-icon"]');
+    const typeSelectedTextEl = modal.body.querySelector<HTMLElement>('[data-ref="canvas-type-selected-text"]');
     const widthInputEl = modal.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-width"]');
     const heightInputEl = modal.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-height"]');
+    const dimensionsHintEl = modal.body.querySelector<HTMLElement>('[data-ref="canvas-dimensions-hint"]');
     const priceInputEl = modal.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-price"]');
+    const placePaletteSectionEl = modal.body.querySelector<HTMLElement>('[data-ref="canvas-place-palette-section"]');
+    const paletteCountEl = modal.body.querySelector<HTMLElement>('[data-ref="palette-count"]');
+    const paletteChipListEl = modal.body.querySelector<HTMLElement>('[data-ref="palette-chip-list"]');
+    const paletteColorInputEl = modal.body.querySelector<HTMLInputElement>('[data-ref="input-palette-color"]');
+    const paletteHexInputEl = modal.body.querySelector<HTMLInputElement>('[data-ref="input-palette-hex"]');
+    const paletteAddBtnEl = modal.body.querySelector<HTMLButtonElement>('[data-ref="btn-palette-add"]');
+    const paletteResetBtnEl = modal.body.querySelector<HTMLButtonElement>('[data-ref="btn-palette-reset"]');
     const secretBgSectionEl = modal.body.querySelector<HTMLElement>('[data-ref="canvas-secret-bg-section"]');
     const secretBgCheckboxEl = modal.body.querySelector<HTMLInputElement>('[data-ref="input-canvas-has-secret-bg"]');
     const secretBgPickerEl = modal.body.querySelector<HTMLElement>('[data-ref="canvas-secret-bg-picker"]');
@@ -677,6 +833,129 @@ async function createCanvasesView(): Promise<HTMLElement> {
 
     renderIcons(modal.body);
 
+    const syncDimensionsUi = () => {
+      const isLogo = selectedCanvasType === 'logo';
+      const stepVal = isLogo ? String(LOGO_GRID_SIZE) : '1';
+      if (widthInputEl) widthInputEl.step = stepVal;
+      if (heightInputEl) heightInputEl.step = stepVal;
+      if (dimensionsHintEl) {
+        dimensionsHintEl.textContent = i18n.t(
+          isLogo ? 'admin.canvases.field_dimensions_hint_logo' : 'admin.canvases.field_dimensions_hint'
+        );
+      }
+    };
+
+    const syncPlacePaletteUi = () => {
+      const isPlace = selectedCanvasType === 'place';
+      placePaletteSectionEl?.classList.toggle('is-hidden', !isPlace);
+
+      if (paletteCountEl) {
+        paletteCountEl.textContent = i18n.t('admin.canvases.field_palette_count', {
+          count: placePaletteDraft.length,
+          max: MAX_PLACE_PALETTE_COLORS,
+        });
+      }
+
+      if (paletteAddBtnEl) {
+        paletteAddBtnEl.disabled = placePaletteDraft.length >= MAX_PLACE_PALETTE_COLORS;
+      }
+
+      if (!paletteChipListEl) return;
+
+      const disableRemove = placePaletteDraft.length <= MIN_PLACE_PALETTE_COLORS;
+      paletteChipListEl.innerHTML = placePaletteDraft
+        .map((hex, idx) => `
+          <span class="component-palette-editor__chip" data-ref="palette-chip-${idx}">
+            <span class="component-palette-editor__swatch" data-color-hex="${escapeHtml(hex)}"></span>
+            <span class="component-palette-editor__hex">${escapeHtml(hex)}</span>
+            <button
+              type="button"
+              class="component-palette-editor__remove"
+              data-ref="btn-palette-remove-${idx}"
+              data-color-hex="${escapeHtml(hex)}"
+              aria-label="${escapeHtml(i18n.t('admin.canvases.action_remove_color', { color: hex }))}"
+              ${disableRemove ? 'disabled' : ''}
+            >
+              <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#close"></use></svg>
+            </button>
+          </span>
+        `)
+        .join('');
+
+      paletteChipListEl.querySelectorAll<HTMLElement>('.component-palette-editor__swatch').forEach((swatch) => {
+        const hex = swatch.getAttribute('data-color-hex') || '#000000';
+        swatch.style.backgroundColor = hex;
+      });
+
+      renderIcons(paletteChipListEl);
+
+      paletteChipListEl.querySelectorAll<HTMLButtonElement>('.component-palette-editor__remove').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          modal.clearError();
+          if (placePaletteDraft.length <= MIN_PLACE_PALETTE_COLORS) {
+            modal.showError(i18n.t('admin.canvases.error_palette_min', { min: MIN_PLACE_PALETTE_COLORS }));
+            return;
+          }
+          const hex = btn.getAttribute('data-color-hex') || '';
+          placePaletteDraft = placePaletteDraft.filter((item) => item !== hex);
+          syncPlacePaletteUi();
+        });
+      });
+    };
+
+    const addPaletteColorFromInput = () => {
+      modal.clearError();
+      if (placePaletteDraft.length >= MAX_PLACE_PALETTE_COLORS) {
+        modal.showError(i18n.t('admin.canvases.error_palette_max', { max: MAX_PLACE_PALETTE_COLORS }));
+        return;
+      }
+      const rawVal = (paletteHexInputEl?.value || paletteColorInputEl?.value || '').trim();
+      const withHash = rawVal.startsWith('#') ? rawVal : `#${rawVal}`;
+      if (!HEX_COLOR_REGEX.test(withHash)) {
+        modal.showError(i18n.t('admin.canvases.error_invalid_color'));
+        return;
+      }
+      const normalized = withHash.toUpperCase();
+      if (placePaletteDraft.includes(normalized)) {
+        modal.showError(i18n.t('admin.canvases.error_duplicate_color'));
+        return;
+      }
+      placePaletteDraft.push(normalized);
+      if (paletteColorInputEl) paletteColorInputEl.value = normalized;
+      if (paletteHexInputEl) paletteHexInputEl.value = normalized;
+      syncPlacePaletteUi();
+    };
+
+    paletteColorInputEl?.addEventListener('input', () => {
+      const nextHex = paletteColorInputEl.value.trim().toUpperCase();
+      if (HEX_COLOR_REGEX.test(nextHex) && paletteHexInputEl) {
+        paletteHexInputEl.value = nextHex;
+      }
+    });
+
+    paletteHexInputEl?.addEventListener('input', () => {
+      const raw = paletteHexInputEl.value.trim();
+      const withHash = raw.startsWith('#') ? raw : `#${raw}`;
+      if (HEX_COLOR_REGEX.test(withHash) && paletteColorInputEl) {
+        paletteColorInputEl.value = withHash.toUpperCase();
+      }
+    });
+
+    paletteHexInputEl?.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        addPaletteColorFromInput();
+      }
+    });
+
+    paletteAddBtnEl?.addEventListener('click', addPaletteColorFromInput);
+
+    paletteResetBtnEl?.addEventListener('click', () => {
+      modal.clearError();
+      placePaletteDraft = [...DEFAULT_PLACE_PALETTE];
+      syncPlacePaletteUi();
+    });
+
     const getCurrentDims = () => {
       const w = Number(widthInputEl?.value);
       const h = Number(heightInputEl?.value);
@@ -687,7 +966,7 @@ async function createCanvasesView(): Promise<HTMLElement> {
     };
 
     const syncSecretBgUi = () => {
-      const isSecret = typeSelectEl?.value === 'secret';
+      const isSecret = selectedCanvasType === 'secret';
       const isEnabled = Boolean(secretBgCheckboxEl?.checked);
       const dims = getCurrentDims();
 
@@ -795,24 +1074,56 @@ async function createCanvasesView(): Promise<HTMLElement> {
     widthInputEl?.addEventListener('input', handleDimsChange);
     heightInputEl?.addEventListener('input', handleDimsChange);
 
-    if (typeSelectEl && priceInputEl) {
-      typeSelectEl.addEventListener('change', () => {
-        if (typeSelectEl.value === 'place') {
-          priceInputEl.value = '0.00';
-          priceInputEl.disabled = true;
-        } else {
-          priceInputEl.disabled = false;
-          if (typeSelectEl.value === 'secret') {
-            priceInputEl.value = '1.00';
-          } else if (priceInputEl.value === '1.00' || priceInputEl.value === '0.00') {
-            priceInputEl.value = '0.50';
+    if (!typeLocked && typeDropdownWrapperEl) {
+      typeDropdown = setupDropdown(typeDropdownWrapperEl, {
+        onSelect: (val) => {
+          const nextType = val === 'secret' ? 'secret' : (val === 'place' ? 'place' : 'logo');
+          selectedCanvasType = nextType;
+          const meta = getCanvasTypeMeta(nextType);
+          if (typeSelectedTextEl) {
+            typeSelectedTextEl.textContent = meta.label;
           }
-        }
-        syncSecretBgUi();
+          const iconUse = typeSelectedIconEl?.querySelector('use');
+          if (iconUse) {
+            iconUse.setAttribute('href', `/icons.svg#${meta.icon}`);
+          }
+          typeDropdownWrapperEl.querySelectorAll('.component-menu__item').forEach((item) => {
+            item.classList.toggle('is-active', item.getAttribute('data-value') === nextType);
+          });
+          if (priceInputEl) {
+            if (nextType === 'place') {
+              priceInputEl.value = '0.00';
+              priceInputEl.disabled = true;
+            } else {
+              priceInputEl.disabled = false;
+              if (nextType === 'secret') {
+                priceInputEl.value = '1.00';
+              } else if (priceInputEl.value === '1.00' || priceInputEl.value === '0.00') {
+                priceInputEl.value = '0.50';
+              }
+            }
+          }
+          syncDimensionsUi();
+          syncPlacePaletteUi();
+          syncSecretBgUi();
+        },
       });
     }
 
+    syncDimensionsUi();
+    syncPlacePaletteUi();
     syncSecretBgUi();
+
+    const renderLangMenu = (filter = '') => {
+      const filtered = getFilteredLangs(filter);
+      if (langEmptyEl) {
+        langEmptyEl.classList.toggle('is-hidden', filtered.length > 0);
+      }
+      if (langListEl) {
+        langListEl.innerHTML = renderLangMenuItemsHtml(filter);
+        renderIcons(langListEl);
+      }
+    };
 
     const renderLangPills = () => {
       if (!langPillsEl) return;
@@ -841,10 +1152,7 @@ async function createCanvasesView(): Promise<HTMLElement> {
       if (langSelectedTextEl) {
         langSelectedTextEl.textContent = getLangDisplayLabel(activeLang);
       }
-      if (langListEl) {
-        langListEl.innerHTML = renderLangMenuItemsHtml();
-        renderIcons(langListEl);
-      }
+      renderLangMenu(langSearchEl?.value || '');
     };
 
     const syncCurrentLangDraft = () => {
@@ -878,7 +1186,16 @@ async function createCanvasesView(): Promise<HTMLElement> {
 
     nameInputEl?.addEventListener('input', syncCurrentLangDraft);
     descInputEl?.addEventListener('input', syncCurrentLangDraft);
+    langSearchEl?.addEventListener('input', () => {
+      renderLangMenu(langSearchEl.value);
+    });
     langDropdown = setupDropdown(langDropdownWrapperEl, {
+      onClose: () => {
+        if (langSearchEl) {
+          langSearchEl.value = '';
+        }
+        renderLangMenu('');
+      },
       onSelect: (langCode) => {
         if (langCode) {
           switchLanguage(langCode);
@@ -1228,8 +1545,13 @@ async function createCanvasesView(): Promise<HTMLElement> {
       return;
     }
 
-    if (btnSecretImageSelected) btnSecretImageSelected.disabled = true;
-    if (btnSecretImageLabel) btnSecretImageLabel.textContent = i18n.t('admin.canvases.secret_upload_processing');
+    if (btnSecretImageSelected) {
+      const processingLabel = i18n.t('admin.canvases.secret_upload_processing');
+      btnSecretImageSelected.disabled = true;
+      btnSecretImageSelected.classList.add('is-loading');
+      btnSecretImageSelected.setAttribute('data-tooltip', processingLabel);
+      btnSecretImageSelected.setAttribute('aria-label', processingLabel);
+    }
 
     try {
       const targetW = Math.max(10, Number(selected.width) || 100);
@@ -1270,8 +1592,13 @@ async function createCanvasesView(): Promise<HTMLElement> {
     } catch {
       toast.error(i18n.t('admin.canvases.error_secret_upload'));
     } finally {
-      if (btnSecretImageSelected) btnSecretImageSelected.disabled = false;
-      if (btnSecretImageLabel) btnSecretImageLabel.textContent = i18n.t('admin.canvases.action_upload_secret');
+      if (btnSecretImageSelected) {
+        const defaultLabel = i18n.t('admin.canvases.action_upload_secret');
+        btnSecretImageSelected.disabled = false;
+        btnSecretImageSelected.classList.remove('is-loading');
+        btnSecretImageSelected.setAttribute('data-tooltip', defaultLabel);
+        btnSecretImageSelected.setAttribute('aria-label', defaultLabel);
+      }
     }
   });
 

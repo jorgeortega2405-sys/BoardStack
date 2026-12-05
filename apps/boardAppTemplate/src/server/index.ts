@@ -8,6 +8,7 @@ import {
 import {
   checkRedisHealth,
   closeRedisConnection,
+  getRedisClient,
   testRedisConnection,
 } from './config/redis.config.js';
 import compression from 'compression';
@@ -27,10 +28,44 @@ import path from 'path';
 import settingsRoutes from './routes/settings.routes.js';
 import subscriptionRoutes from './routes/subscription.routes.js';
 
+if (!config.sessionSecret || config.sessionSecret.length < 32) {
+  logger.system.error('[BoardStack] SESSION_SECRET must be configured with at least 32 characters.');
+  process.exit(1);
+}
+
 const app = express();
+app.disable('x-powered-by');
 const PORT = config.port;
 const HOST = config.host;
 let isShuttingDown = false;
+
+function parseOrigin(rawUrl: string): string {
+  if (!rawUrl) return '';
+  try {
+    return new URL(rawUrl).origin;
+  } catch {
+    return '';
+  }
+}
+
+const s3Origin = parseOrigin(config.awsS3.publicUrl);
+const isProdHttps =
+  config.nodeEnv === 'production' &&
+  Boolean(config.appUrl) &&
+  !config.appUrl.startsWith('http://localhost') &&
+  !config.appUrl.startsWith('http://127.0.0.1');
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  "base-uri 'self'",
+  "frame-ancestors 'self'",
+  "object-src 'none'",
+  "script-src 'self' 'unsafe-inline' https://js.stripe.com https://challenges.cloudflare.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' data: https://fonts.gstatic.com",
+  `img-src 'self' data: blob: https:${s3Origin ? ` ${s3Origin}` : ''}`,
+  `connect-src 'self' https://api.stripe.com https://challenges.cloudflare.com${s3Origin ? ` ${s3Origin}` : ''}`,
+  "frame-src 'self' https://js.stripe.com https://hooks.stripe.com https://challenges.cloudflare.com",
+].join('; ');
 
 if (config.trustProxy) {
   app.set('trust proxy', config.trustProxy);
@@ -45,6 +80,11 @@ app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Content-Security-Policy', contentSecurityPolicy);
+  if (isProdHttps) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   next();
 });
 
@@ -482,12 +522,29 @@ app.use(errorHandlerMiddleware);
 
 const server = http.createServer(app);
 
+async function waitForDependencies(): Promise<void> {
+  getRedisClient();
+  const maxAttempts = 15;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const [dbHealth, redisOk] = await Promise.all([
+      checkDatabaseHealth(),
+      checkRedisHealth(1500),
+    ]);
+    if (dbHealth.ok && redisOk) {
+      return;
+    }
+    if (attempt < maxAttempts) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+  }
+}
+
 server.listen(PORT, HOST, async () => {
   logger.system.info(`[BoardStack] Server listening on http://${HOST}:${PORT}`);
-  void testDatabaseConnection();
-  void testRedisConnection();
-  void initS3Bucket();
-  void runDatabaseHousekeeping();
+  await waitForDependencies();
+  await Promise.allSettled([testDatabaseConnection(), testRedisConnection()]);
+  await initS3Bucket();
+  await runDatabaseHousekeeping();
 });
 
 const gracefulShutdown = async (signal: string, exitCode = 0): Promise<void> => {

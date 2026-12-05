@@ -46,15 +46,15 @@ function openModal(options: ModalOptions = {}): ModalInstance {
           <div class="component-modal-card__drag-handle"></div>
         </div>
         <div class="component-modal-card__header" data-ref="modal-header">
-          <h2 class="component-modal-card__title" data-ref="modal-title">${title}</h2>
-          ${description ? `<p class="component-modal-card__desc" data-ref="modal-desc">${description}</p>` : ''}
+          <h2 class="component-modal-card__title" data-ref="modal-title">${escapeHtml(title)}</h2>
+          ${description ? `<p class="component-modal-card__desc" data-ref="modal-desc">${escapeHtml(description)}</p>` : ''}
         </div>
         <div class="component-modal-card__body" data-ref="modal-body"></div>
         <div class="component-modal-card__footer" data-ref="modal-footer">
           <div class="component-banner component-banner--danger is-hidden" data-ref="modal-error"></div>
           <div class="component-modal-card__actions" data-ref="modal-actions">
-            ${showCancel ? `<button type="button" class="component-button component-button--h34" data-ref="btn-modal-cancel">${cancelText}</button>` : ''}
-            ${showConfirm ? `<button type="button" class="component-button component-button--h34 ${confirmClass}" data-ref="btn-modal-confirm">${confirmText}</button>` : ''}
+            ${showCancel ? `<button type="button" class="component-button component-button--h34" data-ref="btn-modal-cancel">${escapeHtml(cancelText)}</button>` : ''}
+            ${showConfirm ? `<button type="button" class="component-button component-button--h34 ${escapeHtml(confirmClass)}" data-ref="btn-modal-confirm">${escapeHtml(confirmText)}</button>` : ''}
           </div>
         </div>
       </div>
@@ -153,7 +153,7 @@ function openModal(options: ModalOptions = {}): ModalInstance {
     },
     setDescription(newDesc: string) {
       if (descEl) {
-        descEl.innerHTML = newDesc;
+        descEl.textContent = newDesc;
         showElement(descEl);
       }
     },

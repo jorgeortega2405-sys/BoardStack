@@ -1,84 +1,72 @@
-# BoardStack
+# BoardStack Monorepo
 
-Aplicación web desarrollada con **Node.js**, **TypeScript** y **Docker**, replicando fielmente el diseño y la arquitectura base de **BoardPDF**:
-- **Layout Básico**: Estructura de tres niveles (`.page-wrapper` > `.general-content` > `.layout-content`) con variables CSS semánticas (tokens de diseño normalizados en `root.css`).
-- **Layout Nav**: Barra de navegación lateral fija (`.layout-nav`) con rail vertical (`.layout-rail`) y panel deslizante (`.layout-drawer`) expandible a 325px con píldora flotante de colapso (`.layout-drawer__collapse-pill`).
-- **Component Wrapper**: Contenedor modular de componentes (`.component-wrapper.component-wrapper--full.view-wrapper`) con esquinas superiores redondeadas, barra de título/acciones (`.component-top`), y scroll independiente sincronizado.
-- **Fondo de Puntitos**: Rejilla de puntos SVG de alta fidelidad (`.view-backdrop--dots`) en matriz repetitiva de 24px × 24px (`dots-light.svg` y `dots-dark.svg`).
+Monorepo de producción para la plataforma **BoardStack**, compuesto por aplicaciones independientes sobre infraestructura compartida (**MySQL 8.4**, **Redis 7**, **MinIO / AWS S3**) y un clúster WebSocket de alta concurrencia en **Rust**.
 
----
+## Estructura del Monorepo
 
-## Estructura del Proyecto
-
-```
-boardstack/
-├── client/                     # Código TypeScript del frontend
-│   ├── components/
-│   │   └── layout-nav.component.ts # Controlador de la navegación lateral, drawer y temas
-│   └── main.ts                 # Punto de entrada de la SPA
-├── public/                     # Archivos estáticos
-│   ├── css/
-│   │   ├── root.css            # Tokens de diseño, tipografía, paletas de colores y resets
-│   │   └── components/
-│   │       ├── component-elements.css # Botones, iconos, badges y componentes atómicos
-│   │       ├── component-layout.css   # Layout, rail, drawer y component-wrapper
-│   │       ├── component-overlays.css # Tooltips, menús contextuales y paneles flotantes
-│   │       └── component-views.css    # Fondos (view-backdrop--dots), heroes y vistas
-│   ├── images/
-│   │   └── patterns/           # Patrones SVG/PNG de puntitos (dots-light.svg, dots-dark.svg)
-│   ├── favicon.svg             # Favicon vectorial
-│   └── icons.svg               # Sprite SVG con símbolos de iconos
-├── src/
-│   └── server/
-│       └── index.ts            # Servidor Express + TypeScript con soporte SPA y compresión
-├── Dockerfile                  # Construcción multi-etapa para producción (Node.js 20)
-├── docker-compose.yml          # Orquestación de Docker lista para despliegue
-├── package.json                # Dependencias y scripts de construcción
-├── tsconfig.json               # Configuración TypeScript del monorepo
-├── tsconfig.client.json        # Configuración TypeScript para el cliente
-├── tsconfig.server.json        # Configuración TypeScript para el servidor Node.js
-└── vite.config.ts              # Configuración del empaquetador Vite
+```text
+BoardStack/
+├── apps/
+│   ├── muralBoard/             # Aplicación principal MuralBoard (Node.js + Express + Vite + TypeScript)
+│   ├── boardAppAdmin/          # Consola administrativa centralizada RBAC, auditoría, backups y moderación
+│   └── boardAppTemplate/       # Plantilla base modular para nuevas aplicaciones del ecosistema
+├── services/
+│   └── boardPlaceWs/           # Servidor WebSocket en Rust (Axum + Tokio + SQLx + Redis Pub/Sub) para lienzos colaborativos
+├── database/
+│   ├── init.sql                # Esquema central y por aplicación (boardstack_central, boardstack_app_template, boardstack_muralboard)
+│   ├── grants.sh               # Creación y permisos de bases de datos al iniciar MySQL
+│   └── migrate_from_legacy.sql # Script de migración desde esquema legado
+├── scripts/                    # Scripts de verificación, pruebas de estrés y sincronización multi-VPS
+├── .env.example                # Plantilla de variables de entorno (sin secretos)
+├── docker-compose.yml          # Orquestación completa de servicios y bases de datos
+├── package.json                # Workspaces y scripts del monorepo
+└── tsconfig.json               # Referencias TypeScript del monorepo
 ```
 
----
+## Puertos por Defecto
 
-## Ejecución Local
+| Servicio | Puerto | Descripción |
+| --- | --- | --- |
+| `board-app-template` | `3000` | Aplicación plantilla base |
+| `board-app-admin` | `3001` | Consola de administración |
+| `muralboard` | `3002` | Aplicación web principal **MuralBoard** |
+| `board-place-ws` | `3003` | Clúster WebSocket Rust para lienzos comunitarios |
+| `mysql` | `3307` | MySQL 8.4 (mapeado desde 3306 interno) |
+| `redis` | `6379` | Redis 7 (sesiones, cuotas Lua, caché L2 y Pub/Sub) |
+| `minio` | `9000` / `9001` | Almacenamiento compatible con AWS S3 y consola web |
 
-### 1. Desarrollo con Vite (recarga rápida HMR)
+## Desarrollo y Compilación Local
+
 ```bash
-npm run dev
-```
-La aplicación estará disponible en `http://localhost:5173`.
-
-### 2. Construcción para Producción
-```bash
+npm install
+npm run typecheck
 npm run build
 ```
-Compila el cliente en `dist/client` y el servidor en `dist/server`.
 
-### 3. Ejecución del Servidor Node.js
-```bash
-npm run start
-```
-El servidor Express se iniciará en `http://localhost:3000`.
+Scripts individuales:
+- `npm run dev:muralboard` / `npm run dev:muralboard:server`
+- `npm run dev:admin` / `npm run dev:admin:server`
+- `npm run dev:template` / `npm run dev:template:server`
 
----
+## Despliegue con Docker Compose
 
-## Ejecución con Docker
+1. Copia `.env.example` a `.env` y configura tus credenciales, llaves de Stripe, Google OAuth, Turnstile, Gemini, SMTP y `SESSION_SECRET` / `BACKUP_ENCRYPTION_KEY`.
+2. Levanta toda la plataforma:
 
-### Construir y levantar con Docker Compose
 ```bash
 docker compose up --build -d
 ```
-El contenedor se iniciará en segundo plano y mapeará el puerto `3000`.
 
-Para verificar el estado y los logs:
+3. Verifica el estado de salud de todos los contenedores:
+
 ```bash
 docker compose ps
 docker compose logs -f
 ```
 
-Para detener el servicio:
+4. Para reiniciar completamente desde cero (eliminando volúmenes):
+
 ```bash
-docker compose down
+docker compose down -v
+docker compose up --build -d
 ```

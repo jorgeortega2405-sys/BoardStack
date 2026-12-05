@@ -1,6 +1,6 @@
 import { adminContextService } from '../services/admin-context.service.js';
 import { currentUser, deleteApi, getApi, patchApi, postApi } from '../services/api.service.js';
-import { escapeHtml, registerViewCleanup, removeEmptyState, renderEmptyState, setupInfiniteScroll } from '../utils/dom.util.js';
+import { escapeHtml, registerViewCleanup, removeEmptyState, renderEmptyState, setupDropdown, setupInfiniteScroll, type DropdownController } from '../utils/dom.util.js';
 import { getUserAvatarUrl } from '../utils/avatar.util.js';
 import { i18n } from '../i18n/i18n.service.js';
 import { openConfirmModal, openModal } from '../components/modal.component.js';
@@ -89,30 +89,34 @@ async function createUsersView(): Promise<HTMLElement> {
             ${canAssignRoles ? `
               <button
                 type="button"
-                class="component-button component-button--h34"
+                class="component-button component-button--h34 component-button--icon-only"
                 data-ref="btn-selected-assign-role"
+                data-tooltip="${escapeHtml(i18n.t('admin.users.action_assign_role'))}"
+                aria-label="${escapeHtml(i18n.t('admin.users.action_assign_role'))}"
               >
                 <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#shield"></use></svg>
-                <span>${escapeHtml(i18n.t('admin.users.action_assign_role'))}</span>
               </button>
             ` : ''}
             ${(canManageUsers && scope?.isGlobal) ? `
               <button
                 type="button"
-                class="component-button component-button--h34"
+                class="component-button component-button--h34 component-button--icon-only"
                 data-ref="btn-selected-enroll-app"
+                data-tooltip="${escapeHtml(i18n.t('admin.users.action_enroll_app'))}"
+                aria-label="${escapeHtml(i18n.t('admin.users.action_enroll_app'))}"
               >
                 <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#apps"></use></svg>
-                <span>${escapeHtml(i18n.t('admin.users.action_enroll_app'))}</span>
               </button>
             ` : ''}
             ${canManageUsers ? `
               <button
                 type="button"
-                class="component-button component-button--h34 component-button--danger is-hidden"
+                class="component-button component-button--h34 component-button--icon-only is-hidden"
                 data-ref="btn-selected-toggle-status"
+                data-tooltip="${escapeHtml(i18n.t('admin.users.action_suspend'))}"
+                aria-label="${escapeHtml(i18n.t('admin.users.action_suspend'))}"
               >
-                <span data-ref="btn-selected-toggle-status-label"></span>
+                <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#block"></use></svg>
               </button>
             ` : ''}
           </div>
@@ -169,7 +173,6 @@ async function createUsersView(): Promise<HTMLElement> {
   const btnAssignSelected = container.querySelector<HTMLButtonElement>('[data-ref="btn-selected-assign-role"]');
   const btnEnrollSelected = container.querySelector<HTMLButtonElement>('[data-ref="btn-selected-enroll-app"]');
   const btnToggleStatusSelected = container.querySelector<HTMLButtonElement>('[data-ref="btn-selected-toggle-status"]');
-  const btnToggleStatusLabel = container.querySelector<HTMLElement>('[data-ref="btn-selected-toggle-status-label"]');
   const btnToggleSearch = container.querySelector<HTMLButtonElement>('[data-ref="btn-toggle-search"]');
   const searchToolbar = container.querySelector<HTMLElement>('[data-ref="users-search-toolbar"]');
   const searchInput = container.querySelector<HTMLInputElement>('[data-ref="users-search-input"]');
@@ -201,18 +204,22 @@ async function createUsersView(): Promise<HTMLElement> {
     selectionActionsEl?.classList.remove('is-hidden');
     btnToggleSearch?.classList.add('is-hidden');
 
-    if (btnToggleStatusSelected && btnToggleStatusLabel) {
+    if (btnToggleStatusSelected) {
       if (selected.id === currentUser?.id) {
         btnToggleStatusSelected.classList.add('is-hidden');
       } else {
         const effectiveStatus = scope?.isGlobal ? selected.status : (selected.appStatus || selected.status);
         const isActive = effectiveStatus === 'active';
-        btnToggleStatusSelected.classList.remove('is-hidden');
-        btnToggleStatusSelected.classList.toggle('component-button--danger', isActive);
-        btnToggleStatusSelected.classList.toggle('component-button--black', !isActive);
-        btnToggleStatusLabel.textContent = isActive
+        const label = isActive
           ? i18n.t('admin.users.action_suspend')
           : i18n.t('admin.users.action_activate');
+        btnToggleStatusSelected.classList.remove('is-hidden');
+        btnToggleStatusSelected.setAttribute('data-tooltip', label);
+        btnToggleStatusSelected.setAttribute('aria-label', label);
+        const iconUse = btnToggleStatusSelected.querySelector<SVGUseElement>('use');
+        if (iconUse) {
+          iconUse.setAttribute('href', isActive ? '/icons.svg#block' : '/icons.svg#check_circle');
+        }
       }
     }
   };
@@ -390,46 +397,115 @@ async function createUsersView(): Promise<HTMLElement> {
     const availableRoles = roles.filter((r) => isSuperAdmin || r.code !== 'SUPER_ADMIN');
     const accessibleScopes = adminContextService.getAccessibleScopes().filter((s) => s.permissions.includes('admin:roles:assign'));
 
-    const roleSelectId = 'admin-assign-role-select';
-    const scopeSelectId = 'admin-assign-scope-select';
+    let selectedRoleCode = availableRoles[0]?.code || '';
+    let selectedScopeCode = accessibleScopes.some((s) => s.code === scopeCode)
+      ? scopeCode
+      : (accessibleScopes[0]?.code || scopeCode);
+
+    const getRoleOptionLabel = (r: CatalogRoleOption) => `${formatRoleLabel(r.code, r.name)} (${r.code})`;
+    const getScopeOptionLabel = (s: { isGlobal: boolean; name: string }) =>
+      s.isGlobal ? i18n.t('admin.users.scope_global_option') : s.name;
+
+    const getFilteredRoles = (filter = '') => {
+      const clean = filter.trim().toLowerCase();
+      return availableRoles.filter((r) => !clean || getRoleOptionLabel(r).toLowerCase().includes(clean));
+    };
+
+    const renderRoleMenuItemsHtml = (filter = '') => getFilteredRoles(filter)
+      .map((r) => `
+        <button type="button" class="component-menu__item${r.code === selectedRoleCode ? ' is-active' : ''}" data-ref="option-assign-role-${escapeHtml(r.code)}" data-value="${escapeHtml(r.code)}">
+          <svg class="component-icon component-menu__item-icon" aria-hidden="true"><use href="/icons.svg#shield"></use></svg>
+          <span class="component-menu__item-text">${escapeHtml(getRoleOptionLabel(r))}</span>
+        </button>
+      `)
+      .join('');
+
+    const initialRoleObj = availableRoles.find((r) => r.code === selectedRoleCode);
+    const initialRoleLabel = initialRoleObj ? getRoleOptionLabel(initialRoleObj) : '';
+    const initialScopeObj = accessibleScopes.find((s) => s.code === selectedScopeCode);
+    const initialScopeLabel = initialScopeObj ? getScopeOptionLabel(initialScopeObj) : selectedScopeCode;
+    const initialScopeIcon = initialScopeObj?.isGlobal ? 'domain' : 'apps';
 
     const bodyHtml = `
       <div class="component-form-stack">
         <div class="component-form-group">
-          <label class="component-form-label" for="${roleSelectId}">${escapeHtml(i18n.t('admin.users.modal_assign_role_select'))}</label>
-          <select class="component-select" id="${roleSelectId}" data-ref="select-assign-role">
-            ${availableRoles.map((r) => `<option value="${escapeHtml(r.code)}">${escapeHtml(formatRoleLabel(r.code, r.name))} (${escapeHtml(r.code)})</option>`).join('')}
-          </select>
+          <span class="component-form-label">${escapeHtml(i18n.t('admin.users.modal_assign_role_select'))}</span>
+          <div class="component-dropdown component-dropdown--w-full" data-ref="dropdown-assign-role">
+            <button type="button" class="component-dropdown__trigger component-dropdown__trigger--w-full" data-ref="btn-trigger-assign-role" aria-label="${escapeHtml(i18n.t('admin.users.modal_assign_role_select'))}">
+              <div class="component-dropdown__trigger-left">
+                <svg class="component-icon component-dropdown__trigger-icon" aria-hidden="true"><use href="/icons.svg#shield"></use></svg>
+                <span class="component-dropdown__trigger-text" data-ref="assign-role-selected-text">${escapeHtml(initialRoleLabel)}</span>
+              </div>
+              <svg class="component-icon component-dropdown__trigger-chevron" aria-hidden="true"><use href="/icons.svg#expand_more"></use></svg>
+            </button>
+            <div class="component-menu-backdrop" data-ref="dropdown-backdrop-assign-role">
+              <div class="component-menu component-menu--dropdown component-menu--w-full component-menu--h-auto" data-ref="dropdown-menu-assign-role">
+                <div class="component-menu__drag-zone component-modal-card__drag-zone" data-ref="dropdown-drag-zone" aria-hidden="true">
+                  <div class="component-menu__drag-handle component-modal-card__drag-handle"></div>
+                </div>
+                <div class="component-menu__search" data-ref="search-wrapper-assign-role">
+                  <svg class="component-icon component-menu__search-icon" aria-hidden="true"><use href="/icons.svg#search"></use></svg>
+                  <input class="component-menu__search-input" data-ref="input-search-assign-role" placeholder="${escapeHtml(i18n.t('admin.users.search_role_placeholder'))}" type="text" maxlength="60" autocomplete="off" />
+                </div>
+                <div class="component-menu__list component-menu__list--scrollable" data-ref="list-assign-roles">
+                  ${renderRoleMenuItemsHtml()}
+                </div>
+                <div class="component-menu__empty is-hidden" data-ref="empty-assign-roles">${escapeHtml(i18n.t('admin.users.empty_roles'))}</div>
+              </div>
+            </div>
+          </div>
         </div>
         <div class="component-form-group">
-          <label class="component-form-label" for="${scopeSelectId}">${escapeHtml(i18n.t('admin.users.modal_assign_scope_select'))}</label>
-          <select class="component-select" id="${scopeSelectId}" data-ref="select-assign-scope">
-            ${accessibleScopes.map((s) => `
-              <option value="${escapeHtml(s.code)}"${s.code === scopeCode ? ' selected' : ''}>
-                ${escapeHtml(s.isGlobal ? i18n.t('admin.users.scope_global_option') : s.name)}
-              </option>
-            `).join('')}
-          </select>
+          <span class="component-form-label">${escapeHtml(i18n.t('admin.users.modal_assign_scope_select'))}</span>
+          <div class="component-dropdown component-dropdown--w-full" data-ref="dropdown-assign-scope">
+            <button type="button" class="component-dropdown__trigger component-dropdown__trigger--w-full" data-ref="btn-trigger-assign-scope" aria-label="${escapeHtml(i18n.t('admin.users.modal_assign_scope_select'))}">
+              <div class="component-dropdown__trigger-left">
+                <svg class="component-icon component-dropdown__trigger-icon" data-ref="assign-scope-selected-icon" aria-hidden="true"><use href="/icons.svg#${escapeHtml(initialScopeIcon)}"></use></svg>
+                <span class="component-dropdown__trigger-text" data-ref="assign-scope-selected-text">${escapeHtml(initialScopeLabel)}</span>
+              </div>
+              <svg class="component-icon component-dropdown__trigger-chevron" aria-hidden="true"><use href="/icons.svg#expand_more"></use></svg>
+            </button>
+            <div class="component-menu-backdrop" data-ref="dropdown-backdrop-assign-scope">
+              <div class="component-menu component-menu--dropdown component-menu--w-full component-menu--h-auto" data-ref="dropdown-menu-assign-scope">
+                <div class="component-menu__drag-zone component-modal-card__drag-zone" data-ref="dropdown-drag-zone" aria-hidden="true">
+                  <div class="component-menu__drag-handle component-modal-card__drag-handle"></div>
+                </div>
+                <div class="component-menu__list component-menu__list--scrollable" data-ref="list-assign-scopes">
+                  ${accessibleScopes.map((s) => `
+                    <button type="button" class="component-menu__item${s.code === selectedScopeCode ? ' is-active' : ''}" data-ref="option-assign-scope-${escapeHtml(s.code)}" data-value="${escapeHtml(s.code)}">
+                      <svg class="component-icon component-menu__item-icon" aria-hidden="true"><use href="/icons.svg#${s.isGlobal ? 'domain' : 'apps'}"></use></svg>
+                      <span class="component-menu__item-text">${escapeHtml(getScopeOptionLabel(s))}</span>
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     `;
 
-    openModal({
+    let roleDropdown: DropdownController | null = null;
+    let scopeDropdown: DropdownController | null = null;
+
+    const modal = openModal({
       bodyHtml,
       confirmText: i18n.t('admin.users.modal_assign_role_btn'),
+      onClose: () => {
+        roleDropdown?.destroy();
+        roleDropdown = null;
+        scopeDropdown?.destroy();
+        scopeDropdown = null;
+      },
       onConfirm: async (inst) => {
         inst.clearError();
-        const roleSelect = inst.body.querySelector<HTMLSelectElement>('[data-ref="select-assign-role"]');
-        const scopeSelect = inst.body.querySelector<HTMLSelectElement>('[data-ref="select-assign-scope"]');
-        const roleCode = roleSelect?.value || '';
-        const targetScope = scopeSelect?.value || scopeCode;
-        if (!roleCode) return false;
+        if (!selectedRoleCode) return false;
 
         inst.setConfirmLoading(true);
         try {
           const res = await postApi<{ message?: string; ok?: boolean }>(`/api/admin/users/${targetUser.id}/roles`, {
-            roleCode,
-            targetScope,
+            roleCode: selectedRoleCode,
+            targetScope: selectedScopeCode,
           });
           if (!res.ok) {
             inst.showError(res.message || i18n.t('common.error'));
@@ -447,37 +523,109 @@ async function createUsersView(): Promise<HTMLElement> {
       },
       title: i18n.t('admin.users.modal_assign_title', { user: targetUser.username }),
     });
+
+    const roleDropdownWrapper = modal.body.querySelector<HTMLElement>('[data-ref="dropdown-assign-role"]');
+    const roleSearchInput = modal.body.querySelector<HTMLInputElement>('[data-ref="input-search-assign-role"]');
+    const roleListEl = modal.body.querySelector<HTMLElement>('[data-ref="list-assign-roles"]');
+    const roleEmptyEl = modal.body.querySelector<HTMLElement>('[data-ref="empty-assign-roles"]');
+    const scopeDropdownWrapper = modal.body.querySelector<HTMLElement>('[data-ref="dropdown-assign-scope"]');
+    const scopeSelectedIcon = modal.body.querySelector<SVGSVGElement>('[data-ref="assign-scope-selected-icon"]');
+
+    const renderRoleMenu = (filter = '') => {
+      const filtered = getFilteredRoles(filter);
+      roleEmptyEl?.classList.toggle('is-hidden', filtered.length > 0);
+      if (roleListEl) {
+        roleListEl.innerHTML = renderRoleMenuItemsHtml(filter);
+        renderIcons(roleListEl);
+      }
+    };
+
+    roleSearchInput?.addEventListener('input', () => {
+      renderRoleMenu(roleSearchInput.value);
+    });
+
+    roleDropdown = setupDropdown(roleDropdownWrapper, {
+      onClose: () => {
+        if (roleSearchInput) {
+          roleSearchInput.value = '';
+        }
+        renderRoleMenu('');
+      },
+      onSelect: (val) => {
+        if (val) {
+          selectedRoleCode = val;
+        }
+      },
+    });
+
+    scopeDropdown = setupDropdown(scopeDropdownWrapper, {
+      onSelect: (val) => {
+        if (!val) return;
+        selectedScopeCode = val;
+        const matched = accessibleScopes.find((s) => s.code === val);
+        const iconUse = scopeSelectedIcon?.querySelector('use');
+        if (iconUse) {
+          iconUse.setAttribute('href', `/icons.svg#${matched?.isGlobal ? 'domain' : 'apps'}`);
+        }
+      },
+    });
   };
 
   const openEnrollAppModal = async (targetUser: AdminUserRow) => {
     const { apps } = await ensureCatalogs();
     const publicApps = apps.filter((a) => !a.isAdminApp && a.isActive);
-    const selectId = 'admin-enroll-app-select';
+    let selectedAppCode = publicApps[0]?.code || '';
+    const initialAppName = publicApps[0]?.name || '';
 
     const bodyHtml = `
       <div class="component-form-stack">
         <div class="component-form-group">
-          <label class="component-form-label" for="${selectId}">${escapeHtml(i18n.t('admin.users.enroll_app_select'))}</label>
-          <select class="component-select" id="${selectId}" data-ref="select-enroll-app">
-            ${publicApps.map((a) => `<option value="${escapeHtml(a.code)}">${escapeHtml(a.name)}</option>`).join('')}
-          </select>
+          <span class="component-form-label">${escapeHtml(i18n.t('admin.users.enroll_app_select'))}</span>
+          <div class="component-dropdown component-dropdown--w-full" data-ref="dropdown-enroll-app">
+            <button type="button" class="component-dropdown__trigger component-dropdown__trigger--w-full" data-ref="btn-trigger-enroll-app" aria-label="${escapeHtml(i18n.t('admin.users.enroll_app_select'))}">
+              <div class="component-dropdown__trigger-left">
+                <svg class="component-icon component-dropdown__trigger-icon" aria-hidden="true"><use href="/icons.svg#apps"></use></svg>
+                <span class="component-dropdown__trigger-text" data-ref="enroll-app-selected-text">${escapeHtml(initialAppName)}</span>
+              </div>
+              <svg class="component-icon component-dropdown__trigger-chevron" aria-hidden="true"><use href="/icons.svg#expand_more"></use></svg>
+            </button>
+            <div class="component-menu-backdrop" data-ref="dropdown-backdrop-enroll-app">
+              <div class="component-menu component-menu--dropdown component-menu--w-full component-menu--h-auto" data-ref="dropdown-menu-enroll-app">
+                <div class="component-menu__drag-zone component-modal-card__drag-zone" data-ref="dropdown-drag-zone" aria-hidden="true">
+                  <div class="component-menu__drag-handle component-modal-card__drag-handle"></div>
+                </div>
+                <div class="component-menu__list component-menu__list--scrollable" data-ref="list-enroll-apps">
+                  ${publicApps.map((a) => `
+                    <button type="button" class="component-menu__item${a.code === selectedAppCode ? ' is-active' : ''}" data-ref="option-enroll-app-${escapeHtml(a.code)}" data-value="${escapeHtml(a.code)}">
+                      <svg class="component-icon component-menu__item-icon" aria-hidden="true"><use href="/icons.svg#apps"></use></svg>
+                      <span class="component-menu__item-text">${escapeHtml(a.name)}</span>
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     `;
 
-    openModal({
+    let appDropdown: DropdownController | null = null;
+
+    const modal = openModal({
       bodyHtml,
       confirmText: i18n.t('admin.users.enroll_app_btn'),
+      onClose: () => {
+        appDropdown?.destroy();
+        appDropdown = null;
+      },
       onConfirm: async (inst) => {
         inst.clearError();
-        const select = inst.body.querySelector<HTMLSelectElement>('[data-ref="select-enroll-app"]');
-        const appCode = select?.value || '';
-        if (!appCode) return false;
+        if (!selectedAppCode) return false;
 
         inst.setConfirmLoading(true);
         try {
           const res = await postApi<{ message?: string; ok?: boolean }>(`/api/admin/users/${targetUser.id}/apps`, {
-            appCode,
+            appCode: selectedAppCode,
           });
           if (!res.ok) {
             inst.showError(res.message || i18n.t('common.error'));
@@ -494,6 +642,15 @@ async function createUsersView(): Promise<HTMLElement> {
         }
       },
       title: i18n.t('admin.users.enroll_app_title'),
+    });
+
+    const appDropdownWrapper = modal.body.querySelector<HTMLElement>('[data-ref="dropdown-enroll-app"]');
+    appDropdown = setupDropdown(appDropdownWrapper, {
+      onSelect: (val) => {
+        if (val) {
+          selectedAppCode = val;
+        }
+      },
     });
   };
 

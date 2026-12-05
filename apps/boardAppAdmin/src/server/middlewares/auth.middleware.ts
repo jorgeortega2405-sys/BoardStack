@@ -49,17 +49,19 @@ async function getValidatedAdminSession(
   if (session) {
     try {
       const redis = getRedisClient();
-      if (session.iat) {
+      const effectiveIat = typeof sessionUser.iat === 'number' ? sessionUser.iat : session.iat;
+      if (effectiveIat) {
         const revokedAt = await redis.get(`user:session_revoked:${sessionUser.id}`);
-        if (revokedAt && session.iat < Number(revokedAt)) {
+        if (revokedAt && effectiveIat < Number(revokedAt)) {
           if (res) {
             clearSessionCookie(res);
           }
           return null;
         }
       }
-      if (session.sid) {
-        const sidRevoked = await redis.get(`admin:session_revoked:${sessionUser.id}:${session.sid}`);
+      const effectiveSid = sessionUser.sid || session.sid;
+      if (effectiveSid) {
+        const sidRevoked = await redis.get(`admin:session_revoked:${sessionUser.id}:${effectiveSid}`);
         if (sidRevoked) {
           if (res) {
             clearSessionCookie(res);
@@ -67,7 +69,9 @@ async function getValidatedAdminSession(
           return null;
         }
       }
-    } catch {}
+    } catch {
+      return null;
+    }
   }
 
   const adminContext = await getAdminAccessSummary(dbUser.id);

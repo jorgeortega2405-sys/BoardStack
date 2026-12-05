@@ -432,6 +432,43 @@ async function updateUserStatusHandler(req: Request, res: Response): Promise<voi
       return;
     }
 
+    const isActorSuperAdmin = session.adminContext.globalRoles.includes('SUPER_ADMIN');
+    if (status !== 'active') {
+      const [targetSuperRows] = await centralPool.execute<RowDataPacket[]>(
+        `SELECT ur.id
+         FROM user_roles ur
+         INNER JOIN roles r ON r.id = ur.role_id
+         WHERE ur.user_id = ? AND r.code = 'SUPER_ADMIN'
+           AND (ur.expires_at IS NULL OR ur.expires_at > CURRENT_TIMESTAMP)
+         LIMIT 1`,
+        [targetUserId]
+      );
+      if (targetSuperRows.length > 0) {
+        if (!isActorSuperAdmin) {
+          sendError(res, 'Only Super Admin can suspend or disable a Super Admin account.', 403);
+          return;
+        }
+        if (scopeCode === 'global') {
+          const [otherActiveSuperRows] = await centralPool.execute<RowDataPacket[]>(
+            `SELECT u.id
+             FROM users u
+             INNER JOIN user_roles ur ON ur.user_id = u.id
+             INNER JOIN roles r ON r.id = ur.role_id
+             WHERE r.code = 'SUPER_ADMIN'
+               AND u.status = 'active'
+               AND u.id <> ?
+               AND (ur.expires_at IS NULL OR ur.expires_at > CURRENT_TIMESTAMP)
+             LIMIT 1`,
+            [targetUserId]
+          );
+          if (otherActiveSuperRows.length === 0) {
+            sendError(res, 'Cannot suspend or disable the last active Super Admin account.', 400);
+            return;
+          }
+        }
+      }
+    }
+
     const allowedStatuses = scopeCode === 'global'
       ? ['active', 'suspended', 'disabled']
       : ['active', 'suspended', 'revoked'];
@@ -469,6 +506,12 @@ async function updateUserStatusHandler(req: Request, res: Response): Promise<voi
       if (result.affectedRows === 0) {
         sendError(res, 'User membership for this application not found.', 404);
         return;
+      }
+      if (status !== 'active') {
+        try {
+          const redis = getRedisClient();
+          await redis.set(`user:session_revoked:${targetUserId}`, Date.now(), 'EX', 7 * 24 * 3600);
+        } catch {}
       }
     }
 
@@ -570,6 +613,11 @@ async function assignUserRoleHandler(req: Request, res: Response): Promise<void>
       return;
     }
 
+    if (!isSuperAdmin && targetUserId === session.user.id) {
+      sendError(res, 'You cannot assign roles to your own account.', 403);
+      return;
+    }
+
     const [roleRows] = await centralPool.execute<RowDataPacket[]>(
       'SELECT id, code, default_scope, can_access_admin FROM roles WHERE code = ? LIMIT 1',
       [cleanRoleCode]
@@ -589,10 +637,25 @@ async function assignUserRoleHandler(req: Request, res: Response): Promise<void>
       return;
     }
 
-    if (Boolean(role.can_access_admin) && scopeCode === 'global') {
-      const canAssignGlobalAdmin = isSuperAdmin || session.adminContext.globalPermissions.includes('admin:roles:manage');
-      if (!canAssignGlobalAdmin) {
-        sendError(res, 'Insufficient permissions to assign global administrative roles.', 403);
+    if (!isSuperAdmin) {
+      if (Boolean(role.can_access_admin) && !session.adminContext.globalPermissions.includes('admin:roles:manage')) {
+        sendError(res, 'Insufficient permissions to assign administrative roles.', 403);
+        return;
+      }
+
+      const [rolePermRows] = await centralPool.execute<RowDataPacket[]>(
+        `SELECT p.code
+         FROM role_permissions rp
+         INNER JOIN permissions p ON p.id = rp.permission_id
+         WHERE rp.role_id = ?`,
+        [role.id]
+      );
+      const actorPerms = new Set(
+        session.adminContext.accessibleScopes.find((s) => s.code === scopeCode)?.permissions || []
+      );
+      const hasUncoveredPermission = rolePermRows.some((r) => !actorPerms.has(String(r.code)));
+      if (hasUncoveredPermission) {
+        sendError(res, 'You cannot assign a role that includes permissions you do not hold.', 403);
         return;
       }
     }
@@ -701,6 +764,37 @@ async function revokeUserRoleHandler(req: Request, res: Response): Promise<void>
     }
     const role = roleRows[0];
 
+    if (!isSuperAdmin) {
+      const [targetSuperRows] = await centralPool.execute<RowDataPacket[]>(
+        `SELECT ur.id
+         FROM user_roles ur
+         INNER JOIN roles r ON r.id = ur.role_id
+         WHERE ur.user_id = ? AND r.code = 'SUPER_ADMIN'
+           AND (ur.expires_at IS NULL OR ur.expires_at > CURRENT_TIMESTAMP)
+         LIMIT 1`,
+        [targetUserId]
+      );
+      if (targetSuperRows.length > 0) {
+        sendError(res, 'Only Super Admin can modify roles of a Super Admin account.', 403);
+        return;
+      }
+
+      const [rolePermRows] = await centralPool.execute<RowDataPacket[]>(
+        `SELECT p.code
+         FROM role_permissions rp
+         INNER JOIN permissions p ON p.id = rp.permission_id
+         WHERE rp.role_id = ?`,
+        [role.id]
+      );
+      const actorPerms = new Set(
+        session.adminContext.accessibleScopes.find((s) => s.code === scopeCode)?.permissions || []
+      );
+      if (rolePermRows.some((r) => !actorPerms.has(String(r.code)))) {
+        sendError(res, 'You cannot revoke a role that includes permissions you do not hold.', 403);
+        return;
+      }
+    }
+
     let appId: number | null = null;
     if (scopeCode !== 'global') {
       const app = await getAppByCode(scopeCode);
@@ -734,6 +828,10 @@ async function revokeUserRoleHandler(req: Request, res: Response): Promise<void>
       appId === null ? [targetUserId, role.id] : [targetUserId, role.id, appId]
     );
 
+    try {
+      const redis = getRedisClient();
+      await redis.set(`user:session_revoked:${targetUserId}`, Date.now(), 'EX', 7 * 24 * 3600);
+    } catch {}
     await invalidateAdminUserCaches(targetUserId);
     const updatedSummary = await getAdminAccessSummary(targetUserId, true);
     if (!updatedSummary.hasAdminAccess) {

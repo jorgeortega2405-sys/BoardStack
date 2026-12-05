@@ -247,7 +247,7 @@ INSERT IGNORE INTO backup_schedules (id, is_enabled, interval_hours, run_hour_ut
 
 INSERT IGNORE INTO apps (code, slug, name, description, base_url, icon, db_name, is_admin_app, allow_self_registration, is_active) VALUES
   ('board_app_template', 'boardAppTemplate', 'Board App Template', 'Base BoardStack workspace application template.', 'http://localhost:3000', 'home', 'boardstack_app_template', FALSE, TRUE, TRUE),
-  ('board_app_one', 'boardAppOne', 'Board App One', 'BoardStack App One workspace application.', 'http://localhost:3002', 'apps', 'boardstack_app_one', FALSE, TRUE, TRUE),
+  ('muralboard', 'muralBoard', 'MuralBoard', 'MuralBoard interactive pixel canvas platform.', 'http://localhost:3002', 'apps', 'boardstack_muralboard', FALSE, TRUE, TRUE),
   ('board_app_admin', 'boardAppAdmin', 'Board App Admin', 'Centralized administration console for BoardStack applications.', 'http://localhost:3001', 'shield', NULL, TRUE, FALSE, TRUE);
 
 INSERT IGNORE INTO roles (code, name, description, category, default_scope, can_access_admin, is_default, is_system) VALUES
@@ -535,7 +535,7 @@ INSERT IGNORE INTO user_apps (user_id, app_id, status, enrolled_via, first_acces
 SELECT 1, id, 'active', 'seed', CURRENT_TIMESTAMP FROM apps WHERE code = 'board_app_template';
 
 INSERT IGNORE INTO user_apps (user_id, app_id, status, enrolled_via, first_access_at)
-SELECT 1, id, 'active', 'seed', CURRENT_TIMESTAMP FROM apps WHERE code = 'board_app_one';
+SELECT 1, id, 'active', 'seed', CURRENT_TIMESTAMP FROM apps WHERE code = 'muralboard';
 
 INSERT IGNORE INTO user_apps (user_id, app_id, status, enrolled_via, first_access_at)
 SELECT 1, id, 'active', 'seed', CURRENT_TIMESTAMP FROM apps WHERE code = 'board_app_admin';
@@ -544,7 +544,7 @@ INSERT IGNORE INTO user_apps (user_id, app_id, status, enrolled_via, first_acces
 SELECT 2, id, 'active', 'seed', CURRENT_TIMESTAMP FROM apps WHERE code = 'board_app_template';
 
 INSERT IGNORE INTO user_apps (user_id, app_id, status, enrolled_via, first_access_at)
-SELECT 2, id, 'active', 'seed', CURRENT_TIMESTAMP FROM apps WHERE code = 'board_app_one';
+SELECT 2, id, 'active', 'seed', CURRENT_TIMESTAMP FROM apps WHERE code = 'muralboard';
 
 INSERT IGNORE INTO user_roles (user_id, role_id, app_id)
 SELECT 1, id, NULL FROM roles WHERE code = 'SUPER_ADMIN';
@@ -559,7 +559,7 @@ INSERT IGNORE INTO user_roles (user_id, role_id, app_id)
 SELECT 2, r.id, a.id
 FROM roles r
 CROSS JOIN apps a
-WHERE r.code = 'USER' AND a.code = 'board_app_one';
+WHERE r.code = 'USER' AND a.code = 'muralboard';
 
 INSERT IGNORE INTO app_admin_pages (app_id, module_key, label_key, icon, route_path, required_permission, sort_order, is_enabled) VALUES
   (NULL, 'overview', 'seo.home_title', 'dashboard', '/', 'admin:overview:view', 1, TRUE),
@@ -570,11 +570,11 @@ INSERT IGNORE INTO app_admin_pages (app_id, module_key, label_key, icon, route_p
 
 INSERT IGNORE INTO app_admin_pages (app_id, module_key, label_key, icon, route_path, required_permission, sort_order, is_enabled)
 SELECT a.id, 'canvases', 'seo.canvases_title', 'grid_view', '/canvases', 'admin:overview:view', 1, TRUE
-FROM apps a WHERE a.code = 'board_app_one';
+FROM apps a WHERE a.code = 'muralboard';
 
 INSERT IGNORE INTO app_admin_pages (app_id, module_key, label_key, icon, route_path, required_permission, sort_order, is_enabled)
 SELECT a.id, 'designs', 'seo.designs_title', 'photo_library', '/designs', 'admin:overview:view', 2, TRUE
-FROM apps a WHERE a.code = 'board_app_one';
+FROM apps a WHERE a.code = 'muralboard';
 
 CREATE DATABASE IF NOT EXISTS boardstack_app_template CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE boardstack_app_template;
@@ -643,8 +643,8 @@ INSERT IGNORE INTO user_app_profiles (user_id, subscription_tier, subscription_s
   (1, 'pro', 'active', 107374182400, 10000),
   (2, 'free', 'active', 5368709120, 100);
 
-CREATE DATABASE IF NOT EXISTS boardstack_app_one CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-USE boardstack_app_one;
+CREATE DATABASE IF NOT EXISTS boardstack_muralboard CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE boardstack_muralboard;
 
 CREATE TABLE IF NOT EXISTS user_app_profiles (
   user_id INT PRIMARY KEY,
@@ -721,6 +721,7 @@ CREATE TABLE IF NOT EXISTS canvases (
   height INT UNSIGNED NOT NULL DEFAULT 100,
   background_color VARCHAR(16) NOT NULL DEFAULT '#FFFFFF',
   price_per_pixel_cents INT UNSIGNED NOT NULL DEFAULT 50,
+  place_palette_json JSON NULL,
   secret_image_s3_key VARCHAR(512) NULL,
   secret_rgb_s3_key VARCHAR(512) NULL,
   placed_pixels_count INT UNSIGNED NOT NULL DEFAULT 0,
@@ -793,6 +794,7 @@ CREATE TABLE IF NOT EXISTS canvas_pixels (
   color CHAR(7) NOT NULL DEFAULT '#000000',
   user_id INT NULL,
   placement_id INT NULL,
+  seq BIGINT UNSIGNED NOT NULL DEFAULT 0,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (canvas_id, x, y),
   INDEX idx_canvas_pixels_canvas (canvas_id),

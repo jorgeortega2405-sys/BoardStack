@@ -51,10 +51,12 @@ interface SessionAccount {
   google_connected?: boolean;
   google_email?: string | null;
   has_password?: boolean;
+  iat?: number;
   id: number;
   last_accessed: number;
   permissions?: string[];
   roles?: string[];
+  sid?: string;
   status?: string;
   two_factor_enabled?: boolean;
   username: string;

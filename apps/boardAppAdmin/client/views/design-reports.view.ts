@@ -69,7 +69,7 @@ async function createDesignReportsView(designUuid: string, navigate: (path: stri
   const scopeCode = scope?.code || 'global';
   const canManage = Boolean(scope?.permissions.includes('operations:manage'));
 
-  if (scopeCode !== 'board_app_one') {
+  if (scopeCode !== 'muralboard') {
     container.innerHTML = `
       <div class="component-block component-block--flush" data-ref="design-reports-card">
         <div class="component-block__header" data-ref="design-reports-header">
@@ -119,36 +119,40 @@ async function createDesignReportsView(designUuid: string, navigate: (path: stri
           <div class="component-group component-group--actions is-hidden" data-ref="design-reports-selection-actions">
             <button
               type="button"
-              class="component-button component-button--h34"
+              class="component-button component-button--h34 component-button--icon-only"
               data-ref="btn-selected-report-details"
+              data-tooltip="${escapeHtml(i18n.t('admin.design_reports.action_details'))}"
+              aria-label="${escapeHtml(i18n.t('admin.design_reports.action_details'))}"
             >
               <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#info"></use></svg>
-              <span>${escapeHtml(i18n.t('admin.design_reports.action_details'))}</span>
             </button>
             ${canManage ? `
               <button
                 type="button"
-                class="component-button component-button--h34 component-button--black"
+                class="component-button component-button--h34 component-button--icon-only"
                 data-ref="btn-selected-report-resolve"
+                data-tooltip="${escapeHtml(i18n.t('admin.design_reports.action_resolve'))}"
+                aria-label="${escapeHtml(i18n.t('admin.design_reports.action_resolve'))}"
               >
                 <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#check"></use></svg>
-                <span>${escapeHtml(i18n.t('admin.design_reports.action_resolve'))}</span>
               </button>
               <button
                 type="button"
-                class="component-button component-button--h34 component-button--warning"
+                class="component-button component-button--h34 component-button--icon-only"
                 data-ref="btn-selected-report-dismiss"
+                data-tooltip="${escapeHtml(i18n.t('admin.design_reports.action_dismiss'))}"
+                aria-label="${escapeHtml(i18n.t('admin.design_reports.action_dismiss'))}"
               >
                 <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#close"></use></svg>
-                <span>${escapeHtml(i18n.t('admin.design_reports.action_dismiss'))}</span>
               </button>
               <button
                 type="button"
-                class="component-button component-button--h34 is-hidden"
+                class="component-button component-button--h34 component-button--icon-only is-hidden"
                 data-ref="btn-selected-report-reopen"
+                data-tooltip="${escapeHtml(i18n.t('admin.design_reports.action_reopen'))}"
+                aria-label="${escapeHtml(i18n.t('admin.design_reports.action_reopen'))}"
               >
                 <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#refresh"></use></svg>
-                <span>${escapeHtml(i18n.t('admin.design_reports.action_reopen'))}</span>
               </button>
             ` : ''}
           </div>
@@ -355,7 +359,7 @@ async function createDesignReportsView(designUuid: string, navigate: (path: stri
     }
 
     const params = new URLSearchParams({
-      app: 'board_app_one',
+      app: 'muralboard',
       limit: String(REPORTS_PAGE_SIZE),
       offset: String(reqOffset),
     });
@@ -470,7 +474,7 @@ async function createDesignReportsView(designUuid: string, navigate: (path: stri
             <label class="component-form-label" for="field-report-resolution-note">${escapeHtml(i18n.t('admin.design_reports.modal_note_label'))}</label>
             <textarea
               id="field-report-resolution-note"
-              class="component-input"
+              class="component-textarea"
               rows="3"
               maxlength="255"
               data-ref="input-report-resolution-note"
@@ -480,9 +484,7 @@ async function createDesignReportsView(designUuid: string, navigate: (path: stri
         </div>
       `;
 
-    const confirmClass = nextStatus === 'dismissed'
-      ? 'component-button--warning'
-      : 'component-button--black';
+    const confirmClass = 'component-button--black';
     const titleKey = nextStatus === 'resolved'
       ? 'admin.design_reports.modal_resolve_title'
       : (nextStatus === 'dismissed' ? 'admin.design_reports.modal_dismiss_title' : 'admin.design_reports.modal_reopen_title');
@@ -503,7 +505,7 @@ async function createDesignReportsView(designUuid: string, navigate: (path: stri
         const noteInput = modal.body.querySelector<HTMLTextAreaElement>('[data-ref="input-report-resolution-note"]');
         const resolutionNote = (noteInput?.value || '').trim();
         const res = await patchApi<{ error?: string; message?: string; ok?: boolean }>(
-          `/api/admin/designs/${encodeURIComponent(designUuid)}/reports/${encodeURIComponent(report.uuid)}?app=board_app_one`,
+          `/api/admin/designs/${encodeURIComponent(designUuid)}/reports/${encodeURIComponent(report.uuid)}?app=muralboard`,
           { resolutionNote, status: nextStatus }
         );
         if (!res.ok) {

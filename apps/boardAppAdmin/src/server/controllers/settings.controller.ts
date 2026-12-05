@@ -5,6 +5,7 @@ import {
   getOtpAuthUrl,
   getPending2FASetup,
   savePending2FASetup,
+  verifyAndConsumeTotpCode,
   verifyTotpCode,
 } from '../services/two-factor.service.js';
 import {
@@ -486,6 +487,11 @@ async function handleGenerate2FA(req: Request, res: Response): Promise<void> {
   try {
     const adminSession = getAdminSession(req);
     const user = adminSession.user;
+    const fullUser = await findUserById(user.id);
+    if (fullUser?.two_factor_enabled) {
+      res.status(400).json({ error: 'Two-factor authentication is already enabled.', ok: false });
+      return;
+    }
     const forceNew = req.query.force === 'true';
     let pending = forceNew ? null : await getPending2FASetup(user.id);
 
@@ -515,6 +521,11 @@ async function handleEnable2FA(req: Request, res: Response): Promise<void> {
   try {
     const adminSession = getAdminSession(req);
     const user = adminSession.user;
+    const fullUser = await findUserById(user.id);
+    if (fullUser?.two_factor_enabled) {
+      res.status(400).json({ error: 'Two-factor authentication is already enabled.', ok: false });
+      return;
+    }
     const { code } = req.body || {};
     if (!code || typeof code !== 'string') {
       res.status(400).json({ error: '6-digit code from authenticator app is required.', ok: false });
@@ -527,7 +538,7 @@ async function handleEnable2FA(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    const isValid = verifyTotpCode(code.trim(), pending.secret, 4);
+    const isValid = verifyTotpCode(code.trim(), pending.secret, 1);
     if (!isValid) {
       res.status(400).json({ error: 'Invalid or expired code.', ok: false });
       return;
@@ -580,7 +591,7 @@ async function handleDisable2FA(req: Request, res: Response): Promise<void> {
     if (!isAuthorized && code && typeof code === 'string') {
       const cleanCode = code.trim();
       if (/^\d{6}$/.test(cleanCode) && fullUser.two_factor_secret) {
-        if (verifyTotpCode(cleanCode, fullUser.two_factor_secret, 2)) {
+        if (await verifyAndConsumeTotpCode(fullUser.id, cleanCode, fullUser.two_factor_secret, 1)) {
           isAuthorized = true;
         }
       }

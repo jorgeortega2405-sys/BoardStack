@@ -173,6 +173,12 @@
   border-color: var(--border-color-focus, #111827);
 }
 
+.component-dropdown__trigger:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
 .component-dropdown__trigger-left,
 .component-dropdown__trigger-left {
   display: flex;
@@ -521,6 +527,7 @@
 
   .component-menu-backdrop.is-open,
   .component-menu-backdrop--drawer.is-open,
+  .component-menu-backdrop--drawer:has(> .component-drawer.is-open),
   .component-dropdown .component-menu-backdrop.is-open,
   .component-dropdown.is-open .component-menu-backdrop,
   .component-rail__user-box .component-menu-backdrop.is-open,

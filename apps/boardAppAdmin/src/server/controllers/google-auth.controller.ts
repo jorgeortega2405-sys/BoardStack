@@ -41,7 +41,11 @@ function sendGoogleVerifyPopupResponse(
     ...payload,
     ts: Date.now(),
     type: 'BOARDSTACK_GOOGLE_VERIFY',
-  }).replace(/</g, '\\u003c');
+  })
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
 
   res.type('html').send(`<!DOCTYPE html>
 <html lang="en">
@@ -67,9 +71,6 @@ function sendGoogleVerifyPopupResponse(
           ch.postMessage(data);
           ch.close();
         }
-      } catch (e) {}
-      try {
-        localStorage.setItem('boardstack_google_verify_result', JSON.stringify(data));
       } catch (e) {}
       try {
         if (window.opener && !window.opener.closed) {

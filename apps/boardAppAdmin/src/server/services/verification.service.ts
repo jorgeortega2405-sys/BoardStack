@@ -171,7 +171,7 @@ async function verifyAndConsumeRegistrationCode(
       return { error: 'Maximum verification attempts exceeded.', success: false };
     }
 
-    if (row.code !== cleanCode) {
+    if (row.code.length !== cleanCode.length || !crypto.timingSafeEqual(Buffer.from(row.code, 'utf8'), Buffer.from(cleanCode, 'utf8'))) {
       await conn.execute(
         'UPDATE verification_codes SET attempts = attempts + 1 WHERE id = ?',
         [row.id]
@@ -317,7 +317,7 @@ async function verifyAndConsumeEmailChangeCode(
       return { error: 'Maximum attempts exceeded.', success: false };
     }
 
-    if (row.code !== cleanCode) {
+    if (row.code.length !== cleanCode.length || !crypto.timingSafeEqual(Buffer.from(row.code, 'utf8'), Buffer.from(cleanCode, 'utf8'))) {
       await conn.execute('UPDATE verification_codes SET attempts = attempts + 1 WHERE id = ?', [row.id]);
       await conn.commit();
       return { error: 'Incorrect verification code.', success: false };
@@ -385,7 +385,7 @@ async function verifyAndConsumeEmailChangeTicket(
     }
     return result;
   } catch {
-    return result;
+    return { email: '', valid: false };
   }
 }
 
@@ -433,7 +433,7 @@ async function verifyAndConsumeSecurityActionTicket(ticket: string, userId: numb
     const result = await redis.set(`ticket:sec:used:${hash}`, '1', 'EX', 600, 'NX');
     return result === 'OK';
   } catch {
-    return true;
+    return false;
   }
 }
 

@@ -1,5 +1,5 @@
 import { getClientIp } from '../utils/ip.util.js';
-import { logger, sanitizeObject } from '../utils/logger.js';
+import { logger, sanitizeObject, sanitizeUrl } from '../utils/logger.js';
 import type { NextFunction, Request, Response } from 'express';
 
 function httpLoggerMiddleware(req: Request, res: Response, next: NextFunction): void {
@@ -14,7 +14,8 @@ function httpLoggerMiddleware(req: Request, res: Response, next: NextFunction): 
   res.on('finish', () => {
     const duration = Date.now() - start;
     const statusCode = res.statusCode;
-    const message = `${req.method} ${req.originalUrl || req.url} ${statusCode} (${duration}ms) - IP: ${ip} - UA: ${userAgent}`;
+    const safeUrl = sanitizeUrl(req.originalUrl || req.url);
+    const message = `${req.method} ${safeUrl} ${statusCode} (${duration}ms) - IP: ${ip} - UA: ${userAgent}`;
 
     if (statusCode >= 500) {
       logger.app.error(message, {
@@ -24,7 +25,7 @@ function httpLoggerMiddleware(req: Request, res: Response, next: NextFunction): 
         method: req.method,
         query: sanitizeObject(req.query),
         statusCode,
-        url: req.originalUrl,
+        url: safeUrl,
       });
     } else if (statusCode >= 400) {
       logger.app.warn(message, {
@@ -32,7 +33,7 @@ function httpLoggerMiddleware(req: Request, res: Response, next: NextFunction): 
         ip,
         method: req.method,
         statusCode,
-        url: req.originalUrl,
+        url: safeUrl,
       });
     } else {
       logger.app.info(message);

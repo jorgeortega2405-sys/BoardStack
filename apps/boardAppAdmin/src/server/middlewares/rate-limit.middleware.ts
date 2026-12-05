@@ -17,6 +17,7 @@ interface MemoryEntry {
   expiresAt: number;
 }
 
+const MAX_MEMORY_STORE_SIZE = 10000;
 const memoryStore = new Map<string, MemoryEntry>();
 
 setInterval(() => {
@@ -72,6 +73,19 @@ function createRateLimiter(options: RateLimitOptions) {
       } else {
         count = 1;
         ttlSeconds = windowSeconds;
+        if (memoryStore.size >= MAX_MEMORY_STORE_SIZE) {
+          for (const [k, entry] of memoryStore.entries()) {
+            if (entry.expiresAt <= now) {
+              memoryStore.delete(k);
+            }
+          }
+          if (memoryStore.size >= MAX_MEMORY_STORE_SIZE) {
+            const oldestKey = memoryStore.keys().next().value;
+            if (oldestKey !== undefined) {
+              memoryStore.delete(oldestKey);
+            }
+          }
+        }
         memoryStore.set(redisKey, {
           count: 1,
           expiresAt: now + windowSeconds * 1000,

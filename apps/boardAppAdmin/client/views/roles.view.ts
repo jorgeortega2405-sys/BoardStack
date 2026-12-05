@@ -51,11 +51,12 @@ async function createRolesView(): Promise<HTMLElement> {
           <div class="component-group component-group--actions is-hidden" data-ref="roles-selection-actions">
             <button
               type="button"
-              class="component-button component-button--h34"
+              class="component-button component-button--h34 component-button--icon-only"
               data-ref="btn-selected-view-permissions"
+              data-tooltip="${escapeHtml(i18n.t('admin.roles.view_permissions'))}"
+              aria-label="${escapeHtml(i18n.t('admin.roles.view_permissions'))}"
             >
               <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#key"></use></svg>
-              <span>${escapeHtml(i18n.t('admin.roles.view_permissions'))}</span>
             </button>
           </div>
           <button type="button" class="component-button component-button--h40 component-button--icon-only" data-ref="btn-toggle-search" data-tooltip="${escapeHtml(i18n.t('common.search'))}" aria-label="${escapeHtml(i18n.t('common.search'))}">

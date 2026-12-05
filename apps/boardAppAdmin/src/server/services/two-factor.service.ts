@@ -11,6 +11,15 @@ interface Pending2FASetup {
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 const pendingSetupMap = new Map<number, Pending2FASetup>();
 
+setInterval(() => {
+  const now = Date.now();
+  for (const [uid, entry] of pendingSetupMap.entries()) {
+    if (entry.expiresAt <= now) {
+      pendingSetupMap.delete(uid);
+    }
+  }
+}, 300000).unref();
+
 function base32Encode(buffer: Buffer): string {
   let bits = 0;
   let value = 0;
@@ -77,7 +86,7 @@ function calculateTotpCode(secret: string, counter: number): string {
   return code;
 }
 
-function verifyTotpCode(code: string, secret: string, windowSteps = 2): boolean {
+function verifyTotpCode(code: string, secret: string, windowSteps = 1): boolean {
   if (!code || typeof code !== 'string' || !secret) {
     return false;
   }
@@ -98,6 +107,47 @@ function verifyTotpCode(code: string, secret: string, windowSteps = 2): boolean 
   }
 
   return false;
+}
+
+async function verifyAndConsumeTotpCode(
+  userId: number,
+  code: string,
+  secret: string,
+  windowSteps = 1
+): Promise<boolean> {
+  if (!code || typeof code !== 'string' || !secret) {
+    return false;
+  }
+
+  const cleanCode = code.replace(/[\s-]+/g, '').trim();
+  if (cleanCode.length !== 6 || !/^\d{6}$/.test(cleanCode)) {
+    return false;
+  }
+
+  const timeStep = 30;
+  const currentCounter = Math.floor(Date.now() / 1000 / timeStep);
+  let matchedCounter: number | null = null;
+
+  for (let w = -windowSteps; w <= windowSteps; w++) {
+    const stepCounter = currentCounter + w;
+    const testCode = calculateTotpCode(secret, stepCounter);
+    if (crypto.timingSafeEqual(Buffer.from(cleanCode), Buffer.from(testCode))) {
+      matchedCounter = stepCounter;
+      break;
+    }
+  }
+
+  if (matchedCounter === null) {
+    return false;
+  }
+
+  try {
+    const redis = getRedisClient();
+    const lock = await redis.set(`2fa:step:${userId}:${matchedCounter}`, '1', 'EX', 120, 'NX');
+    return lock === 'OK';
+  } catch {
+    return false;
+  }
 }
 
 function getOtpAuthUrl(
@@ -216,7 +266,7 @@ async function is2FALoginTicketConsumed(ticket: string): Promise<boolean> {
     const existing = await redis.get(`ticket:used:${hash}`);
     return Boolean(existing);
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -231,6 +281,26 @@ async function consume2FALoginTicket(ticket: string): Promise<void> {
   } catch {}
 }
 
+async function record2FAFailedAttempt(ticket: string, maxAttempts = 5): Promise<number> {
+  try {
+    const parts = ticket.split('.');
+    if (parts.length !== 2 || !parts[1]) return maxAttempts;
+    const hash = crypto.createHash('sha256').update(parts[1]).digest('hex');
+    const key = `2fa:attempts:${hash}`;
+    const redis = getRedisClient();
+    const attempts = await redis.incr(key);
+    if (attempts === 1) {
+      await redis.expire(key, 300);
+    }
+    if (attempts >= maxAttempts) {
+      await consume2FALoginTicket(ticket);
+    }
+    return attempts;
+  } catch {
+    return maxAttempts;
+  }
+}
+
 async function verifyAndConsume2FALoginTicket(ticket: string): Promise<number | null> {
   const userId = verify2FALoginTicket(ticket);
   if (!userId) return null;
@@ -240,8 +310,10 @@ async function verifyAndConsume2FALoginTicket(ticket: string): Promise<number | 
     const redis = getRedisClient();
     const result = await redis.set(`ticket:used:${hash}`, '1', 'EX', 300, 'NX');
     if (result !== 'OK') return null;
-  } catch {}
-  return userId;
+    return userId;
+  } catch {
+    return null;
+  }
 }
 
 export {
@@ -257,9 +329,11 @@ export {
   getPending2FASetup,
   hashBackupCode,
   is2FALoginTicketConsumed,
+  record2FAFailedAttempt,
   savePending2FASetup,
   verify2FALoginTicket,
   verifyAndConsume2FALoginTicket,
+  verifyAndConsumeTotpCode,
   verifyTotpCode
 };
 

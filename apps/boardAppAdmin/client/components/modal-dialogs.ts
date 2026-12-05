@@ -174,7 +174,6 @@ function openIdentityVerificationModal(options: {
   let broadcastChannel: BroadcastChannel | null = null;
   let googlePopup: Window | null = null;
   let messageListener: ((e: MessageEvent) => void) | null = null;
-  let storageListener: ((e: StorageEvent) => void) | null = null;
   let lastHandledTs = 0;
 
   const cleanupGoogleListeners = () => {
@@ -188,10 +187,6 @@ function openIdentityVerificationModal(options: {
     if (messageListener) {
       window.removeEventListener('message', messageListener);
       messageListener = null;
-    }
-    if (storageListener) {
-      window.removeEventListener('storage', storageListener);
-      storageListener = null;
     }
   };
 
@@ -255,10 +250,6 @@ function openIdentityVerificationModal(options: {
       lastHandledTs = data.ts;
     }
 
-    try {
-      localStorage.removeItem('boardstack_google_verify_result');
-    } catch {}
-
     if (data.ok && data.securityTicket) {
       cleanupGoogleListeners();
       modal.clearError();
@@ -295,14 +286,6 @@ function openIdentityVerificationModal(options: {
       void handleGooglePayload(e.data);
     };
     window.addEventListener('message', messageListener);
-
-    storageListener = (e: StorageEvent) => {
-      if (e.key !== 'boardstack_google_verify_result' || !e.newValue) return;
-      try {
-        void handleGooglePayload(JSON.parse(e.newValue));
-      } catch {}
-    };
-    window.addEventListener('storage', storageListener);
   };
 
   const launchGooglePopup = (forceReopen = false) => {
@@ -311,9 +294,6 @@ function openIdentityVerificationModal(options: {
       return;
     }
     modal.clearError();
-    try {
-      localStorage.removeItem('boardstack_google_verify_result');
-    } catch {}
     attachGoogleListeners();
     googlePopup = window.open('/api/auth/google?mode=verify', 'boardstack_google_verify', 'width=520,height=640');
   };

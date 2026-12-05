@@ -1,6 +1,6 @@
 import { adminContextService } from '../services/admin-context.service.js';
 import { deleteApi, getApi, patchApi, postApi } from '../services/api.service.js';
-import { escapeHtml, registerViewCleanup, removeEmptyState, renderEmptyState, setupInfiniteScroll } from '../utils/dom.util.js';
+import { escapeHtml, registerViewCleanup, removeEmptyState, renderEmptyState, setupDropdown, setupInfiniteScroll, type DropdownController } from '../utils/dom.util.js';
 import { i18n } from '../i18n/i18n.service.js';
 import { openConfirmModal, openModal } from '../components/modal.component.js';
 import { renderIcons } from '../services/icon.service.js';
@@ -100,27 +100,30 @@ async function createBackupsView(): Promise<HTMLElement> {
             ${canManageBackups ? `
               <button
                 type="button"
-                class="component-button component-button--h34"
+                class="component-button component-button--h34 component-button--icon-only"
                 data-ref="btn-selected-verify-backup"
+                data-tooltip="${escapeHtml(i18n.t('admin.backups.action_verify'))}"
+                aria-label="${escapeHtml(i18n.t('admin.backups.action_verify'))}"
               >
                 <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#verified_user"></use></svg>
-                <span>${escapeHtml(i18n.t('admin.backups.action_verify'))}</span>
               </button>
               <button
                 type="button"
-                class="component-button component-button--h34"
+                class="component-button component-button--h34 component-button--icon-only"
                 data-ref="btn-selected-download-backup"
+                data-tooltip="${escapeHtml(i18n.t('admin.backups.action_download'))}"
+                aria-label="${escapeHtml(i18n.t('admin.backups.action_download'))}"
               >
                 <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#download"></use></svg>
-                <span>${escapeHtml(i18n.t('admin.backups.action_download'))}</span>
               </button>
               <button
                 type="button"
-                class="component-button component-button--h34 component-button--danger"
+                class="component-button component-button--h34 component-button--icon-only component-button--danger"
                 data-ref="btn-selected-delete-backup"
+                data-tooltip="${escapeHtml(i18n.t('admin.backups.action_delete'))}"
+                aria-label="${escapeHtml(i18n.t('admin.backups.action_delete'))}"
               >
                 <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#delete"></use></svg>
-                <span>${escapeHtml(i18n.t('admin.backups.action_delete'))}</span>
               </button>
             ` : ''}
           </div>
@@ -436,24 +439,78 @@ async function createBackupsView(): Promise<HTMLElement> {
       }
     }
 
-    const dbOptionsHtml = targetsCache.map((db) => `
-      <option value="${escapeHtml(db.dbName)}">${escapeHtml(i18n.t('admin.backups.db_option', { app: db.appName, db: db.dbName, tables: db.tableCount }))}</option>
-    `).join('');
+    const createScopeOptions: Array<{ icon: string; label: string; value: 'database' | 'platform' | 'tables' }> = [
+      { icon: 'layers', label: i18n.t('admin.backups.scope_platform'), value: 'platform' },
+      { icon: 'cloud', label: i18n.t('admin.backups.scope_database'), value: 'database' },
+      { icon: 'table_chart', label: i18n.t('admin.backups.scope_tables'), value: 'tables' },
+    ];
+    let selectedScope: 'database' | 'platform' | 'tables' = 'platform';
+    let selectedDb = targetsCache[0]?.dbName || '';
+
+    const getDbLabel = (db: ManagedDatabaseTarget) =>
+      i18n.t('admin.backups.db_option', { app: db.appName, db: db.dbName, tables: db.tableCount });
+    const initialDbObj = targetsCache.find((db) => db.dbName === selectedDb);
+    const initialDbLabel = initialDbObj ? getDbLabel(initialDbObj) : '';
+
+    let scopeDropdown: DropdownController | null = null;
+    let dbDropdown: DropdownController | null = null;
 
     const modal = openModal({
       bodyHtml: `
         <div class="component-form-stack" data-ref="backup-create-form">
           <div class="component-form-group">
             <span class="component-form-label">${escapeHtml(i18n.t('admin.backups.field_scope'))}</span>
-            <select class="component-select" data-ref="select-backup-scope">
-              <option value="platform">${escapeHtml(i18n.t('admin.backups.scope_platform'))}</option>
-              <option value="database">${escapeHtml(i18n.t('admin.backups.scope_database'))}</option>
-              <option value="tables">${escapeHtml(i18n.t('admin.backups.scope_tables'))}</option>
-            </select>
+            <div class="component-dropdown component-dropdown--w-full" data-ref="dropdown-backup-scope">
+              <button type="button" class="component-dropdown__trigger component-dropdown__trigger--w-full" data-ref="btn-trigger-backup-scope" aria-label="${escapeHtml(i18n.t('admin.backups.field_scope'))}">
+                <div class="component-dropdown__trigger-left">
+                  <svg class="component-icon component-dropdown__trigger-icon" data-ref="backup-scope-selected-icon" aria-hidden="true"><use href="/icons.svg#${escapeHtml(createScopeOptions[0].icon)}"></use></svg>
+                  <span class="component-dropdown__trigger-text" data-ref="backup-scope-selected-text">${escapeHtml(createScopeOptions[0].label)}</span>
+                </div>
+                <svg class="component-icon component-dropdown__trigger-chevron" aria-hidden="true"><use href="/icons.svg#expand_more"></use></svg>
+              </button>
+              <div class="component-menu-backdrop" data-ref="dropdown-backdrop-backup-scope">
+                <div class="component-menu component-menu--dropdown component-menu--w-full component-menu--h-auto" data-ref="dropdown-menu-backup-scope">
+                  <div class="component-menu__drag-zone component-modal-card__drag-zone" data-ref="dropdown-drag-zone" aria-hidden="true">
+                    <div class="component-menu__drag-handle component-modal-card__drag-handle"></div>
+                  </div>
+                  <div class="component-menu__list" data-ref="list-backup-scopes">
+                    ${createScopeOptions.map((opt) => `
+                      <button type="button" class="component-menu__item${opt.value === selectedScope ? ' is-active' : ''}" data-ref="option-backup-scope-${escapeHtml(opt.value)}" data-value="${escapeHtml(opt.value)}">
+                        <svg class="component-icon component-menu__item-icon" aria-hidden="true"><use href="/icons.svg#${escapeHtml(opt.icon)}"></use></svg>
+                        <span class="component-menu__item-text">${escapeHtml(opt.label)}</span>
+                      </button>
+                    `).join('')}
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
           <div class="component-form-group is-hidden" data-ref="group-backup-db">
             <span class="component-form-label">${escapeHtml(i18n.t('admin.backups.field_databases'))}</span>
-            <select class="component-select" data-ref="select-backup-db">${dbOptionsHtml}</select>
+            <div class="component-dropdown component-dropdown--w-full" data-ref="dropdown-backup-db">
+              <button type="button" class="component-dropdown__trigger component-dropdown__trigger--w-full" data-ref="btn-trigger-backup-db" aria-label="${escapeHtml(i18n.t('admin.backups.field_databases'))}">
+                <div class="component-dropdown__trigger-left">
+                  <svg class="component-icon component-dropdown__trigger-icon" aria-hidden="true"><use href="/icons.svg#cloud"></use></svg>
+                  <span class="component-dropdown__trigger-text" data-ref="backup-db-selected-text">${escapeHtml(initialDbLabel)}</span>
+                </div>
+                <svg class="component-icon component-dropdown__trigger-chevron" aria-hidden="true"><use href="/icons.svg#expand_more"></use></svg>
+              </button>
+              <div class="component-menu-backdrop" data-ref="dropdown-backdrop-backup-db">
+                <div class="component-menu component-menu--dropdown component-menu--w-full component-menu--h-auto" data-ref="dropdown-menu-backup-db">
+                  <div class="component-menu__drag-zone component-modal-card__drag-zone" data-ref="dropdown-drag-zone" aria-hidden="true">
+                    <div class="component-menu__drag-handle component-modal-card__drag-handle"></div>
+                  </div>
+                  <div class="component-menu__list component-menu__list--scrollable" data-ref="list-backup-dbs">
+                    ${targetsCache.map((db) => `
+                      <button type="button" class="component-menu__item${db.dbName === selectedDb ? ' is-active' : ''}" data-ref="option-backup-db-${escapeHtml(db.dbName)}" data-value="${escapeHtml(db.dbName)}">
+                        <svg class="component-icon component-menu__item-icon" aria-hidden="true"><use href="/icons.svg#cloud"></use></svg>
+                        <span class="component-menu__item-text">${escapeHtml(getDbLabel(db))}</span>
+                      </button>
+                    `).join('')}
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
           <div class="component-form-group is-hidden" data-ref="group-backup-tables">
             <div class="component-checklist__header">
@@ -480,18 +537,19 @@ async function createBackupsView(): Promise<HTMLElement> {
       cancelText: i18n.t('common.cancel'),
       confirmClass: 'component-button--black',
       confirmText: i18n.t('admin.backups.modal_create_submit'),
+      onClose: () => {
+        scopeDropdown?.destroy();
+        scopeDropdown = null;
+        dbDropdown?.destroy();
+        dbDropdown = null;
+      },
       onConfirm: async (inst) => {
-        const scopeSelect = inst.body.querySelector<HTMLSelectElement>('[data-ref="select-backup-scope"]');
-        const dbSelect = inst.body.querySelector<HTMLSelectElement>('[data-ref="select-backup-db"]');
         const notesInput = inst.body.querySelector<HTMLInputElement>('[data-ref="input-backup-notes"]');
-
-        const scopeType = (scopeSelect?.value || 'platform') as 'database' | 'platform' | 'tables';
-        const selectedDb = dbSelect?.value || '';
         const checkedTables = Array.from(
           inst.body.querySelectorAll<HTMLInputElement>('input[data-backup-table]:checked')
         ).map((el) => el.getAttribute('data-backup-table') || '').filter(Boolean);
 
-        if (scopeType === 'tables' && checkedTables.length === 0) {
+        if (selectedScope === 'tables' && checkedTables.length === 0) {
           inst.showError(i18n.t('admin.backups.err_select_tables'));
           return false;
         }
@@ -502,10 +560,10 @@ async function createBackupsView(): Promise<HTMLElement> {
 
         try {
           const payload = {
-            databases: scopeType === 'platform' ? undefined : [selectedDb],
+            databases: selectedScope === 'platform' ? undefined : [selectedDb],
             notes: notesInput?.value?.trim() || '',
-            scopeType,
-            tables: scopeType === 'tables' ? checkedTables : undefined,
+            scopeType: selectedScope,
+            tables: selectedScope === 'tables' ? checkedTables : undefined,
           };
 
           const res = await postApi<{ message?: string; ok?: boolean }>('/api/admin/backups?app=global', payload);
@@ -528,17 +586,18 @@ async function createBackupsView(): Promise<HTMLElement> {
       title: i18n.t('admin.backups.modal_create_title'),
     });
 
-    const scopeSelectEl = modal.body.querySelector<HTMLSelectElement>('[data-ref="select-backup-scope"]');
+    const scopeDropdownWrapper = modal.body.querySelector<HTMLElement>('[data-ref="dropdown-backup-scope"]');
+    const scopeSelectedIcon = modal.body.querySelector<SVGSVGElement>('[data-ref="backup-scope-selected-icon"]');
     const dbGroupEl = modal.body.querySelector<HTMLElement>('[data-ref="group-backup-db"]');
-    const dbSelectEl = modal.body.querySelector<HTMLSelectElement>('[data-ref="select-backup-db"]');
+    const dbDropdownWrapper = modal.body.querySelector<HTMLElement>('[data-ref="dropdown-backup-db"]');
     const tablesGroupEl = modal.body.querySelector<HTMLElement>('[data-ref="group-backup-tables"]');
     const checklistEl = modal.body.querySelector<HTMLElement>('[data-ref="backup-tables-checklist"]');
     const selectAllBtn = modal.body.querySelector<HTMLButtonElement>('[data-ref="btn-tables-select-all"]');
     const clearTablesBtn = modal.body.querySelector<HTMLButtonElement>('[data-ref="btn-tables-clear"]');
 
     const renderTableChecklist = () => {
-      if (!checklistEl || !dbSelectEl) return;
-      const target = targetsCache.find((d) => d.dbName === dbSelectEl.value);
+      if (!checklistEl) return;
+      const target = targetsCache.find((d) => d.dbName === selectedDb);
       if (!target) {
         checklistEl.innerHTML = '';
         return;
@@ -556,19 +615,36 @@ async function createBackupsView(): Promise<HTMLElement> {
     };
 
     const syncScopeVisibility = () => {
-      const val = scopeSelectEl?.value || 'platform';
-      dbGroupEl?.classList.toggle('is-hidden', val === 'platform');
-      tablesGroupEl?.classList.toggle('is-hidden', val !== 'tables');
-      if (val === 'tables') {
+      dbGroupEl?.classList.toggle('is-hidden', selectedScope === 'platform');
+      tablesGroupEl?.classList.toggle('is-hidden', selectedScope !== 'tables');
+      if (selectedScope === 'tables') {
         renderTableChecklist();
       }
     };
 
-    scopeSelectEl?.addEventListener('change', syncScopeVisibility);
-    dbSelectEl?.addEventListener('change', () => {
-      if (scopeSelectEl?.value === 'tables') {
-        renderTableChecklist();
-      }
+    scopeDropdown = setupDropdown(scopeDropdownWrapper, {
+      onSelect: (val) => {
+        const nextScope: 'database' | 'platform' | 'tables' = val === 'database'
+          ? 'database'
+          : (val === 'tables' ? 'tables' : 'platform');
+        selectedScope = nextScope;
+        const meta = createScopeOptions.find((opt) => opt.value === nextScope) || createScopeOptions[0];
+        const iconUse = scopeSelectedIcon?.querySelector('use');
+        if (iconUse) {
+          iconUse.setAttribute('href', `/icons.svg#${meta.icon}`);
+        }
+        syncScopeVisibility();
+      },
+    });
+
+    dbDropdown = setupDropdown(dbDropdownWrapper, {
+      onSelect: (val) => {
+        if (!val) return;
+        selectedDb = val;
+        if (selectedScope === 'tables') {
+          renderTableChecklist();
+        }
+      },
     });
 
     selectAllBtn?.addEventListener('click', () => {
@@ -587,6 +663,15 @@ async function createBackupsView(): Promise<HTMLElement> {
   };
 
   const openScheduleModal = async () => {
+    if (targetsCache.length === 0) {
+      try {
+        const res = await getApi<{ ok?: boolean; targets?: ManagedDatabaseTarget[] }>('/api/admin/backups/targets?app=global');
+        if (res.ok && Array.isArray(res.targets)) {
+          targetsCache = res.targets;
+        }
+      } catch {}
+    }
+
     const current = scheduleCache || {
       interval_hours: 24,
       is_enabled: true,
@@ -600,17 +685,31 @@ async function createBackupsView(): Promise<HTMLElement> {
       updated_at: '',
     };
 
-    const dbOptionsHtml = targetsCache.map((db) => {
-      const selected = current.target_databases.includes(db.dbName) ? 'selected' : '';
-      return `<option value="${escapeHtml(db.dbName)}" ${selected}>${escapeHtml(`${db.appName} (${db.dbName})`)}</option>`;
-    }).join('');
+    const scheduleScopeOptions: Array<{ icon: string; label: string; value: 'database' | 'platform' }> = [
+      { icon: 'layers', label: i18n.t('admin.backups.scope_platform'), value: 'platform' },
+      { icon: 'cloud', label: i18n.t('admin.backups.scope_database'), value: 'database' },
+    ];
+    let selectedScope: 'database' | 'platform' = current.scope_type === 'database' ? 'database' : 'platform';
+    const initialScopeMeta = scheduleScopeOptions.find((opt) => opt.value === selectedScope) || scheduleScopeOptions[0];
+    let selectedDb = targetsCache.find((db) => current.target_databases.includes(db.dbName))?.dbName
+      || targetsCache[0]?.dbName
+      || '';
+    const getScheduleDbLabel = (db: ManagedDatabaseTarget) => `${db.appName} (${db.dbName})`;
+    const initialDbObj = targetsCache.find((db) => db.dbName === selectedDb);
+    const initialDbLabel = initialDbObj ? getScheduleDbLabel(initialDbObj) : '';
+
+    let scopeDropdown: DropdownController | null = null;
+    let dbDropdown: DropdownController | null = null;
 
     const modal = openModal({
       bodyHtml: `
         <div class="component-form-stack" data-ref="backup-schedule-form">
           <label class="component-checkbox-row">
-            <input type="checkbox" data-ref="input-schedule-enabled" ${current.is_enabled ? 'checked' : ''} />
-            <span>${escapeHtml(i18n.t('admin.backups.field_schedule_enabled'))}</span>
+            <input type="checkbox" class="component-checkbox" data-ref="input-schedule-enabled" ${current.is_enabled ? 'checked' : ''} />
+            <div class="component-checkbox-row__content">
+              <span class="component-checkbox-row__title">${escapeHtml(i18n.t('admin.backups.field_schedule_enabled'))}</span>
+              <span class="component-checkbox-row__desc">${escapeHtml(i18n.t('admin.backups.field_schedule_enabled_desc'))}</span>
+            </div>
           </label>
           <div class="component-form-row">
             <div class="component-form-group">
@@ -634,30 +733,75 @@ async function createBackupsView(): Promise<HTMLElement> {
           </div>
           <div class="component-form-group">
             <span class="component-form-label">${escapeHtml(i18n.t('admin.backups.field_scope'))}</span>
-            <select class="component-select" data-ref="select-schedule-scope">
-              <option value="platform" ${current.scope_type === 'platform' ? 'selected' : ''}>${escapeHtml(i18n.t('admin.backups.scope_platform'))}</option>
-              <option value="database" ${current.scope_type === 'database' ? 'selected' : ''}>${escapeHtml(i18n.t('admin.backups.scope_database'))}</option>
-            </select>
+            <div class="component-dropdown component-dropdown--w-full" data-ref="dropdown-schedule-scope">
+              <button type="button" class="component-dropdown__trigger component-dropdown__trigger--w-full" data-ref="btn-trigger-schedule-scope" aria-label="${escapeHtml(i18n.t('admin.backups.field_scope'))}">
+                <div class="component-dropdown__trigger-left">
+                  <svg class="component-icon component-dropdown__trigger-icon" data-ref="schedule-scope-selected-icon" aria-hidden="true"><use href="/icons.svg#${escapeHtml(initialScopeMeta.icon)}"></use></svg>
+                  <span class="component-dropdown__trigger-text" data-ref="schedule-scope-selected-text">${escapeHtml(initialScopeMeta.label)}</span>
+                </div>
+                <svg class="component-icon component-dropdown__trigger-chevron" aria-hidden="true"><use href="/icons.svg#expand_more"></use></svg>
+              </button>
+              <div class="component-menu-backdrop" data-ref="dropdown-backdrop-schedule-scope">
+                <div class="component-menu component-menu--dropdown component-menu--w-full component-menu--h-auto" data-ref="dropdown-menu-schedule-scope">
+                  <div class="component-menu__drag-zone component-modal-card__drag-zone" data-ref="dropdown-drag-zone" aria-hidden="true">
+                    <div class="component-menu__drag-handle component-modal-card__drag-handle"></div>
+                  </div>
+                  <div class="component-menu__list" data-ref="list-schedule-scopes">
+                    ${scheduleScopeOptions.map((opt) => `
+                      <button type="button" class="component-menu__item${opt.value === selectedScope ? ' is-active' : ''}" data-ref="option-schedule-scope-${escapeHtml(opt.value)}" data-value="${escapeHtml(opt.value)}">
+                        <svg class="component-icon component-menu__item-icon" aria-hidden="true"><use href="/icons.svg#${escapeHtml(opt.icon)}"></use></svg>
+                        <span class="component-menu__item-text">${escapeHtml(opt.label)}</span>
+                      </button>
+                    `).join('')}
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
-          <div class="component-form-group ${current.scope_type === 'database' ? '' : 'is-hidden'}" data-ref="group-schedule-db">
+          <div class="component-form-group ${selectedScope === 'database' ? '' : 'is-hidden'}" data-ref="group-schedule-db">
             <span class="component-form-label">${escapeHtml(i18n.t('admin.backups.field_databases'))}</span>
-            <select class="component-select" data-ref="select-schedule-db">${dbOptionsHtml}</select>
+            <div class="component-dropdown component-dropdown--w-full" data-ref="dropdown-schedule-db">
+              <button type="button" class="component-dropdown__trigger component-dropdown__trigger--w-full" data-ref="btn-trigger-schedule-db" aria-label="${escapeHtml(i18n.t('admin.backups.field_databases'))}">
+                <div class="component-dropdown__trigger-left">
+                  <svg class="component-icon component-dropdown__trigger-icon" aria-hidden="true"><use href="/icons.svg#cloud"></use></svg>
+                  <span class="component-dropdown__trigger-text" data-ref="schedule-db-selected-text">${escapeHtml(initialDbLabel)}</span>
+                </div>
+                <svg class="component-icon component-dropdown__trigger-chevron" aria-hidden="true"><use href="/icons.svg#expand_more"></use></svg>
+              </button>
+              <div class="component-menu-backdrop" data-ref="dropdown-backdrop-schedule-db">
+                <div class="component-menu component-menu--dropdown component-menu--w-full component-menu--h-auto" data-ref="dropdown-menu-schedule-db">
+                  <div class="component-menu__drag-zone component-modal-card__drag-zone" data-ref="dropdown-drag-zone" aria-hidden="true">
+                    <div class="component-menu__drag-handle component-modal-card__drag-handle"></div>
+                  </div>
+                  <div class="component-menu__list component-menu__list--scrollable" data-ref="list-schedule-dbs">
+                    ${targetsCache.map((db) => `
+                      <button type="button" class="component-menu__item${db.dbName === selectedDb ? ' is-active' : ''}" data-ref="option-schedule-db-${escapeHtml(db.dbName)}" data-value="${escapeHtml(db.dbName)}">
+                        <svg class="component-icon component-menu__item-icon" aria-hidden="true"><use href="/icons.svg#cloud"></use></svg>
+                        <span class="component-menu__item-text">${escapeHtml(getScheduleDbLabel(db))}</span>
+                      </button>
+                    `).join('')}
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       `,
       cancelText: i18n.t('common.cancel'),
       confirmClass: 'component-button--black',
       confirmText: i18n.t('admin.backups.modal_schedule_submit'),
+      onClose: () => {
+        scopeDropdown?.destroy();
+        scopeDropdown = null;
+        dbDropdown?.destroy();
+        dbDropdown = null;
+      },
       onConfirm: async (inst) => {
         const isEnabled = Boolean(inst.body.querySelector<HTMLInputElement>('[data-ref="input-schedule-enabled"]')?.checked);
         const intervalHours = Number(inst.body.querySelector<HTMLInputElement>('[data-ref="input-schedule-interval"]')?.value || 24);
         const runHourUtc = Number(inst.body.querySelector<HTMLInputElement>('[data-ref="input-schedule-hour"]')?.value || 3);
         const retentionDays = Number(inst.body.querySelector<HTMLInputElement>('[data-ref="input-schedule-retention"]')?.value || 14);
         const maxBackups = Number(inst.body.querySelector<HTMLInputElement>('[data-ref="input-schedule-max"]')?.value || 30);
-        const scopeType = inst.body.querySelector<HTMLSelectElement>('[data-ref="select-schedule-scope"]')?.value === 'database'
-          ? 'database'
-          : 'platform';
-        const targetDb = inst.body.querySelector<HTMLSelectElement>('[data-ref="select-schedule-db"]')?.value || '';
 
         inst.clearError();
         inst.setConfirmLoading(true);
@@ -668,8 +812,8 @@ async function createBackupsView(): Promise<HTMLElement> {
             maxBackups,
             retentionDays,
             runHourUtc,
-            scopeType,
-            targetDatabases: scopeType === 'database' && targetDb ? [targetDb] : undefined,
+            scopeType: selectedScope,
+            targetDatabases: selectedScope === 'database' && selectedDb ? [selectedDb] : undefined,
           });
           if (!res.ok) {
             inst.showError(res.message || i18n.t('common.error'));
@@ -689,10 +833,30 @@ async function createBackupsView(): Promise<HTMLElement> {
       title: i18n.t('admin.backups.modal_schedule_title'),
     });
 
-    const scopeSelectEl = modal.body.querySelector<HTMLSelectElement>('[data-ref="select-schedule-scope"]');
+    const scopeDropdownWrapper = modal.body.querySelector<HTMLElement>('[data-ref="dropdown-schedule-scope"]');
+    const scopeSelectedIcon = modal.body.querySelector<SVGSVGElement>('[data-ref="schedule-scope-selected-icon"]');
     const dbGroupEl = modal.body.querySelector<HTMLElement>('[data-ref="group-schedule-db"]');
-    scopeSelectEl?.addEventListener('change', () => {
-      dbGroupEl?.classList.toggle('is-hidden', scopeSelectEl.value !== 'database');
+    const dbDropdownWrapper = modal.body.querySelector<HTMLElement>('[data-ref="dropdown-schedule-db"]');
+
+    scopeDropdown = setupDropdown(scopeDropdownWrapper, {
+      onSelect: (val) => {
+        const nextScope: 'database' | 'platform' = val === 'database' ? 'database' : 'platform';
+        selectedScope = nextScope;
+        const meta = scheduleScopeOptions.find((opt) => opt.value === nextScope) || scheduleScopeOptions[0];
+        const iconUse = scopeSelectedIcon?.querySelector('use');
+        if (iconUse) {
+          iconUse.setAttribute('href', `/icons.svg#${meta.icon}`);
+        }
+        dbGroupEl?.classList.toggle('is-hidden', selectedScope !== 'database');
+      },
+    });
+
+    dbDropdown = setupDropdown(dbDropdownWrapper, {
+      onSelect: (val) => {
+        if (val) {
+          selectedDb = val;
+        }
+      },
     });
   };
 

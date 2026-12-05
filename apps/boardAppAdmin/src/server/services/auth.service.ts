@@ -11,6 +11,14 @@ const MAX_CONCURRENT_ACCOUNTS = 3;
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const SESSION_TTL_SECONDS = 7 * 24 * 3600;
 
+function getRequiredSessionSecret(): string {
+  const secret = config.sessionSecret || '';
+  if (secret.length < 32) {
+    throw new Error('SESSION_SECRET must be configured with at least 32 characters.');
+  }
+  return secret;
+}
+
 interface ActiveAdminSessionRecord {
   browser: string;
   createdAt: number;
@@ -192,7 +200,7 @@ function createMultiAccountToken(session: MultiAccountSessionPayload): string {
   };
   const payloadStr = JSON.stringify(sessionWithMeta);
   const payloadBase64 = Buffer.from(payloadStr, 'utf-8').toString('base64url');
-  const signature = crypto.createHmac('sha256', config.sessionSecret).update(payloadBase64).digest('base64url');
+  const signature = crypto.createHmac('sha256', getRequiredSessionSecret()).update(payloadBase64).digest('base64url');
   return `${payloadBase64}.${signature}`;
 }
 
@@ -202,7 +210,7 @@ function verifyMultiAccountToken(token: string): MultiAccountSessionPayload | nu
     if (parts.length !== 2) return null;
 
     const [payloadBase64, signature] = parts;
-    const expectedSignature = crypto.createHmac('sha256', config.sessionSecret).update(payloadBase64).digest('base64url');
+    const expectedSignature = crypto.createHmac('sha256', getRequiredSessionSecret()).update(payloadBase64).digest('base64url');
 
     if (
       signature.length !== expectedSignature.length ||
@@ -215,7 +223,7 @@ function verifyMultiAccountToken(token: string): MultiAccountSessionPayload | nu
     const parsed = JSON.parse(payloadStr);
 
     if (parsed && typeof parsed === 'object') {
-      if (parsed.exp && typeof parsed.exp === 'number' && Date.now() > parsed.exp) {
+      if (typeof parsed.exp !== 'number' || !Number.isFinite(parsed.exp) || Date.now() > parsed.exp) {
         return null;
       }
 
@@ -274,16 +282,19 @@ async function addAccountToSession(
   const existingSession = getMultiAccountSession(req);
   const now = Date.now();
 
+  const accountSid = crypto.randomUUID();
   const accountEntry: SessionAccount = {
     avatar_url: user.avatar_url ?? null,
     email: user.email,
     google_connected: Boolean(user.google_connected),
     google_email: user.google_email || null,
     has_password: Boolean(user.has_password),
+    iat: now,
     id: user.id,
     last_accessed: now,
     permissions: Array.isArray(user.permissions) ? user.permissions : [],
     roles: Array.isArray(user.roles) ? user.roles : [],
+    sid: accountSid,
     status: user.status || 'active',
     two_factor_enabled: Boolean(user.two_factor_enabled),
     username: user.username,
@@ -293,17 +304,16 @@ async function addAccountToSession(
   const userAgent = String(req.headers['user-agent'] || '');
 
   if (!existingSession) {
-    const sid = crypto.randomUUID();
     const newSession: MultiAccountSessionPayload = {
       accounts: [accountEntry],
       activeId: user.id,
       exp: now + SESSION_TTL_MS,
       iat: now,
-      sid,
+      sid: accountSid,
     };
     (req as any)._cachedMultiAccountSession = newSession;
     setMultiAccountCookie(res, newSession);
-    void registerOrTouchAdminSession(user.id, sid, { ip: clientIp, userAgent });
+    void registerOrTouchAdminSession(user.id, accountSid, { ip: clientIp, userAgent });
     return newSession;
   }
 
@@ -314,7 +324,9 @@ async function addAccountToSession(
     accounts[existingIndex] = {
       ...accounts[existingIndex],
       ...accountEntry,
+      iat: now,
       last_accessed: now,
+      sid: accountSid,
     };
   } else {
     if (accounts.length >= MAX_CONCURRENT_ACCOUNTS) {
@@ -324,18 +336,17 @@ async function addAccountToSession(
     accounts.push(accountEntry);
   }
 
-  const sid = existingSession.sid || crypto.randomUUID();
   const updatedSession: MultiAccountSessionPayload = {
     ...existingSession,
     accounts,
     activeId: user.id,
     exp: now + SESSION_TTL_MS,
-    sid,
+    sid: accountSid,
   };
 
   (req as any)._cachedMultiAccountSession = updatedSession;
   setMultiAccountCookie(res, updatedSession);
-  void registerOrTouchAdminSession(user.id, sid, { ip: clientIp, userAgent });
+  void registerOrTouchAdminSession(user.id, accountSid, { ip: clientIp, userAgent });
   return updatedSession;
 }
 
@@ -356,10 +367,12 @@ async function switchAccountInSession(
 
   target.last_accessed = Date.now();
   session.activeId = targetUserId;
-  session.sid = session.sid || crypto.randomUUID();
+  const activeSid = target.sid || session.sid || crypto.randomUUID();
+  target.sid = activeSid;
+  session.sid = activeSid;
   (req as any)._cachedMultiAccountSession = session;
   setMultiAccountCookie(res, session);
-  void registerOrTouchAdminSession(targetUserId, session.sid, {
+  void registerOrTouchAdminSession(targetUserId, activeSid, {
     ip: getClientIp(req),
     userAgent: String(req.headers['user-agent'] || ''),
   });
@@ -384,14 +397,19 @@ function updateActiveAccountInSession(
       ...updatedData,
       last_accessed: now,
     };
-    session.sid = session.sid || crypto.randomUUID();
+    const nextSid = session.accounts[idx].sid || session.sid || crypto.randomUUID();
+    session.accounts[idx].sid = nextSid;
+    session.sid = nextSid;
     if (options?.refreshIssuedAt) {
-      session.iat = now + 1;
+      const refreshedSid = crypto.randomUUID();
+      session.accounts[idx].iat = now + 1;
+      session.accounts[idx].sid = refreshedSid;
+      session.sid = refreshedSid;
       session.exp = now + SESSION_TTL_MS;
     }
     (req as any)._cachedMultiAccountSession = session;
     setMultiAccountCookie(res, session);
-    return session.sid;
+    return session.accounts[idx].sid;
   }
   return session.sid;
 }
@@ -430,6 +448,7 @@ async function removeAccountFromSession(
 export {
   COOKIE_NAME,
   MAX_CONCURRENT_ACCOUNTS,
+  SESSION_TTL_SECONDS,
   addAccountToSession,
   clearSessionCookie,
   createMultiAccountToken,

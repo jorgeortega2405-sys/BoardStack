@@ -3354,16 +3354,14 @@ a.component-badge--sm:hover {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 28px 16px;
+  min-height: 126px;
+  width: 100%;
+  padding: 16px;
   color: var(--text-secondary, #6b7280);
   font-size: 13px;
-  gap: 8px;
-}
-
-.component-elements-loading .component-icon {
-  width: 18px;
-  height: 18px;
-  animation: spin 1s linear infinite;
+  line-height: 1.4;
+  text-align: center;
+  box-sizing: border-box;
 }
 
 @keyframes spin {
@@ -3373,16 +3371,19 @@ a.component-badge--sm:hover {
 
 .component-badge--secure {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  align-items: flex-start;
+  gap: 8px;
   font-size: 12px;
+  line-height: 1.45;
   color: var(--text-secondary, #6b7280);
-  margin-top: 8px;
+  margin-top: 10px;
 }
 
 .component-badge--secure .component-icon {
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+  flex-shrink: 0;
   color: #10b981;
 }
 

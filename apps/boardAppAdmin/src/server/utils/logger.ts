@@ -32,7 +32,22 @@ const SENSITIVE_KEYS = [
   'credit_card',
   'cardNumber',
   'cvv',
+  'securityticket',
+  'registrationticket',
+  'twofactorcode',
+  'backupcodes',
+  'two_factor_secret',
+  'qruri',
+  'temptoken',
 ];
+
+function sanitizeUrl(rawUrl: string): string {
+  if (!rawUrl) return rawUrl;
+  return rawUrl.replace(
+    /([?&])(token|tempToken|code|state|securityTicket|registrationTicket)=([^&#]*)/gi,
+    '$1$2=[REDACTED]'
+  );
+}
 
 function sanitizeValue(key: string, value: any): any {
   if (value === null || value === undefined) {
@@ -57,12 +72,15 @@ function sanitizeObject(obj: any): any {
   }
 
   if (obj instanceof Error) {
-    return {
+    const sanitizedError: Record<string, any> = {
       message: obj.message,
       name: obj.name,
       stack: obj.stack,
-      ...(obj as any),
     };
+    for (const [k, v] of Object.entries(obj)) {
+      sanitizedError[k] = sanitizeValue(k, v);
+    }
+    return sanitizedError;
   }
 
   if (Array.isArray(obj)) {
@@ -137,17 +155,19 @@ class LoggerService {
     const timestamp = this.formatTimestamp();
 
     let metaString = '';
+    let sanitizedMeta: any;
     if (metadata !== undefined) {
       try {
-        const sanitizedMeta = sanitizeObject(metadata);
-        if (sanitizedMeta instanceof Error) {
+        sanitizedMeta = sanitizeObject(metadata);
+        if (sanitizedMeta && typeof sanitizedMeta === 'object' && 'stack' in sanitizedMeta && 'message' in sanitizedMeta && 'name' in sanitizedMeta) {
           metaString = `\n  Error: ${sanitizedMeta.message}\n  Stack: ${sanitizedMeta.stack}`;
-        } else if (typeof sanitizedMeta === 'object' && Object.keys(sanitizedMeta).length > 0) {
+        } else if (typeof sanitizedMeta === 'object' && sanitizedMeta !== null && Object.keys(sanitizedMeta).length > 0) {
           metaString = ` | metadata: ${JSON.stringify(sanitizedMeta)}`;
         } else if (typeof sanitizedMeta !== 'object') {
           metaString = ` | details: ${String(sanitizedMeta)}`;
         }
       } catch {
+        sanitizedMeta = '[Unserializable Object]';
         metaString = ' | metadata: [Unserializable Object]';
       }
     }
@@ -173,11 +193,11 @@ class LoggerService {
 
     const consoleOutput = `[${timestamp}] [${channel.toUpperCase()}] [${level}] ${message}`;
     if (level === 'ERROR') {
-      console.error(consoleOutput, metadata ? metadata : '');
+      console.error(consoleOutput, sanitizedMeta !== undefined ? sanitizedMeta : '');
     } else if (level === 'WARN') {
-      console.warn(consoleOutput, metadata ? metadata : '');
+      console.warn(consoleOutput, sanitizedMeta !== undefined ? sanitizedMeta : '');
     } else {
-      console.log(consoleOutput, metadata ? metadata : '');
+      console.log(consoleOutput, sanitizedMeta !== undefined ? sanitizedMeta : '');
     }
   }
 
@@ -202,7 +222,8 @@ const logger = new LoggerService();
 export {
   LoggerService,
   logger,
-  sanitizeObject
+  sanitizeObject,
+  sanitizeUrl
 };
 
 export type {

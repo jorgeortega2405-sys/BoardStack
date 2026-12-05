@@ -32,6 +32,7 @@ interface AdminDesignRow extends RowDataPacket {
   amount_cents: number;
   canvas_id: number;
   canvas_name: string;
+  canvas_type: string;
   canvas_uuid: string;
   click_count: number;
   completed_at: string | null;
@@ -71,8 +72,8 @@ async function resolveDesignsAppScope(
   res: Response
 ): Promise<{ app: AppRow; dbPool: Pool } | null> {
   const scopeCode = getRequestedScope(req);
-  if (scopeCode !== 'board_app_one') {
-    sendError(res, 'Designs management is only supported for Board App One.', 400);
+  if (scopeCode !== 'muralboard') {
+    sendError(res, 'Designs management is only supported for MuralBoard.', 400);
     return null;
   }
 
@@ -82,7 +83,7 @@ async function resolveDesignsAppScope(
     return null;
   }
 
-  const resolvedDbName = String(app.db_name || config.db.appOneName || '').trim();
+  const resolvedDbName = String(app.db_name || config.db.muralBoardName || '').trim();
   if (!resolvedDbName) {
     sendError(res, 'Target application database is not configured.', 500);
     return null;
@@ -260,6 +261,7 @@ async function listAdminDesignsHandler(req: Request, res: Response): Promise<voi
            p.completed_at,
            c.uuid AS canvas_uuid,
            c.name AS canvas_name,
+           c.canvas_type AS canvas_type,
            COALESCE(r.reports_pending, 0) AS reports_pending,
            COALESCE(r.reports_total, 0) AS reports_total
          FROM canvas_placements p
@@ -316,6 +318,7 @@ async function listAdminDesignsHandler(req: Request, res: Response): Promise<voi
       return {
         amount_cents: Number(row.amount_cents) || 0,
         canvas_name: String(row.canvas_name || ''),
+        canvas_type: String(row.canvas_type || 'logo').toLowerCase(),
         canvas_uuid: String(row.canvas_uuid || ''),
         click_count: Number(row.click_count) || 0,
         completed_at: row.completed_at ? String(row.completed_at) : null,

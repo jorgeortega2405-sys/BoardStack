@@ -54,11 +54,12 @@ async function createAuditView(): Promise<HTMLElement> {
           <div class="component-group component-group--actions is-hidden" data-ref="audit-selection-actions">
             <button
               type="button"
-              class="component-button component-button--h34"
+              class="component-button component-button--h34 component-button--icon-only"
               data-ref="btn-selected-audit-details"
+              data-tooltip="${escapeHtml(i18n.t('admin.audit.action_details'))}"
+              aria-label="${escapeHtml(i18n.t('admin.audit.action_details'))}"
             >
               <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#info"></use></svg>
-              <span>${escapeHtml(i18n.t('admin.audit.action_details'))}</span>
             </button>
           </div>
           <button type="button" class="component-button component-button--h40 component-button--icon-only" data-ref="btn-toggle-search" data-tooltip="${escapeHtml(i18n.t('common.search'))}" aria-label="${escapeHtml(i18n.t('common.search'))}">

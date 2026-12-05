@@ -447,6 +447,14 @@ class LayoutNavController {
         if (document.querySelectorAll('.component-menu-backdrop.is-open, .component-modal-backdrop.is-open').length === 0) {
           document.body.classList.remove('dropdown-open');
         }
+      } else if (window.innerWidth <= 768 && this.isDrawerOpen && !this.isDrawerClosing) {
+        if (drawerBackdrop && !drawerBackdrop.classList.contains('is-open')) {
+          drawerBackdrop.style.removeProperty('background-color');
+          drawerBackdrop.style.removeProperty('opacity');
+          drawerBackdrop.style.removeProperty('transition');
+          drawerBackdrop.classList.add('is-open');
+        }
+        document.body.classList.add('dropdown-open');
       }
     });
 

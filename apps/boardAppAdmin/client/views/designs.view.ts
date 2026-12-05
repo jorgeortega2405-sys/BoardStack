@@ -9,6 +9,7 @@ import { toast } from '../services/toast.service.js';
 interface AdminDesignItem {
   amount_cents: number;
   canvas_name: string;
+  canvas_type?: 'logo' | 'place' | 'secret';
   canvas_uuid: string;
   click_count: number;
   completed_at: string | null;
@@ -70,7 +71,7 @@ function isSafeExternalUrl(rawUrl: string | null | undefined): string | null {
 }
 
 function buildPreviewUrl(uuid: string): string {
-  return `/api/admin/designs/${encodeURIComponent(uuid)}/preview?app=board_app_one`;
+  return `/api/admin/designs/${encodeURIComponent(uuid)}/preview?app=muralboard`;
 }
 
 async function createDesignsView(navigate: (path: string) => void): Promise<HTMLElement> {
@@ -82,7 +83,7 @@ async function createDesignsView(navigate: (path: string) => void): Promise<HTML
   const scopeCode = scope?.code || 'global';
   const canManage = Boolean(scope?.permissions.includes('operations:manage'));
 
-  if (scopeCode !== 'board_app_one') {
+  if (scopeCode !== 'muralboard') {
     container.innerHTML = `
       <div class="component-block component-block--flush" data-ref="designs-card">
         <div class="component-block__header" data-ref="designs-header">
@@ -129,36 +130,40 @@ async function createDesignsView(navigate: (path: string) => void): Promise<HTML
             </a>
             <button
               type="button"
-              class="component-button component-button--h34"
+              class="component-button component-button--h34 component-button--icon-only"
               data-ref="btn-selected-details"
+              data-tooltip="${escapeHtml(i18n.t('admin.designs.action_details'))}"
+              aria-label="${escapeHtml(i18n.t('admin.designs.action_details'))}"
             >
               <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#info"></use></svg>
-              <span>${escapeHtml(i18n.t('admin.designs.action_details'))}</span>
             </button>
             <button
               type="button"
-              class="component-button component-button--h34"
+              class="component-button component-button--h34 component-button--icon-only"
               data-ref="btn-selected-reports"
+              data-tooltip="${escapeHtml(i18n.t('admin.designs.action_view_reports'))}"
+              aria-label="${escapeHtml(i18n.t('admin.designs.action_view_reports'))}"
             >
               <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#flag"></use></svg>
-              <span>${escapeHtml(i18n.t('admin.designs.action_view_reports'))}</span>
             </button>
             ${canManage ? `
               <button
                 type="button"
-                class="component-button component-button--h34"
+                class="component-button component-button--h34 component-button--icon-only"
                 data-ref="btn-selected-visibility"
+                data-tooltip="${escapeHtml(i18n.t('admin.designs.action_hide'))}"
+                aria-label="${escapeHtml(i18n.t('admin.designs.action_hide'))}"
               >
                 <svg class="component-icon" data-ref="btn-selected-visibility-icon" aria-hidden="true"><use href="/icons.svg#visibility_off"></use></svg>
-                <span data-ref="btn-selected-visibility-label"></span>
               </button>
               <button
                 type="button"
-                class="component-button component-button--h34 component-button--danger"
+                class="component-button component-button--h34 component-button--icon-only component-button--danger"
                 data-ref="btn-selected-delete"
+                data-tooltip="${escapeHtml(i18n.t('admin.designs.action_delete'))}"
+                aria-label="${escapeHtml(i18n.t('admin.designs.action_delete'))}"
               >
                 <svg class="component-icon" aria-hidden="true"><use href="/icons.svg#delete"></use></svg>
-                <span>${escapeHtml(i18n.t('admin.designs.action_delete'))}</span>
               </button>
             ` : ''}
           </div>
@@ -219,7 +224,6 @@ async function createDesignsView(navigate: (path: string) => void): Promise<HTML
   const btnDetailsSelected = container.querySelector<HTMLButtonElement>('[data-ref="btn-selected-details"]');
   const btnReportsSelected = container.querySelector<HTMLButtonElement>('[data-ref="btn-selected-reports"]');
   const btnVisibilitySelected = container.querySelector<HTMLButtonElement>('[data-ref="btn-selected-visibility"]');
-  const btnVisibilityLabel = container.querySelector<HTMLElement>('[data-ref="btn-selected-visibility-label"]');
   const btnDeleteSelected = container.querySelector<HTMLButtonElement>('[data-ref="btn-selected-delete"]');
   const btnToggleSearch = container.querySelector<HTMLButtonElement>('[data-ref="btn-toggle-search"]');
   const searchToolbar = container.querySelector<HTMLElement>('[data-ref="designs-search-toolbar"]');
@@ -260,22 +264,13 @@ async function createDesignsView(navigate: (path: string) => void): Promise<HTML
       }
     }
 
-    if (btnVisibilitySelected && btnVisibilityLabel) {
+    if (btnVisibilitySelected) {
       const iconUse = btnVisibilitySelected.querySelector<SVGUseElement>('use');
-      if (selected.is_hidden) {
-        btnVisibilitySelected.classList.remove('component-button--warning');
-        btnVisibilitySelected.classList.add('component-button--black');
-        btnVisibilityLabel.textContent = i18n.t('admin.designs.action_show');
-        if (iconUse) {
-          iconUse.setAttribute('href', '/icons.svg#visibility');
-        }
-      } else {
-        btnVisibilitySelected.classList.remove('component-button--black');
-        btnVisibilitySelected.classList.add('component-button--warning');
-        btnVisibilityLabel.textContent = i18n.t('admin.designs.action_hide');
-        if (iconUse) {
-          iconUse.setAttribute('href', '/icons.svg#visibility_off');
-        }
+      const label = i18n.t(selected.is_hidden ? 'admin.designs.action_show' : 'admin.designs.action_hide');
+      btnVisibilitySelected.setAttribute('data-tooltip', label);
+      btnVisibilitySelected.setAttribute('aria-label', label);
+      if (iconUse) {
+        iconUse.setAttribute('href', selected.is_hidden ? '/icons.svg#visibility' : '/icons.svg#visibility_off');
       }
     }
   };
@@ -317,6 +312,23 @@ async function createDesignsView(navigate: (path: string) => void): Promise<HTML
         reportsHtml = `<span class="component-badge component-badge--sm">${escapeHtml(i18n.t('admin.designs.reports_total_badge', { count: totalReports }))}</span>`;
       }
       const isSelected = selectedUuid === design.uuid;
+      const isSecret = design.canvas_type === 'secret';
+      const thumbHtml = isSecret
+        ? `
+          <div class="component-thumb component-thumb--icon" data-ref="design-row-thumb" aria-hidden="true">
+            <svg class="component-icon component-thumb__icon"><use href="/icons.svg#chat"></use></svg>
+          </div>
+        `
+        : `
+          <div class="component-thumb" data-ref="design-row-thumb">
+            <img
+              class="component-thumb__img"
+              loading="lazy"
+              src="${escapeHtml(buildPreviewUrl(design.uuid))}"
+              alt="${escapeHtml(displayTitle)}"
+            />
+          </div>
+        `;
 
       return `
         <tr
@@ -327,14 +339,7 @@ async function createDesignsView(navigate: (path: string) => void): Promise<HTML
         >
           <td class="component-table__cell--pl20 component-table__cell--truncate">
             <div class="component-table__design">
-              <div class="component-thumb">
-                <img
-                  class="component-thumb__img"
-                  loading="lazy"
-                  src="${escapeHtml(buildPreviewUrl(design.uuid))}"
-                  alt="${escapeHtml(displayTitle)}"
-                />
-              </div>
+              ${thumbHtml}
               <div class="component-table__badge-stack">
                 <span class="component-badge component-badge--sm component-badge--truncate" title="${escapeHtml(displayTitle)}">${escapeHtml(displayTitle)}</span>
                 <span class="component-badge component-badge--sm component-badge--truncate" title="${escapeHtml(designMetaText)}">${escapeHtml(designMetaText)}</span>
@@ -404,6 +409,7 @@ async function createDesignsView(navigate: (path: string) => void): Promise<HTML
     }
 
     tbodyEl.innerHTML = buildDesignRowsHtml(designsCache);
+    renderIcons(tbodyEl);
     syncSelectionHeader();
   };
 
@@ -424,7 +430,7 @@ async function createDesignsView(navigate: (path: string) => void): Promise<HTML
       hasMore = false;
     }
     const params = new URLSearchParams({
-      app: 'board_app_one',
+      app: 'muralboard',
       limit: String(DESIGNS_PAGE_SIZE),
       offset: String(reqOffset),
     });
@@ -456,7 +462,10 @@ async function createDesignsView(navigate: (path: string) => void): Promise<HTML
           const incoming = res.designs.filter((d) => !seen.has(d.uuid));
           if (incoming.length > 0) {
             designsCache.push(...incoming);
-            tbodyEl?.insertAdjacentHTML('beforeend', buildDesignRowsHtml(incoming));
+            if (tbodyEl) {
+              tbodyEl.insertAdjacentHTML('beforeend', buildDesignRowsHtml(incoming));
+              renderIcons(tbodyEl);
+            }
           }
           hasMore = Boolean(res.hasMore) && incoming.length > 0;
         }
@@ -488,15 +497,26 @@ async function createDesignsView(navigate: (path: string) => void): Promise<HTML
       redirects: design.redirect_count,
     });
 
-    const bodyHtml = `
-      <div class="component-design-preview-stage" data-ref="design-details-preview-stage">
-        <div class="component-thumb component-thumb--lg">
+    const isSecret = design.canvas_type === 'secret';
+    const previewThumbHtml = isSecret
+      ? `
+        <div class="component-thumb component-thumb--lg component-thumb--icon" data-ref="design-details-thumb" aria-hidden="true">
+          <svg class="component-icon component-thumb__icon component-thumb__icon--lg"><use href="/icons.svg#chat"></use></svg>
+        </div>
+      `
+      : `
+        <div class="component-thumb component-thumb--lg" data-ref="design-details-thumb">
           <img
             class="component-thumb__img"
             src="${escapeHtml(buildPreviewUrl(design.uuid))}"
             alt="${escapeHtml(displayTitle)}"
           />
         </div>
+      `;
+
+    const bodyHtml = `
+      <div class="component-design-preview-stage" data-ref="design-details-preview-stage">
+        ${previewThumbHtml}
       </div>
       <div class="component-form-stack" data-ref="design-details-meta">
         <div class="component-kv-row">
@@ -577,7 +597,7 @@ async function createDesignsView(navigate: (path: string) => void): Promise<HTML
           <label class="component-form-label" for="field-design-hide-reason">${escapeHtml(i18n.t('admin.designs.modal_hide_reason_label'))}</label>
           <textarea
             id="field-design-hide-reason"
-            class="component-input"
+            class="component-textarea"
             rows="3"
             maxlength="255"
             data-ref="input-design-hide-reason"
@@ -589,14 +609,14 @@ async function createDesignsView(navigate: (path: string) => void): Promise<HTML
 
     openModal({
       bodyHtml,
-      confirmClass: 'component-button--warning',
+      confirmClass: 'component-button--black',
       confirmText: i18n.t('admin.designs.modal_hide_confirm'),
       description: i18n.t('admin.designs.modal_hide_desc', { title: displayTitle }),
       onConfirm: async (modal) => {
         const reasonInput = modal.body.querySelector<HTMLTextAreaElement>('[data-ref="input-design-hide-reason"]');
         const reason = (reasonInput?.value || '').trim();
         const res = await patchApi<{ error?: string; message?: string; ok?: boolean }>(
-          `/api/admin/designs/${encodeURIComponent(design.uuid)}/visibility?app=board_app_one`,
+          `/api/admin/designs/${encodeURIComponent(design.uuid)}/visibility?app=muralboard`,
           { isHidden: true, reason }
         );
         if (!res.ok) {
@@ -620,7 +640,7 @@ async function createDesignsView(navigate: (path: string) => void): Promise<HTML
       isDanger: false,
       onConfirm: async () => {
         const res = await patchApi<{ error?: string; message?: string; ok?: boolean }>(
-          `/api/admin/designs/${encodeURIComponent(design.uuid)}/visibility?app=board_app_one`,
+          `/api/admin/designs/${encodeURIComponent(design.uuid)}/visibility?app=muralboard`,
           { isHidden: false }
         );
         if (!res.ok) {
@@ -643,7 +663,7 @@ async function createDesignsView(navigate: (path: string) => void): Promise<HTML
       isDanger: true,
       onConfirm: async () => {
         const res = await deleteApi<{ error?: string; message?: string; ok?: boolean }>(
-          `/api/admin/designs/${encodeURIComponent(design.uuid)}?app=board_app_one`
+          `/api/admin/designs/${encodeURIComponent(design.uuid)}?app=muralboard`
         );
         if (!res.ok) {
           toast.error(res.message || res.error || i18n.t('admin.designs.delete_error'));

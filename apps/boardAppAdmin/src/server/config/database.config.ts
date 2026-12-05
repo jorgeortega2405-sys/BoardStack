@@ -121,11 +121,15 @@ async function pingPool(targetPool: Pool, dbName: string, label: string): Promis
 }
 
 async function testDatabaseConnection(): Promise<boolean> {
-  const [centralOk, appTemplateOk] = await Promise.all([
+  const checks = [
     pingPool(centralPool, config.db.centralName, 'CentralDB'),
     pingPool(appTemplatePool, config.db.appTemplateName, 'AppTemplateDB'),
-  ]);
-  return centralOk && appTemplateOk;
+  ];
+  if (config.db.muralBoardName) {
+    checks.push(pingPool(getAppDatabasePool(config.db.muralBoardName), config.db.muralBoardName, 'MuralBoardDB'));
+  }
+  const results = await Promise.all(checks);
+  return results.every(Boolean);
 }
 
 async function silentPingPool(targetPool: Pool, timeoutMs = 2000): Promise<boolean> {
@@ -156,15 +160,17 @@ async function silentPingPool(targetPool: Pool, timeoutMs = 2000): Promise<boole
   }
 }
 
-async function checkDatabaseHealth(): Promise<{ appTemplateDb: boolean; centralDb: boolean; ok: boolean }> {
-  const [centralDb, appTemplateDb] = await Promise.all([
+async function checkDatabaseHealth(): Promise<{ appTemplateDb: boolean; centralDb: boolean; muralBoardDb: boolean; ok: boolean }> {
+  const [centralDb, appTemplateDb, muralBoardDb] = await Promise.all([
     silentPingPool(centralPool),
     config.db.appTemplateName ? silentPingPool(appTemplatePool) : Promise.resolve(true),
+    config.db.muralBoardName ? silentPingPool(getAppDatabasePool(config.db.muralBoardName)) : Promise.resolve(true),
   ]);
   return {
     appTemplateDb,
     centralDb,
-    ok: centralDb && appTemplateDb,
+    muralBoardDb,
+    ok: centralDb && appTemplateDb && muralBoardDb,
   };
 }
 

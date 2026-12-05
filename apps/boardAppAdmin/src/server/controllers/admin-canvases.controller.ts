@@ -22,15 +22,38 @@ const CANVAS_CACHE_GRID_PREFIX = 'canvas:grid:v1:';
 const CANVAS_CACHE_LIST_KEY = 'canvas:list:public:v1';
 const CANVAS_CACHE_META_PREFIX = 'canvas:meta:v1:';
 const CANVAS_CACHE_METAPL_PREFIX = 'canvas:metapl:v1:';
+const CANVAS_CACHE_PALETTE_PREFIX = 'canvas:palette:v1:';
 const CANVAS_CACHE_PREVIEW_PREFIX = 'canvas:preview:v1:';
 const CANVAS_CACHE_SECRET_RGB_PREFIX = 'canvas:secret-rgb:v1:';
 const CANVAS_UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DEFAULT_CANVAS_BACKGROUND = '#FFFFFF';
+const DEFAULT_PLACE_PALETTE: readonly string[] = [
+  '#000000',
+  '#52525B',
+  '#A1A1AA',
+  '#FFFFFF',
+  '#991B1B',
+  '#EF4444',
+  '#F97316',
+  '#FACC15',
+  '#15803D',
+  '#22C55E',
+  '#06B6D4',
+  '#1D4ED8',
+  '#3B82F6',
+  '#7C3AED',
+  '#EC4899',
+  '#92400E',
+];
+const HEX_COLOR_REGEX = /^#[0-9A-F]{6}$/i;
 const LANG_CODE_REGEX = /^[a-z]{2,5}$/i;
+const LOGO_GRID_SIZE = 10;
 const MAX_DIMENSION = 2000;
+const MAX_PLACE_PALETTE_COLORS = 32;
 const MAX_PRICE_CENTS = 100000;
 const MAX_TOTAL_PIXELS = 4000000;
 const MIN_DIMENSION = 10;
+const MIN_PLACE_PALETTE_COLORS = 2;
 const MIN_PRICE_CENTS = 1;
 
 interface CanvasTranslationEntry {
@@ -52,6 +75,7 @@ interface CanvasRow extends RowDataPacket {
   is_closed: number;
   is_public: number;
   name: string;
+  place_palette_json?: unknown;
   placement_count: number;
   placed_pixels: number;
   price_per_pixel_cents: number;
@@ -73,8 +97,8 @@ async function resolveCanvasAppScope(
   res: Response
 ): Promise<{ app: AppRow; dbPool: Pool } | null> {
   const scopeCode = getRequestedScope(req);
-  if (scopeCode !== 'board_app_one') {
-    sendError(res, 'Canvases are only supported for Board App One.', 400);
+  if (scopeCode !== 'muralboard') {
+    sendError(res, 'Canvases are only supported for MuralBoard.', 400);
     return null;
   }
 
@@ -84,7 +108,7 @@ async function resolveCanvasAppScope(
     return null;
   }
 
-  const resolvedDbName = String(app.db_name || config.db.appOneName || '').trim();
+  const resolvedDbName = String(app.db_name || config.db.muralBoardName || '').trim();
   if (!resolvedDbName) {
     sendError(res, 'Target application database is not configured.', 500);
     return null;
@@ -188,6 +212,45 @@ function parseStoredTranslations(
   return parseTranslationsPayload(parsed, fallbackName, fallbackDescription);
 }
 
+function parsePlacePalettePayload(raw: unknown): string[] | null {
+  if (!Array.isArray(raw)) {
+    return null;
+  }
+  const seen = new Set<string>();
+  const normalized: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') {
+      return null;
+    }
+    const clean = item.trim();
+    if (!HEX_COLOR_REGEX.test(clean)) {
+      return null;
+    }
+    const upper = clean.toUpperCase();
+    if (!seen.has(upper)) {
+      seen.add(upper);
+      normalized.push(upper);
+    }
+  }
+  if (normalized.length < MIN_PLACE_PALETTE_COLORS || normalized.length > MAX_PLACE_PALETTE_COLORS) {
+    return null;
+  }
+  return normalized;
+}
+
+function parseStoredPlacePalette(raw: unknown): string[] {
+  let parsed: unknown = raw;
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = null;
+    }
+  }
+  const valid = parsePlacePalettePayload(parsed);
+  return valid ?? [...DEFAULT_PLACE_PALETTE];
+}
+
 function parseCanvasType(raw: unknown): 'logo' | 'place' | 'secret' | null {
   if (raw === undefined || raw === null || raw === '') return 'logo';
   const norm = String(raw).trim().toLowerCase();
@@ -215,6 +278,7 @@ async function invalidateCanvasMetadataOnly(canvasUuid?: string): Promise<void> 
       keys.push(
         `${CANVAS_CACHE_META_PREFIX}${canvasUuid}`,
         `${CANVAS_CACHE_METAPL_PREFIX}${canvasUuid}`,
+        `${CANVAS_CACHE_PALETTE_PREFIX}${canvasUuid}`,
         `${CANVAS_CACHE_DATA_PREFIX}${canvasUuid}`,
         `${CANVAS_CACHE_DATA_V2_PREFIX}${canvasUuid}`
       );
@@ -245,6 +309,7 @@ async function invalidateCanvasCache(canvasUuid?: string): Promise<void> {
       keys.push(
         `${CANVAS_CACHE_META_PREFIX}${canvasUuid}`,
         `${CANVAS_CACHE_METAPL_PREFIX}${canvasUuid}`,
+        `${CANVAS_CACHE_PALETTE_PREFIX}${canvasUuid}`,
         `${CANVAS_CACHE_DATA_PREFIX}${canvasUuid}`,
         `${CANVAS_CACHE_DATA_V2_PREFIX}${canvasUuid}`,
         `${CANVAS_CACHE_GRID_PREFIX}${canvasUuid}`,
@@ -289,6 +354,7 @@ function mapCanvasRow(row: CanvasRow) {
     is_closed: Boolean(row.is_closed),
     is_public: Boolean(row.is_public),
     name: baseName,
+    place_palette: canvasType === 'place' ? parseStoredPlacePalette(row.place_palette_json) : null,
     placed_pixels: Number(row.placed_pixels || 0),
     placement_count: Number(row.placement_count || 0),
     price_per_pixel_cents: canvasType === 'place' ? 0 : (Number(row.price_per_pixel_cents || 50)),
@@ -320,6 +386,7 @@ async function listAdminCanvasesHandler(req: Request, res: Response): Promise<vo
          c.height,
          c.background_color,
          c.price_per_pixel_cents,
+         c.place_palette_json,
          c.secret_rgb_s3_key,
          c.is_public,
          c.is_active,
@@ -403,6 +470,12 @@ async function createAdminCanvasHandler(req: Request, res: Response): Promise<vo
       sendError(res, 'Width and height must be integers between 10 and 2000 for all canvas types.', 400);
       return;
     }
+    if (canvasType === 'logo' && (width % LOGO_GRID_SIZE !== 0 || height % LOGO_GRID_SIZE !== 0)) {
+      sendError(res, 'For BrandBoard canvases, width and height must be multiples of 10 pixels.', 400, {
+        code: 'INVALID_LOGO_GRID_DIMENSIONS',
+      });
+      return;
+    }
 
     const backgroundColor = DEFAULT_CANVAS_BACKGROUND;
 
@@ -418,6 +491,21 @@ async function createAdminCanvasHandler(req: Request, res: Response): Promise<vo
     const isPublic = req.body?.isPublic !== undefined ? Boolean(req.body.isPublic) : true;
     const isActive = req.body?.isActive !== undefined ? Boolean(req.body.isActive) : true;
     const isClosed = req.body?.isClosed !== undefined ? Boolean(req.body.isClosed) : false;
+
+    let placePaletteJson: string | null = null;
+    if (canvasType === 'place') {
+      if (req.body?.placePalette !== undefined) {
+        const parsedPalette = parsePlacePalettePayload(req.body.placePalette);
+        if (!parsedPalette) {
+          sendError(res, 'Color palette must contain between 2 and 32 valid hex colors (#RRGGBB).', 400);
+          return;
+        }
+        placePaletteJson = JSON.stringify(parsedPalette);
+      } else {
+        placePaletteJson = JSON.stringify([...DEFAULT_PLACE_PALETTE]);
+      }
+    }
+
     const translations = parseTranslationsPayload(req.body?.translations, name, description);
     const canonicalName = translations.es.name;
     const canonicalDescription = translations.es.description;
@@ -425,8 +513,8 @@ async function createAdminCanvasHandler(req: Request, res: Response): Promise<vo
 
     await resolved.dbPool.execute(
       `INSERT INTO canvases
-       (uuid, canvas_type, name, description, translations_json, width, height, background_color, price_per_pixel_cents, owner_user_id, is_public, is_active, is_closed, closed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${isClosed ? 'NOW()' : 'NULL'})`,
+       (uuid, canvas_type, name, description, translations_json, width, height, background_color, price_per_pixel_cents, place_palette_json, owner_user_id, is_public, is_active, is_closed, closed_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${isClosed ? 'NOW()' : 'NULL'})`,
       [
         uuid,
         canvasType,
@@ -437,6 +525,7 @@ async function createAdminCanvasHandler(req: Request, res: Response): Promise<vo
         height,
         backgroundColor,
         pricePerPixelCents,
+        placePaletteJson,
         session.user.id,
         isPublic,
         isActive,
@@ -458,6 +547,7 @@ async function createAdminCanvasHandler(req: Request, res: Response): Promise<vo
          c.height,
          c.background_color,
          c.price_per_pixel_cents,
+         c.place_palette_json,
          c.secret_rgb_s3_key,
          c.is_public,
          c.is_active,
@@ -564,6 +654,12 @@ async function updateAdminCanvasHandler(req: Request, res: Response): Promise<vo
       sendError(res, 'Width and height must be integers between 10 and 2000 for all canvas types.', 400);
       return;
     }
+    if (nextCanvasType === 'logo' && (width % LOGO_GRID_SIZE !== 0 || height % LOGO_GRID_SIZE !== 0)) {
+      sendError(res, 'For BrandBoard canvases, width and height must be multiples of 10 pixels.', 400, {
+        code: 'INVALID_LOGO_GRID_DIMENSIONS',
+      });
+      return;
+    }
 
     const backgroundColor = DEFAULT_CANVAS_BACKGROUND;
 
@@ -607,10 +703,24 @@ async function updateAdminCanvasHandler(req: Request, res: Response): Promise<vo
       };
     }
 
+    let placePaletteJson: string | null = null;
+    if (nextCanvasType === 'place') {
+      if (req.body?.placePalette !== undefined) {
+        const parsedPalette = parsePlacePalettePayload(req.body.placePalette);
+        if (!parsedPalette) {
+          sendError(res, 'Color palette must contain between 2 and 32 valid hex colors (#RRGGBB).', 400);
+          return;
+        }
+        placePaletteJson = JSON.stringify(parsedPalette);
+      } else {
+        placePaletteJson = JSON.stringify(parseStoredPlacePalette(existing.place_palette_json));
+      }
+    }
+
     const closedAtSql = isClosed ? 'COALESCE(closed_at, NOW())' : 'NULL';
     await resolved.dbPool.execute(
       `UPDATE canvases
-       SET canvas_type = ?, name = ?, description = ?, translations_json = ?, width = ?, height = ?, background_color = ?, price_per_pixel_cents = ?, is_public = ?, is_active = ?, is_closed = ?, closed_at = ${closedAtSql}
+       SET canvas_type = ?, name = ?, description = ?, translations_json = ?, width = ?, height = ?, background_color = ?, price_per_pixel_cents = ?, place_palette_json = ?, is_public = ?, is_active = ?, is_closed = ?, closed_at = ${closedAtSql}
        WHERE id = ?`,
       [
         nextCanvasType,
@@ -621,6 +731,7 @@ async function updateAdminCanvasHandler(req: Request, res: Response): Promise<vo
         height,
         backgroundColor,
         pricePerPixelCents,
+        placePaletteJson,
         isPublic,
         isActive,
         isClosed,
@@ -657,6 +768,7 @@ async function updateAdminCanvasHandler(req: Request, res: Response): Promise<vo
          c.height,
          c.background_color,
          c.price_per_pixel_cents,
+         c.place_palette_json,
          c.secret_rgb_s3_key,
          c.is_public,
          c.is_active,

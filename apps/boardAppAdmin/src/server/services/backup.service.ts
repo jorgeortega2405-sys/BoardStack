@@ -1110,6 +1110,7 @@ export {
   decryptBackupPayload,
   deleteBackup,
   encryptBackupPayload,
+  getBackupByUuid,
   getBackupSchedule,
   getDecryptedBackupDownload,
   listBackups,

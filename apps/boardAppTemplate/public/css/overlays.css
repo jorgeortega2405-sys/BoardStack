@@ -511,6 +511,7 @@
 
   .component-menu-backdrop.is-open,
   .component-menu-backdrop--drawer.is-open,
+  .component-menu-backdrop--drawer:has(> .component-drawer.is-open),
   .component-dropdown .component-menu-backdrop.is-open,
   .component-dropdown.is-open .component-menu-backdrop,
   .component-rail__user-box .component-menu-backdrop.is-open,

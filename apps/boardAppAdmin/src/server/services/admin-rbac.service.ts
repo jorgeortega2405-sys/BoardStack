@@ -1,6 +1,7 @@
 import type { AdminAccessSummary, AdminPageItem, AdminScopeContext } from '../types/auth.types.js';
 import { centralPool } from '../config/database.config.js';
 import { getRedisClient } from '../config/redis.config.js';
+import { logger } from '../utils/logger.js';
 import type { RowDataPacket } from 'mysql2';
 
 interface AppRow extends RowDataPacket {
@@ -51,9 +52,9 @@ async function invalidateAdminUserCaches(userId: number): Promise<void> {
       `user:auth_status:${userId}`,
       `user:cache:${userId}`,
       `user:cache:board_app_template:${userId}`,
-      `user:cache:board_app_one:${userId}`,
+      `user:cache:muralboard:${userId}`,
       `user:cache:board_app_admin:${userId}`,
-      `user:sub:board_app_one:${userId}`,
+      `user:sub:muralboard:${userId}`,
       `user:sub:board_app_template:${userId}`
     );
     await redis.publish(
@@ -66,11 +67,17 @@ async function invalidateAdminUserCaches(userId: number): Promise<void> {
 async function invalidateAllAdminAccessCaches(): Promise<void> {
   try {
     const redis = getRedisClient();
-    const keys = await redis.keys('admin:access:*');
-    if (keys.length > 0) {
-      await redis.del(...keys);
-    }
-  } catch {}
+    let cursor = '0';
+    do {
+      const [nextCursor, keys] = await redis.scan(cursor, 'MATCH', 'admin:access:*', 'COUNT', 100);
+      cursor = nextCursor;
+      if (keys.length > 0) {
+        await redis.del(...keys);
+      }
+    } while (cursor !== '0');
+  } catch (err) {
+    logger.system.error('[AdminRBAC] Failed to invalidate all admin access caches:', err);
+  }
 }
 
 async function getAdminAccessSummary(userId: number, bypassCache = false): Promise<AdminAccessSummary> {
@@ -269,7 +276,9 @@ async function recordAdminAuditLog(params: {
         params.ipAddress ?? null,
       ]
     );
-  } catch {}
+  } catch (err) {
+    logger.system.error('[AdminRBAC] Failed to record admin audit log:', err);
+  }
 }
 
 export {

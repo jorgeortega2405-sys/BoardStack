@@ -2,6 +2,7 @@ import {
   BackupError,
   createBackup,
   deleteBackup,
+  getBackupByUuid,
   getBackupSchedule,
   getDecryptedBackupDownload,
   listBackups,
@@ -9,6 +10,7 @@ import {
   updateBackupSchedule,
   verifyBackupIntegrity,
 } from '../services/backup.service.js';
+import { config } from '../config/env.config.js';
 import { getClientIp } from '../utils/ip.util.js';
 import { logger } from '../utils/logger.js';
 import { recordAdminAuditLog } from '../services/admin-rbac.service.js';
@@ -120,6 +122,23 @@ async function verifyBackupHandler(req: Request, res: Response): Promise<void> {
 async function downloadBackupHandler(req: Request, res: Response): Promise<void> {
   try {
     const backupUuid = String(req.params.uuid || '').trim();
+    const session = (req as any).adminSession as ValidatedAdminSession | undefined;
+    const isSuperAdmin = Boolean(session?.adminContext?.globalRoles?.includes('SUPER_ADMIN'));
+    const backupMeta = await getBackupByUuid(backupUuid);
+    if (!backupMeta || backupMeta.status !== 'completed') {
+      sendError(res, 'Completed backup not found.', 404, { code: 'BACKUP_NOT_FOUND' });
+      return;
+    }
+    const centralDbName = String(config.db.centralName || '').trim().toLowerCase();
+    const includesCentralDb = backupMeta.scope_type === 'platform' ||
+      backupMeta.databases.some((db) => db.trim().toLowerCase() === centralDbName);
+    if (includesCentralDb && !isSuperAdmin) {
+      sendError(res, 'Only Super Admin can download backups containing the central identity database.', 403, {
+        code: 'SUPER_ADMIN_REQUIRED',
+      });
+      return;
+    }
+
     const fileData = await getDecryptedBackupDownload(backupUuid);
 
     await recordAdminAuditLog({

@@ -6,6 +6,7 @@ import {
   removeAccountFromSession,
   removeAdminSessionRecord,
   revokeOtherAdminSessions,
+  SESSION_TTL_SECONDS,
   switchAccountInSession,
   verifyPassword,
 } from '../services/auth.service.js';
@@ -14,9 +15,10 @@ import { config } from '../config/env.config.js';
 import {
   create2FALoginTicket,
   is2FALoginTicketConsumed,
+  record2FAFailedAttempt,
   verify2FALoginTicket,
   verifyAndConsume2FALoginTicket,
-  verifyTotpCode,
+  verifyAndConsumeTotpCode,
 } from '../services/two-factor.service.js';
 import {
   createPasswordResetToken,
@@ -87,7 +89,7 @@ async function login(req: Request, res: Response): Promise<void> {
       let is2faValid = false;
 
       if (/^\d{6}$/.test(cleanCode) && twoFactorData?.two_factor_secret) {
-        if (verifyTotpCode(cleanCode, twoFactorData.two_factor_secret, 2)) {
+        if (await verifyAndConsumeTotpCode(userRow.id, cleanCode, twoFactorData.two_factor_secret, 1)) {
           is2faValid = true;
         }
       }
@@ -100,6 +102,7 @@ async function login(req: Request, res: Response): Promise<void> {
       }
 
       if (!is2faValid) {
+        await record2FAFailedAttempt(ticketStr);
         logger.auth.warn(`[AdminLogin2FA] Invalid 2FA code for user ID ${userRow.id} from IP ${clientIp}`);
         res.status(401).json({ error: 'Invalid two-factor authentication code or backup code.', ok: false });
         return;
@@ -286,8 +289,8 @@ async function resetPassword(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    if (typeof newPassword !== 'string' || newPassword.length < 8) {
-      res.status(400).json({ error: 'New password must be at least 8 characters long.', ok: false });
+    if (typeof newPassword !== 'string' || newPassword.length < 8 || newPassword.length > 128) {
+      res.status(400).json({ error: 'New password must be between 8 and 128 characters long.', ok: false });
       return;
     }
 
@@ -362,6 +365,33 @@ async function switchAccount(req: Request, res: Response): Promise<void> {
       return;
     }
 
+    const session = getMultiAccountSession(req);
+    const targetAccount = session?.accounts.find((a) => a.id === targetUserId);
+    if (!session || !targetAccount) {
+      res.status(403).json({ error: 'Account is not linked to the active admin session.', ok: false });
+      return;
+    }
+
+    const targetSid = targetAccount.sid || session.sid;
+    try {
+      const redis = getRedisClient();
+      const targetIat = typeof targetAccount.iat === 'number' ? targetAccount.iat : session.iat;
+      const keys = [`user:session_revoked:${targetUserId}`];
+      if (targetSid) {
+        keys.push(`admin:session_revoked:${targetUserId}:${targetSid}`);
+      }
+      const values = await redis.mget(...keys);
+      const revokedAt = values[0] ? Number(values[0]) : 0;
+      const sidRevoked = Boolean(targetSid && values[1]);
+      if (sidRevoked || (revokedAt > 0 && targetIat && targetIat < revokedAt)) {
+        res.status(401).json({ error: 'Session for the target account has expired or been revoked.', ok: false });
+        return;
+      }
+    } catch {
+      res.status(503).json({ error: 'Unable to validate admin account session state.', ok: false });
+      return;
+    }
+
     const targetRow = await findUserById(targetUserId);
     if (!targetRow || targetRow.status !== 'active') {
       res.status(403).json({ error: 'Target account is not active.', ok: false });
@@ -403,10 +433,16 @@ async function logout(req: Request, res: Response): Promise<void> {
     const session = getMultiAccountSession(req);
     const activeUser = getCurrentUser(req);
     const removedUserId = targetUserId ?? activeUser?.id;
+    const removedAccount = removedUserId ? session?.accounts.find((a) => a.id === removedUserId) : undefined;
+    const targetSid = removedAccount?.sid || session?.sid;
 
     const result = await removeAccountFromSession(res, req, targetUserId);
-    if (removedUserId && session?.sid) {
-      await removeAdminSessionRecord(removedUserId, session.sid);
+    if (removedUserId && targetSid) {
+      try {
+        const redis = getRedisClient();
+        await redis.set(`admin:session_revoked:${removedUserId}:${targetSid}`, '1', 'EX', SESSION_TTL_SECONDS);
+      } catch {}
+      await removeAdminSessionRecord(removedUserId, targetSid);
     }
 
     logger.auth.info(`[AdminLogout] User ${targetUserId || 'active'} logged out from IP ${clientIp}`);
@@ -427,9 +463,44 @@ async function logout(req: Request, res: Response): Promise<void> {
 async function logoutAll(req: Request, res: Response): Promise<void> {
   const clientIp = getClientIp(req);
   try {
+    const session = getMultiAccountSession(req);
     const user = getCurrentUser(req);
-    if (user && user.id) {
-      await revokeOtherAdminSessions(user.id);
+    const idsToRevoke = new Set<number>();
+    const sidEntries: Array<{ id: number; sid: string }> = [];
+
+    if (session?.accounts) {
+      for (const acc of session.accounts) {
+        if (typeof acc.id === 'number') {
+          idsToRevoke.add(acc.id);
+          const sid = acc.sid || session.sid;
+          if (sid) {
+            sidEntries.push({ id: acc.id, sid });
+          }
+        }
+      }
+    }
+    if (user && typeof user.id === 'number') {
+      idsToRevoke.add(user.id);
+      const sid = user.sid || session?.sid;
+      if (sid && !sidEntries.some((entry) => entry.id === user.id && entry.sid === sid)) {
+        sidEntries.push({ id: user.id, sid });
+      }
+    }
+
+    if (idsToRevoke.size > 0 || sidEntries.length > 0) {
+      try {
+        const redis = getRedisClient();
+        const nowTs = Date.now();
+        const pipeline = redis.pipeline();
+        for (const id of idsToRevoke) {
+          pipeline.set(`user:session_revoked:${id}`, nowTs, 'EX', SESSION_TTL_SECONDS);
+        }
+        for (const entry of sidEntries) {
+          pipeline.set(`admin:session_revoked:${entry.id}:${entry.sid}`, '1', 'EX', SESSION_TTL_SECONDS);
+        }
+        await pipeline.exec();
+      } catch {}
+      await Promise.all(Array.from(idsToRevoke).map((id) => revokeOtherAdminSessions(id)));
     }
     clearSessionCookie(res);
     logger.auth.info(`[AdminLogoutAll] Cleared all admin sessions from IP ${clientIp}`);
