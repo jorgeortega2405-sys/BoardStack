@@ -523,24 +523,6 @@ SELECT r.id, p.id FROM roles r CROSS JOIN permissions p
 WHERE r.code = 'HR_RECRUITER'
   AND p.code IN ('admin:access', 'admin:overview:view', 'admin:users:view', 'admin:users:provision', 'hr:view');
 
-INSERT IGNORE INTO users (id, uuid, username, email, password_hash, status) VALUES
-  (1, '00000000-0000-0000-0000-000000000001', 'admin', 'admin@boardstack.local', '$2b$10$B08DaMljR5e14RA5LJroxusmoNIwlSgeomJK2X76p2Zou.g6ZuLRG', 'active');
-
-INSERT IGNORE INTO user_preferences (user_id, theme, language) VALUES
-  (1, 'light', 'es');
-
-INSERT IGNORE INTO user_apps (user_id, app_id, status, enrolled_via, first_access_at)
-SELECT 1, id, 'active', 'seed', CURRENT_TIMESTAMP FROM apps WHERE code = 'board_app_template';
-
-INSERT IGNORE INTO user_apps (user_id, app_id, status, enrolled_via, first_access_at)
-SELECT 1, id, 'active', 'seed', CURRENT_TIMESTAMP FROM apps WHERE code = 'spriteboard';
-
-INSERT IGNORE INTO user_apps (user_id, app_id, status, enrolled_via, first_access_at)
-SELECT 1, id, 'active', 'seed', CURRENT_TIMESTAMP FROM apps WHERE code = 'board_app_admin';
-
-INSERT IGNORE INTO user_roles (user_id, role_id, app_id)
-SELECT 1, id, NULL FROM roles WHERE code = 'SUPER_ADMIN';
-
 INSERT IGNORE INTO app_admin_pages (app_id, module_key, label_key, icon, route_path, required_permission, sort_order, is_enabled) VALUES
   (NULL, 'overview', 'seo.home_title', 'dashboard', '/', 'admin:overview:view', 1, TRUE),
   (NULL, 'users', 'seo.users_title', 'groups', '/users', 'admin:users:view', 2, TRUE),
@@ -619,9 +601,6 @@ CREATE TABLE IF NOT EXISTS purchases (
   INDEX idx_purchases_user_date (user_id, created_at DESC)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-INSERT IGNORE INTO user_app_profiles (user_id, subscription_tier, subscription_status, storage_limit_bytes, ai_tokens_balance) VALUES
-  (1, 'pro', 'active', 107374182400, 10000);
-
 CREATE DATABASE IF NOT EXISTS boardstack_spriteboard CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE boardstack_spriteboard;
 
@@ -684,9 +663,6 @@ CREATE TABLE IF NOT EXISTS purchases (
   INDEX idx_purchases_user (user_id),
   INDEX idx_purchases_user_date (user_id, created_at DESC)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-INSERT IGNORE INTO user_app_profiles (user_id, subscription_tier, subscription_status, storage_limit_bytes, ai_tokens_balance) VALUES
-  (1, 'pro', 'active', 107374182400, 10000);
 
 CREATE TABLE IF NOT EXISTS canvases (
   id INT AUTO_INCREMENT PRIMARY KEY,
