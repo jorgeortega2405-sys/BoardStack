@@ -282,15 +282,15 @@ const ROUTE_SEO: Record<string, RouteSeo> = {
     title: 'Subscriptions & Billing - BoardAppAdmin',
   },
   '/canvases': {
-    description: 'Manage pixel canvases, dimensions, pricing, and status in MuralBoard.',
+    description: 'Manage pixel canvases, dimensions, pricing, and status in SpriteBoard.',
     title: 'Canvases - BoardAppAdmin',
   },
   '/designs': {
-    description: 'Monitor, hide, or remove logos and designs published on MuralBoard canvases.',
+    description: 'Monitor, hide, or remove logos and designs published on SpriteBoard canvases.',
     title: 'Designs - BoardAppAdmin',
   },
   '/designs/reports': {
-    description: 'Review and moderate reports submitted for designs published on MuralBoard.',
+    description: 'Review and moderate reports submitted for designs published on SpriteBoard.',
     title: 'Publication Reports - BoardAppAdmin',
   },
   '/forgot-password': {

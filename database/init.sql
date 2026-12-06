@@ -247,7 +247,7 @@ INSERT IGNORE INTO backup_schedules (id, is_enabled, interval_hours, run_hour_ut
 
 INSERT IGNORE INTO apps (code, slug, name, description, base_url, icon, db_name, is_admin_app, allow_self_registration, is_active) VALUES
   ('board_app_template', 'boardAppTemplate', 'Board App Template', 'Base BoardStack workspace application template.', 'http://localhost:3000', 'home', 'boardstack_app_template', FALSE, TRUE, TRUE),
-  ('muralboard', 'muralBoard', 'MuralBoard', 'MuralBoard interactive pixel canvas platform.', 'http://localhost:3002', 'apps', 'boardstack_muralboard', FALSE, TRUE, TRUE),
+  ('spriteboard', 'spriteBoard', 'SpriteBoard', 'SpriteBoard interactive pixel canvas platform.', 'http://localhost:3002', 'apps', 'boardstack_spriteboard', FALSE, TRUE, TRUE),
   ('board_app_admin', 'boardAppAdmin', 'Board App Admin', 'Centralized administration console for BoardStack applications.', 'http://localhost:3001', 'shield', NULL, TRUE, FALSE, TRUE);
 
 INSERT IGNORE INTO roles (code, name, description, category, default_scope, can_access_admin, is_default, is_system) VALUES
@@ -524,42 +524,22 @@ WHERE r.code = 'HR_RECRUITER'
   AND p.code IN ('admin:access', 'admin:overview:view', 'admin:users:view', 'admin:users:provision', 'hr:view');
 
 INSERT IGNORE INTO users (id, uuid, username, email, password_hash, status) VALUES
-  (1, '00000000-0000-0000-0000-000000000001', 'admin', 'admin@boardstack.local', '$2b$10$B08DaMljR5e14RA5LJroxusmoNIwlSgeomJK2X76p2Zou.g6ZuLRG', 'active'),
-  (2, '00000000-0000-0000-0000-000000000002', 'user', 'user@boardstack.local', '$2b$10$T9IueNatLVZAIaYnsCNMeeWxBFODJITIvAB4Wjhm1jiB6AaxeHboy', 'active');
+  (1, '00000000-0000-0000-0000-000000000001', 'admin', 'admin@boardstack.local', '$2b$10$B08DaMljR5e14RA5LJroxusmoNIwlSgeomJK2X76p2Zou.g6ZuLRG', 'active');
 
 INSERT IGNORE INTO user_preferences (user_id, theme, language) VALUES
-  (1, 'light', 'es'),
-  (2, 'light', 'es');
+  (1, 'light', 'es');
 
 INSERT IGNORE INTO user_apps (user_id, app_id, status, enrolled_via, first_access_at)
 SELECT 1, id, 'active', 'seed', CURRENT_TIMESTAMP FROM apps WHERE code = 'board_app_template';
 
 INSERT IGNORE INTO user_apps (user_id, app_id, status, enrolled_via, first_access_at)
-SELECT 1, id, 'active', 'seed', CURRENT_TIMESTAMP FROM apps WHERE code = 'muralboard';
+SELECT 1, id, 'active', 'seed', CURRENT_TIMESTAMP FROM apps WHERE code = 'spriteboard';
 
 INSERT IGNORE INTO user_apps (user_id, app_id, status, enrolled_via, first_access_at)
 SELECT 1, id, 'active', 'seed', CURRENT_TIMESTAMP FROM apps WHERE code = 'board_app_admin';
 
-INSERT IGNORE INTO user_apps (user_id, app_id, status, enrolled_via, first_access_at)
-SELECT 2, id, 'active', 'seed', CURRENT_TIMESTAMP FROM apps WHERE code = 'board_app_template';
-
-INSERT IGNORE INTO user_apps (user_id, app_id, status, enrolled_via, first_access_at)
-SELECT 2, id, 'active', 'seed', CURRENT_TIMESTAMP FROM apps WHERE code = 'muralboard';
-
 INSERT IGNORE INTO user_roles (user_id, role_id, app_id)
 SELECT 1, id, NULL FROM roles WHERE code = 'SUPER_ADMIN';
-
-INSERT IGNORE INTO user_roles (user_id, role_id, app_id)
-SELECT 2, r.id, a.id
-FROM roles r
-CROSS JOIN apps a
-WHERE r.code = 'USER' AND a.code = 'board_app_template';
-
-INSERT IGNORE INTO user_roles (user_id, role_id, app_id)
-SELECT 2, r.id, a.id
-FROM roles r
-CROSS JOIN apps a
-WHERE r.code = 'USER' AND a.code = 'muralboard';
 
 INSERT IGNORE INTO app_admin_pages (app_id, module_key, label_key, icon, route_path, required_permission, sort_order, is_enabled) VALUES
   (NULL, 'overview', 'seo.home_title', 'dashboard', '/', 'admin:overview:view', 1, TRUE),
@@ -570,11 +550,11 @@ INSERT IGNORE INTO app_admin_pages (app_id, module_key, label_key, icon, route_p
 
 INSERT IGNORE INTO app_admin_pages (app_id, module_key, label_key, icon, route_path, required_permission, sort_order, is_enabled)
 SELECT a.id, 'canvases', 'seo.canvases_title', 'grid_view', '/canvases', 'admin:overview:view', 1, TRUE
-FROM apps a WHERE a.code = 'muralboard';
+FROM apps a WHERE a.code = 'spriteboard';
 
 INSERT IGNORE INTO app_admin_pages (app_id, module_key, label_key, icon, route_path, required_permission, sort_order, is_enabled)
 SELECT a.id, 'designs', 'seo.designs_title', 'photo_library', '/designs', 'admin:overview:view', 2, TRUE
-FROM apps a WHERE a.code = 'muralboard';
+FROM apps a WHERE a.code = 'spriteboard';
 
 CREATE DATABASE IF NOT EXISTS boardstack_app_template CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE boardstack_app_template;
@@ -640,11 +620,10 @@ CREATE TABLE IF NOT EXISTS purchases (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT IGNORE INTO user_app_profiles (user_id, subscription_tier, subscription_status, storage_limit_bytes, ai_tokens_balance) VALUES
-  (1, 'pro', 'active', 107374182400, 10000),
-  (2, 'free', 'active', 5368709120, 100);
+  (1, 'pro', 'active', 107374182400, 10000);
 
-CREATE DATABASE IF NOT EXISTS boardstack_muralboard CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-USE boardstack_muralboard;
+CREATE DATABASE IF NOT EXISTS boardstack_spriteboard CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE boardstack_spriteboard;
 
 CREATE TABLE IF NOT EXISTS user_app_profiles (
   user_id INT PRIMARY KEY,
@@ -707,8 +686,7 @@ CREATE TABLE IF NOT EXISTS purchases (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT IGNORE INTO user_app_profiles (user_id, subscription_tier, subscription_status, storage_limit_bytes, ai_tokens_balance) VALUES
-  (1, 'pro', 'active', 107374182400, 10000),
-  (2, 'free', 'active', 5368709120, 100);
+  (1, 'pro', 'active', 107374182400, 10000);
 
 CREATE TABLE IF NOT EXISTS canvases (
   id INT AUTO_INCREMENT PRIMARY KEY,
@@ -858,9 +836,3 @@ CREATE TABLE IF NOT EXISTS moderation_logs (
   INDEX idx_mod_user_created (user_id, created_at DESC),
   INDEX idx_mod_decision_created (decision, created_at DESC)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-INSERT IGNORE INTO canvases (uuid, name, description, width, height, background_color, owner_user_id, is_public, is_active) VALUES
-  ('550e8400-e29b-41d4-a716-446655440001', 'Lienzo Principal', NULL, 100, 100, '#FFFFFF', 1, TRUE, TRUE),
-  ('550e8400-e29b-41d4-a716-446655440002', 'Mural Comunitario', NULL, 200, 120, '#FFFFFF', 1, TRUE, TRUE),
-  ('550e8400-e29b-41d4-a716-446655440003', 'Pixel Sandbox', NULL, 64, 64, '#FFFFFF', 1, TRUE, TRUE),
-  ('550e8400-e29b-41d4-a716-446655440004', 'Boceto Retro', NULL, 160, 90, '#FFFFFF', 1, TRUE, TRUE);

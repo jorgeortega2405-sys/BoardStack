@@ -11,7 +11,7 @@ services:
       MYSQL_DATABASE: ${CENTRAL_DB_NAME}
       CENTRAL_DB_NAME: ${CENTRAL_DB_NAME}
       APP_TEMPLATE_DB_NAME: ${APP_TEMPLATE_DB_NAME}
-      MURALBOARD_DB_NAME: ${MURALBOARD_DB_NAME}
+      SPRITEBOARD_DB_NAME: ${SPRITEBOARD_DB_NAME}
       MYSQL_USER: ${DB_USER}
       MYSQL_PASSWORD: ${DB_PASSWORD}
       MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
@@ -22,7 +22,7 @@ services:
       - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
       - ./database/grants.sh:/docker-entrypoint-initdb.d/02-grants.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql -h 127.0.0.1 --protocol=TCP -u\"$$MYSQL_USER\" -D \"$$MURALBOARD_DB_NAME\" -e \"SELECT 1 FROM canvases LIMIT 1\" >/dev/null 2>&1"]
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql -h 127.0.0.1 --protocol=TCP -u\"$$MYSQL_USER\" -D \"$$SPRITEBOARD_DB_NAME\" -e \"SELECT 1 FROM canvases LIMIT 1\" >/dev/null 2>&1"]
       interval: 5s
       timeout: 5s
       retries: 40
@@ -102,15 +102,15 @@ services:
       retries: 5
       start_period: 15s
 
-  muralboard:
-    image: boardstack-muralboard:latest
+  spriteboard:
+    image: boardstack-spriteboard:latest
     build:
-      context: ./apps/muralBoard
+      context: ./apps/spriteBoard
       dockerfile: Dockerfile
-    container_name: boardstack-muralboard
+    container_name: boardstack-spriteboard
     restart: unless-stopped
     ports:
-      - "${MURALBOARD_PORT:-3002}:${MURALBOARD_PORT:-3002}"
+      - "${SPRITEBOARD_PORT:-3002}:${SPRITEBOARD_PORT:-3002}"
     depends_on:
       mysql:
         condition: service_healthy
@@ -119,17 +119,17 @@ services:
       minio:
         condition: service_healthy
     volumes:
-      - ./logs/muralboard:/app/logs
+      - ./logs/spriteboard:/app/logs
     env_file:
       - .env
     environment:
-      APP_CODE: muralboard
-      PORT: ${MURALBOARD_PORT}
-      APP_URL: ${MURALBOARD_URL}
+      APP_CODE: spriteboard
+      PORT: ${SPRITEBOARD_PORT}
+      APP_URL: ${SPRITEBOARD_URL}
       CENTRAL_DB_NAME: ${CENTRAL_DB_NAME}
-      APP_DB_NAME: ${MURALBOARD_DB_NAME}
-      SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME_MURALBOARD}
-      GOOGLE_CALLBACK_URL: ${MURALBOARD_GOOGLE_CALLBACK_URL}
+      APP_DB_NAME: ${SPRITEBOARD_DB_NAME}
+      SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME_SPRITEBOARD}
+      GOOGLE_CALLBACK_URL: ${SPRITEBOARD_GOOGLE_CALLBACK_URL}
       PLACE_WS_URL: ${PLACE_WS_URL}
     healthcheck:
       test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:' + (process.env.PORT || 3002) + '/api/ready').then(r => r.ok ? process.exit(0) : process.exit(1)).catch(() => process.exit(1))\""]
@@ -164,7 +164,7 @@ services:
       APP_URL: ${ADMIN_APP_URL}
       CENTRAL_DB_NAME: ${CENTRAL_DB_NAME}
       APP_TEMPLATE_DB_NAME: ${APP_TEMPLATE_DB_NAME}
-      MURALBOARD_DB_NAME: ${MURALBOARD_DB_NAME}
+      SPRITEBOARD_DB_NAME: ${SPRITEBOARD_DB_NAME}
       SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME_ADMIN}
       GOOGLE_CALLBACK_URL: ${ADMIN_GOOGLE_CALLBACK_URL}
     healthcheck:
@@ -193,7 +193,7 @@ services:
     environment:
       HOST: 0.0.0.0
       PLACE_WS_PORT: ${PLACE_WS_PORT}
-      APP_DB_NAME: ${MURALBOARD_DB_NAME}
+      APP_DB_NAME: ${SPRITEBOARD_DB_NAME}
       ALLOWED_WS_ORIGINS: ${ALLOWED_WS_ORIGINS}
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://127.0.0.1:$${PLACE_WS_PORT:-3003}/ready || exit 1"]

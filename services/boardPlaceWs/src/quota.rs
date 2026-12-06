@@ -1,4 +1,6 @@
-use serde::{Deserialize, Serialize};
+#[cfg(test)]
+use serde::Deserialize;
+use serde::Serialize;
 
 pub const BUCKET_TTL_SECONDS: u64 = 86400;
 pub const FREE_MAX_CHARGES: u32 = 5;
@@ -79,6 +81,7 @@ end
 return { 1, charges, next_ms }
 "#;
 
+#[cfg(test)]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct BucketState {
     pub charges: u32,
@@ -102,6 +105,7 @@ pub fn tier_limits(is_pro: bool) -> (u32, u64) {
     }
 }
 
+#[cfg(test)]
 pub fn refill_bucket(state: Option<BucketState>, now_ms: u64, is_pro: bool) -> BucketState {
     let (max_charges, recharge_ms) = tier_limits(is_pro);
     match state {
@@ -136,6 +140,7 @@ pub fn refill_bucket(state: Option<BucketState>, now_ms: u64, is_pro: bool) -> B
     }
 }
 
+#[cfg(test)]
 pub fn compute_quota_snapshot(
     state: Option<BucketState>,
     now_ms: u64,
@@ -159,6 +164,7 @@ pub fn compute_quota_snapshot(
     (updated, snapshot)
 }
 
+#[cfg(test)]
 pub fn consume_charges(
     state: Option<BucketState>,
     count: u32,

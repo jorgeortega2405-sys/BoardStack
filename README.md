@@ -7,16 +7,14 @@ Monorepo de producción para la plataforma **BoardStack**, compuesto por aplicac
 ```text
 BoardStack/
 ├── apps/
-│   ├── muralBoard/             # Aplicación principal MuralBoard (Node.js + Express + Vite + TypeScript)
+│   ├── spriteBoard/             # Aplicación principal SpriteBoard (Node.js + Express + Vite + TypeScript)
 │   ├── boardAppAdmin/          # Consola administrativa centralizada RBAC, auditoría, backups y moderación
 │   └── boardAppTemplate/       # Plantilla base modular para nuevas aplicaciones del ecosistema
 ├── services/
 │   └── boardPlaceWs/           # Servidor WebSocket en Rust (Axum + Tokio + SQLx + Redis Pub/Sub) para lienzos colaborativos
 ├── database/
-│   ├── init.sql                # Esquema central y por aplicación (boardstack_central, boardstack_app_template, boardstack_muralboard)
-│   ├── grants.sh               # Creación y permisos de bases de datos al iniciar MySQL
-│   └── migrate_from_legacy.sql # Script de migración desde esquema legado
-├── scripts/                    # Scripts de verificación, pruebas de estrés y sincronización multi-VPS
+│   ├── init.sql                # Esquema central y por aplicación (boardstack_central, boardstack_app_template, boardstack_spriteboard)
+│   └── grants.sh               # Creación y permisos de bases de datos al iniciar MySQL
 ├── .env.example                # Plantilla de variables de entorno (sin secretos)
 ├── docker-compose.yml          # Orquestación completa de servicios y bases de datos
 ├── package.json                # Workspaces y scripts del monorepo
@@ -29,7 +27,7 @@ BoardStack/
 | --- | --- | --- |
 | `board-app-template` | `3000` | Aplicación plantilla base |
 | `board-app-admin` | `3001` | Consola de administración |
-| `muralboard` | `3002` | Aplicación web principal **MuralBoard** |
+| `spriteboard` | `3002` | Aplicación web principal **SpriteBoard** |
 | `board-place-ws` | `3003` | Clúster WebSocket Rust para lienzos comunitarios |
 | `mysql` | `3307` | MySQL 8.4 (mapeado desde 3306 interno) |
 | `redis` | `6379` | Redis 7 (sesiones, cuotas Lua, caché L2 y Pub/Sub) |
@@ -44,7 +42,7 @@ npm run build
 ```
 
 Scripts individuales:
-- `npm run dev:muralboard` / `npm run dev:muralboard:server`
+- `npm run dev:spriteboard` / `npm run dev:spriteboard:server`
 - `npm run dev:admin` / `npm run dev:admin:server`
 - `npm run dev:template` / `npm run dev:template:server`
 

@@ -149,7 +149,7 @@ async function createCanvasesView(): Promise<HTMLElement> {
   container.setAttribute('data-ref', 'admin-canvases-layout');
 
   const scope = adminContextService.getActiveScope();
-  const scopeCode = scope?.code || 'muralboard';
+  const scopeCode = scope?.code || 'spriteboard';
   const canManageCanvases = Boolean(scope?.permissions.includes('operations:manage'));
 
   container.innerHTML = `

@@ -32,8 +32,8 @@ fn parse_allowed_origins() -> Vec<String> {
     let raw = env::var("ALLOWED_WS_ORIGINS")
         .ok()
         .filter(|v| !v.trim().is_empty())
-        .or_else(|| env::var("MURALBOARD_APP_URL").ok().filter(|v| !v.trim().is_empty()))
-        .or_else(|| env::var("APP_URL_MURALBOARD").ok().filter(|v| !v.trim().is_empty()))
+        .or_else(|| env::var("SPRITEBOARD_APP_URL").ok().filter(|v| !v.trim().is_empty()))
+        .or_else(|| env::var("APP_URL_SPRITEBOARD").ok().filter(|v| !v.trim().is_empty()))
         .unwrap_or_default();
 
     raw.split(',')
@@ -83,7 +83,7 @@ impl AppConfig {
         let db_name = env::var("APP_DB_NAME")
             .ok()
             .filter(|v| !v.trim().is_empty())
-            .or_else(|| env::var("MURALBOARD_DB_NAME").ok().filter(|v| !v.trim().is_empty()))
+            .or_else(|| env::var("SPRITEBOARD_DB_NAME").ok().filter(|v| !v.trim().is_empty()))
             .unwrap_or_default();
         let db_max_connections = env::var("DB_MAX_CONNECTIONS")
             .ok()

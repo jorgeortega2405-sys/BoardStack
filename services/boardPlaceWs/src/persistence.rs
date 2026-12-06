@@ -11,7 +11,7 @@ pub const CHUNK_SIZE: u32 = 256;
 const CACHE_INVAL_CHANNEL: &str = "boardstack:cache:inval:v1";
 const MAX_MYSQL_BATCH_ROWS: usize = 1000;
 const PERSIST_CHANNEL_CAPACITY: usize = 32_768;
-const RECONCILE_THROTTLE_SECS: u64 = 5;
+const RECONCILE_THROTTLE_SECS: u64 = 2;
 const SUMMARY_THROTTLE_SECS: u64 = 3;
 
 #[derive(Clone, Debug)]
@@ -32,7 +32,8 @@ enum PersistCommand {
 
 #[derive(Clone)]
 pub struct PersistenceHandle {
-    pending_count: Arc<AtomicUsize>,
+    buffer_count: Arc<AtomicUsize>,
+    queued_count: Arc<AtomicUsize>,
     total_accepted: Arc<AtomicU64>,
     total_flushed: Arc<AtomicU64>,
     tx: mpsc::Sender<PersistCommand>,
@@ -45,8 +46,10 @@ impl PersistenceHandle {
         flush_interval_ms: u64,
     ) -> Self {
         let (tx, mut rx) = mpsc::channel::<PersistCommand>(PERSIST_CHANNEL_CAPACITY);
-        let pending_count = Arc::new(AtomicUsize::new(0));
-        let pending_worker = Arc::clone(&pending_count);
+        let buffer_count = Arc::new(AtomicUsize::new(0));
+        let buffer_worker = Arc::clone(&buffer_count);
+        let queued_count = Arc::new(AtomicUsize::new(0));
+        let queued_worker = Arc::clone(&queued_count);
         let total_accepted = Arc::new(AtomicU64::new(0));
         let total_flushed = Arc::new(AtomicU64::new(0));
         let total_flushed_worker = Arc::clone(&total_flushed);
@@ -54,6 +57,7 @@ impl PersistenceHandle {
         tokio::spawn(async move {
             let mut buffer: HashMap<(i32, u32, u32), PendingPixelWrite> = HashMap::new();
             let mut touched_canvases: HashMap<i32, String> = HashMap::new();
+            let mut pending_reconcile: HashMap<i32, String> = HashMap::new();
             let mut dirty_chunks: HashSet<(String, u32, u32)> = HashSet::new();
             let mut last_canvas_reconcile: HashMap<i32, Instant> = HashMap::new();
             let mut last_reconciled_counts: HashMap<i32, i64> = HashMap::new();
@@ -70,21 +74,27 @@ impl PersistenceHandle {
                     maybe_cmd = rx.recv() => {
                         match maybe_cmd {
                             Some(PersistCommand::Enqueue(batch)) => {
+                                let raw_len = batch.len();
                                 absorb_batch(
                                     batch,
                                     &mut buffer,
                                     &mut touched_canvases,
                                     &mut dirty_chunks,
                                 );
+                                buffer_worker.store(buffer.len(), Ordering::SeqCst);
+                                queued_worker.fetch_sub(raw_len, Ordering::SeqCst);
                                 while buffer.len() < 4000 {
                                     match rx.try_recv() {
                                         Ok(PersistCommand::Enqueue(more)) => {
+                                            let more_len = more.len();
                                             absorb_batch(
                                                 more,
                                                 &mut buffer,
                                                 &mut touched_canvases,
                                                 &mut dirty_chunks,
                                             );
+                                            buffer_worker.store(buffer.len(), Ordering::SeqCst);
+                                            queued_worker.fetch_sub(more_len, Ordering::SeqCst);
                                         }
                                         Ok(PersistCommand::FlushAndExit(done)) => {
                                             exit_tx = Some(done);
@@ -93,7 +103,6 @@ impl PersistenceHandle {
                                         Err(_) => break,
                                     }
                                 }
-                                pending_worker.store(buffer.len(), Ordering::Relaxed);
                             }
                             Some(PersistCommand::FlushAndExit(done)) => {
                                 exit_tx = Some(done);
@@ -116,7 +125,7 @@ impl PersistenceHandle {
 
                     let canvases_batch = std::mem::take(&mut touched_canvases);
                     let chunks_batch = std::mem::take(&mut dirty_chunks);
-                    pending_worker.store(0, Ordering::Relaxed);
+                    buffer_worker.store(drained.len(), Ordering::SeqCst);
 
                     let failed_rows = flush_to_mysql_and_redis(
                         &db,
@@ -127,6 +136,7 @@ impl PersistenceHandle {
                         is_shutdown,
                         &mut last_canvas_reconcile,
                         &mut last_reconciled_counts,
+                        &mut pending_reconcile,
                         &mut last_summary_inval,
                         &total_flushed_worker,
                     )
@@ -139,18 +149,23 @@ impl PersistenceHandle {
                             &mut touched_canvases,
                             &mut dirty_chunks,
                         );
-                        pending_worker.store(buffer.len(), Ordering::Relaxed);
                     }
-                } else if is_shutdown && !touched_canvases.is_empty() {
-                    reconcile_canvas_counts(
+                    buffer_worker.store(buffer.len(), Ordering::SeqCst);
+                } else if (tick_fired || is_shutdown) && (!touched_canvases.is_empty() || !pending_reconcile.is_empty()) {
+                    let mut candidates = std::mem::take(&mut pending_reconcile);
+                    for (cid, uuid) in std::mem::take(&mut touched_canvases) {
+                        candidates.insert(cid, uuid);
+                    }
+                    let changed_by_canvas = reconcile_canvas_counts(
                         &db,
-                        &touched_canvases,
-                        true,
+                        &candidates,
+                        is_shutdown,
                         &mut last_canvas_reconcile,
                         &mut last_reconciled_counts,
+                        &mut pending_reconcile,
                     )
                     .await;
-                    touched_canvases.clear();
+                    invalidate_reconciled_summaries(&redis, &candidates, &changed_by_canvas).await;
                 }
 
                 if let Some(done) = exit_tx {
@@ -161,7 +176,8 @@ impl PersistenceHandle {
         });
 
         Self {
-            pending_count,
+            buffer_count,
+            queued_count,
             total_accepted,
             total_flushed,
             tx,
@@ -169,12 +185,13 @@ impl PersistenceHandle {
     }
 
     pub async fn enqueue_pixels(&self, pixels: Vec<PendingPixelWrite>) -> Result<(), &'static str> {
-        let len = pixels.len() as u64;
-        self.tx
-            .send(PersistCommand::Enqueue(pixels))
-            .await
-            .map_err(|_| "Persistence queue is unavailable.")?;
-        self.total_accepted.fetch_add(len, Ordering::Relaxed);
+        let len = pixels.len();
+        self.queued_count.fetch_add(len, Ordering::SeqCst);
+        if self.tx.send(PersistCommand::Enqueue(pixels)).await.is_err() {
+            self.queued_count.fetch_sub(len, Ordering::SeqCst);
+            return Err("Persistence queue is unavailable.");
+        }
+        self.total_accepted.fetch_add(len as u64, Ordering::Relaxed);
         Ok(())
     }
 
@@ -191,7 +208,7 @@ impl PersistenceHandle {
     }
 
     pub fn pending_pixels(&self) -> usize {
-        self.pending_count.load(Ordering::Relaxed)
+        self.queued_count.load(Ordering::SeqCst) + self.buffer_count.load(Ordering::SeqCst)
     }
 
     pub fn total_pixels_accepted(&self) -> u64 {
@@ -267,27 +284,60 @@ async fn execute_slice_with_retry(
     Err(last_err.unwrap())
 }
 
+async fn invalidate_reconciled_summaries(
+    redis: &redis::aio::ConnectionManager,
+    candidates: &HashMap<i32, String>,
+    changed_by_canvas: &HashMap<i32, bool>,
+) {
+    let mut keys_to_del: Vec<String> = Vec::new();
+    let mut uuids: Vec<String> = Vec::new();
+    for (cid, uuid) in candidates {
+        if changed_by_canvas.get(cid).copied().unwrap_or(false) {
+            keys_to_del.push(format!("canvas:meta:v1:{uuid}"));
+            keys_to_del.push(format!("canvas:metapl:v1:{uuid}"));
+            uuids.push(uuid.clone());
+        }
+    }
+    if keys_to_del.is_empty() {
+        return;
+    }
+    keys_to_del.push("canvas:list:public:v1".to_string());
+    let mut conn = redis.clone();
+    let _: Result<(), redis::RedisError> = conn.del(keys_to_del).await;
+    for uuid in uuids {
+        let msg = serde_json::json!({
+            "scope": "canvas_meta",
+            "canvasUuid": uuid
+        })
+        .to_string();
+        let _: Result<i64, redis::RedisError> = conn.publish(CACHE_INVAL_CHANNEL, msg).await;
+    }
+}
+
 async fn reconcile_canvas_counts(
     db: &MySqlPool,
     touched_canvases: &HashMap<i32, String>,
     force: bool,
     last_canvas_reconcile: &mut HashMap<i32, Instant>,
     last_reconciled_counts: &mut HashMap<i32, i64>,
+    pending_reconcile: &mut HashMap<i32, String>,
 ) -> HashMap<i32, bool> {
     let mut changed_by_canvas: HashMap<i32, bool> = HashMap::new();
     let now = Instant::now();
 
-    for &canvas_id in touched_canvases.keys() {
+    for (&canvas_id, uuid) in touched_canvases {
         let due = force
             || last_canvas_reconcile
                 .get(&canvas_id)
                 .map(|prev| now.duration_since(*prev).as_secs() >= RECONCILE_THROTTLE_SECS)
                 .unwrap_or(true);
         if !due {
+            pending_reconcile.insert(canvas_id, uuid.clone());
             changed_by_canvas.insert(canvas_id, false);
             continue;
         }
 
+        pending_reconcile.remove(&canvas_id);
         last_canvas_reconcile.insert(canvas_id, now);
         match sqlx::query_scalar::<_, i64>(
             "SELECT CAST(COUNT(*) AS SIGNED) FROM canvas_pixels WHERE canvas_id = ?",
@@ -310,6 +360,7 @@ async fn reconcile_canvas_counts(
             }
             Err(err) => {
                 tracing::warn!("Failed reconciling exact placed_pixels_count for canvas {canvas_id}: {err}");
+                pending_reconcile.insert(canvas_id, uuid.clone());
                 changed_by_canvas.insert(canvas_id, false);
             }
         }
@@ -327,6 +378,7 @@ async fn flush_to_mysql_and_redis(
     force_reconcile: bool,
     last_canvas_reconcile: &mut HashMap<i32, Instant>,
     last_reconciled_counts: &mut HashMap<i32, i64>,
+    pending_reconcile: &mut HashMap<i32, String>,
     last_summary_inval: &mut HashMap<String, Instant>,
     total_flushed: &AtomicU64,
 ) -> Vec<PendingPixelWrite> {
@@ -372,6 +424,7 @@ async fn flush_to_mysql_and_redis(
         force_reconcile,
         last_canvas_reconcile,
         last_reconciled_counts,
+        pending_reconcile,
     )
     .await;
 

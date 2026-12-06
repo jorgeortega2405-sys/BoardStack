@@ -71,7 +71,7 @@ function isSafeExternalUrl(rawUrl: string | null | undefined): string | null {
 }
 
 function buildPreviewUrl(uuid: string): string {
-  return `/api/admin/designs/${encodeURIComponent(uuid)}/preview?app=muralboard`;
+  return `/api/admin/designs/${encodeURIComponent(uuid)}/preview?app=spriteboard`;
 }
 
 async function createDesignsView(navigate: (path: string) => void): Promise<HTMLElement> {
@@ -83,7 +83,7 @@ async function createDesignsView(navigate: (path: string) => void): Promise<HTML
   const scopeCode = scope?.code || 'global';
   const canManage = Boolean(scope?.permissions.includes('operations:manage'));
 
-  if (scopeCode !== 'muralboard') {
+  if (scopeCode !== 'spriteboard') {
     container.innerHTML = `
       <div class="component-block component-block--flush" data-ref="designs-card">
         <div class="component-block__header" data-ref="designs-header">
@@ -430,7 +430,7 @@ async function createDesignsView(navigate: (path: string) => void): Promise<HTML
       hasMore = false;
     }
     const params = new URLSearchParams({
-      app: 'muralboard',
+      app: 'spriteboard',
       limit: String(DESIGNS_PAGE_SIZE),
       offset: String(reqOffset),
     });
@@ -616,7 +616,7 @@ async function createDesignsView(navigate: (path: string) => void): Promise<HTML
         const reasonInput = modal.body.querySelector<HTMLTextAreaElement>('[data-ref="input-design-hide-reason"]');
         const reason = (reasonInput?.value || '').trim();
         const res = await patchApi<{ error?: string; message?: string; ok?: boolean }>(
-          `/api/admin/designs/${encodeURIComponent(design.uuid)}/visibility?app=muralboard`,
+          `/api/admin/designs/${encodeURIComponent(design.uuid)}/visibility?app=spriteboard`,
           { isHidden: true, reason }
         );
         if (!res.ok) {
@@ -640,7 +640,7 @@ async function createDesignsView(navigate: (path: string) => void): Promise<HTML
       isDanger: false,
       onConfirm: async () => {
         const res = await patchApi<{ error?: string; message?: string; ok?: boolean }>(
-          `/api/admin/designs/${encodeURIComponent(design.uuid)}/visibility?app=muralboard`,
+          `/api/admin/designs/${encodeURIComponent(design.uuid)}/visibility?app=spriteboard`,
           { isHidden: false }
         );
         if (!res.ok) {
@@ -663,7 +663,7 @@ async function createDesignsView(navigate: (path: string) => void): Promise<HTML
       isDanger: true,
       onConfirm: async () => {
         const res = await deleteApi<{ error?: string; message?: string; ok?: boolean }>(
-          `/api/admin/designs/${encodeURIComponent(design.uuid)}?app=muralboard`
+          `/api/admin/designs/${encodeURIComponent(design.uuid)}?app=spriteboard`
         );
         if (!res.ok) {
           toast.error(res.message || res.error || i18n.t('admin.designs.delete_error'));

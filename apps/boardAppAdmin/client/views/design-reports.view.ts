@@ -69,7 +69,7 @@ async function createDesignReportsView(designUuid: string, navigate: (path: stri
   const scopeCode = scope?.code || 'global';
   const canManage = Boolean(scope?.permissions.includes('operations:manage'));
 
-  if (scopeCode !== 'muralboard') {
+  if (scopeCode !== 'spriteboard') {
     container.innerHTML = `
       <div class="component-block component-block--flush" data-ref="design-reports-card">
         <div class="component-block__header" data-ref="design-reports-header">
@@ -359,7 +359,7 @@ async function createDesignReportsView(designUuid: string, navigate: (path: stri
     }
 
     const params = new URLSearchParams({
-      app: 'muralboard',
+      app: 'spriteboard',
       limit: String(REPORTS_PAGE_SIZE),
       offset: String(reqOffset),
     });
@@ -505,7 +505,7 @@ async function createDesignReportsView(designUuid: string, navigate: (path: stri
         const noteInput = modal.body.querySelector<HTMLTextAreaElement>('[data-ref="input-report-resolution-note"]');
         const resolutionNote = (noteInput?.value || '').trim();
         const res = await patchApi<{ error?: string; message?: string; ok?: boolean }>(
-          `/api/admin/designs/${encodeURIComponent(designUuid)}/reports/${encodeURIComponent(report.uuid)}?app=muralboard`,
+          `/api/admin/designs/${encodeURIComponent(designUuid)}/reports/${encodeURIComponent(report.uuid)}?app=spriteboard`,
           { resolutionNote, status: nextStatus }
         );
         if (!res.ok) {

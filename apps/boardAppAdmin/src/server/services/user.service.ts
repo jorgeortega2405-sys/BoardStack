@@ -44,7 +44,7 @@ async function invalidateUserCache(userId: number): Promise<void> {
     const redis = getRedisClient();
     await redis.del(
       `user:cache:${userId}`,
-      `user:cache:muralboard:${userId}`,
+      `user:cache:spriteboard:${userId}`,
       `user:cache:board_app_template:${userId}`,
       `user:cache:board_app_admin:${userId}`,
       `admin:access:${userId}`

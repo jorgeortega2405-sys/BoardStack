@@ -2,7 +2,7 @@
   "files": [],
   "references": [
     { "path": "./apps/boardAppTemplate" },
-    { "path": "./apps/muralBoard" },
+    { "path": "./apps/spriteBoard" },
     { "path": "./apps/boardAppAdmin" }
   ]
 }

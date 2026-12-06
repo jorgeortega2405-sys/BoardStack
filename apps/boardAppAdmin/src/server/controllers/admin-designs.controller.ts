@@ -72,8 +72,8 @@ async function resolveDesignsAppScope(
   res: Response
 ): Promise<{ app: AppRow; dbPool: Pool } | null> {
   const scopeCode = getRequestedScope(req);
-  if (scopeCode !== 'muralboard') {
-    sendError(res, 'Designs management is only supported for MuralBoard.', 400);
+  if (scopeCode !== 'spriteboard') {
+    sendError(res, 'Designs management is only supported for SpriteBoard.', 400);
     return null;
   }
 
@@ -83,7 +83,7 @@ async function resolveDesignsAppScope(
     return null;
   }
 
-  const resolvedDbName = String(app.db_name || config.db.muralBoardName || '').trim();
+  const resolvedDbName = String(app.db_name || config.db.spriteBoardName || '').trim();
   if (!resolvedDbName) {
     sendError(res, 'Target application database is not configured.', 500);
     return null;
